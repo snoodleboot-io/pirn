@@ -249,7 +249,7 @@ Two rules specific to this variant:
 2. **State the output contract up front** — emit only valid `<lang>`, nothing
    else; every output must parse.
 
-`margaid/AGENTIC_USE.md` is the reference implementation of this variant.
+`diargam/AGENTIC_USE.md` is the reference implementation of this variant.
 
 ---
 
@@ -290,9 +290,9 @@ For a new repository:
 Reference implementations: [AGENTIC_USE.md](AGENTIC_USE.md) (level 0, full
 skeleton), [packages/pirn-signal/pirn_signal/AGENTIC_USE.md](packages/pirn-signal/pirn_signal/AGENTIC_USE.md)
 (level 1), [packages/pirn-signal/pirn_signal/filters/AGENTIC_USE.md](packages/pirn-signal/pirn_signal/filters/AGENTIC_USE.md)
-(level 2, core five only), [../margaid/AGENTIC_USE.md](../margaid/AGENTIC_USE.md)
+(level 2, core five only), [../diargam/AGENTIC_USE.md](../diargam/AGENTIC_USE.md)
 (DSL variant).
 
 ---
 
-*Format specification v1. Derived from 77 AGENTIC_USE.md files across pirn and margaid.*
+*Format specification v1. Derived from 77 AGENTIC_USE.md files across pirn and diargam.*
