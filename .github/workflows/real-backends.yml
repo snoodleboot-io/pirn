@@ -149,3 +149,16 @@ jobs:
           path: test-results/real-backends.xml
           retention-days: 30
 
+  # A failing nightly used to be visible only to whoever opened the Actions tab,
+  # which in practice was nobody for 37 nights (PIR-880). Scheduled runs only:
+  # on a pull request the PR's own red check is the signal.
+  nightly-failure-issue:
+    name: Report nightly failure
+    needs: [real-backends]
+    if: failure() && github.event_name == 'schedule'
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/nightly-failure-issue.yml
+    with:
+      workflow-name: Real Backend Tests
