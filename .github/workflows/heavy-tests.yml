@@ -7,8 +7,12 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: heavy-tests-${{ github.ref }}
-  cancel-in-progress: true
+  # Keyed by event as well as ref: a dispatch and the nightly cron both run on
+  # `refs/heads/main`, so one group let either cancel the other — that is how the
+  # stranded nightlies in PIR-880 were destroyed each night. A nightly is never
+  # cancelled; there is no newer nightly worth preferring over a running one.
+  group: heavy-tests-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 permissions:
   contents: read
@@ -25,6 +29,13 @@ defaults:
 jobs:
   approve:
     name: Approve Heavy Tests
+    # The gate exists so an expensive run doesn't start without a human choosing
+    # to pay for it. A `schedule` event has no human attached, so requiring
+    # approval there doesn't gate the run — it strands it in `waiting` until the
+    # next night's run cancels it. 166 of the last 200 runs died that way and not
+    # one scheduled run has ever produced a result (PIR-880). The cron entry is
+    # itself the authorisation, so scheduled runs skip the gate.
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     environment: heavy
     steps:
@@ -34,6 +45,9 @@ jobs:
     name: Heavy Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     needs: [approve]
+    # A skipped dependency would normally skip this job too, so the gate's result
+    # is checked explicitly: approved, or not required.
+    if: always() && (needs.approve.result == 'success' || needs.approve.result == 'skipped')
     container:
       image: ghcr.io/${{ github.repository_owner }}/pirn-ci-heavy:py${{ matrix.python-version }}
     strategy:
@@ -71,3 +85,4 @@ jobs:
           name: test-results-heavy-${{ matrix.python-version }}
           path: test-results/heavy-${{ matrix.python-version }}.xml
           retention-days: 30
+

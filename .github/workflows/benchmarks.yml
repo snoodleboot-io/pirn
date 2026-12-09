@@ -5,14 +5,30 @@ name: Benchmarks
 # — when a stored baseline exists — emit a delta so a PR can surface regressions.
 # The suite uses only stub doubles and time.perf_counter (no pytest-benchmark
 # plugin, no backends), so it stays fast and provider-neutral.
+#
+# Runs on PRs that touch the measured packages, not just nightly. Nightly-only
+# was how PIR-879 hid: #381 changed GraphTraversal's shape and merged green
+# because nothing ran this suite, then the breakage surfaced on `main` at 03:00
+# and stayed red for 37 nights (PIR-880). The suite is ~11s, so gating PRs on it
+# is cheap. pirn-core is in `paths` because the Tapestry engine the benchmarks
+# time lives there, not only in the package whose tests are run.
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'packages/pirn-core/**'
+      - 'packages/pirn-agents/**'
+      - '.github/workflows/benchmarks.yml'
   schedule:
     - cron: '0 3 * * *'   # nightly benchmark run
   workflow_dispatch:
 
 concurrency:
-  group: benchmarks-${{ github.ref }}
-  cancel-in-progress: true
+  # Keyed by event as well as ref: a dispatch and the nightly cron both run on
+  # `refs/heads/main`, so one group let either cancel the other. Nightly runs are
+  # never cancelled — cancelling them is how the gates in PIR-880 went unread.
+  group: benchmarks-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 permissions:
   contents: read
@@ -92,3 +108,4 @@ jobs:
           name: benchmark-results
           path: benchmark-results/
           retention-days: 30
+
