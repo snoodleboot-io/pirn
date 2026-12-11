@@ -130,6 +130,9 @@ class ToolDecorator:
             stream_fn=(
                 (functools.partial(fn, state=state) if is_stateful else fn) if is_stream else None
             ),
+            # Recorded so the tool's content identity can name the model its
+            # validator is derived from (PIR-840).
+            args_model=args_model,
         )
         if args_model is None and (arg_docs or examples):
             factory = ToolDecorator._with_argument_notes(factory, arg_docs, examples)

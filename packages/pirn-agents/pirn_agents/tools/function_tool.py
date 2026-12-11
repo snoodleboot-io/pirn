@@ -17,11 +17,15 @@ not instantiated directly.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable, Mapping
+from types import FunctionType
 from typing import Any
 
 from pirn.core.knot import Knot
 
+from pirn_agents._internal.json_shape import JsonShape
+from pirn_agents.tools.definition_reference import DefinitionReference
 from pirn_agents.tools.tool_factory import ToolFactory
 
 
@@ -37,12 +41,14 @@ class FunctionTool(ToolFactory):
         state: Any | None = None,
         is_stateful: bool = False,
         stream_fn: Callable[..., Any] | None = None,
+        args_model: type[object] | None = None,
     ) -> None:
         super().__init__(knot_class, fn=fn)
         self._return_schema = dict(return_schema) if return_schema is not None else None
         self._state = state
         self._is_stateful = is_stateful
         self._stream_fn = stream_fn
+        self._args_model = args_model
 
     @property
     def return_schema(self) -> Mapping[str, Any] | None:
@@ -85,6 +91,101 @@ class FunctionTool(ToolFactory):
         if fragment:
             descriptor["permissions"] = fragment
         return descriptor
+
+    def _content_form(self) -> dict[str, Any] | None:
+        """Content-identify the tool only when every behavioural input has a stable form (PIR-840).
+
+        The generated knot class is named after ``fn`` but the module binds
+        the tool, not the class, so the function is the definition.  The tool
+        stays identity-keyed (``None``) unless all of these hold:
+
+        * ``fn`` is a plain function with a unique, process-independent name
+          (:class:`~pirn_agents.tools.definition_reference.DefinitionReference`):
+          not a lambda, a ``<locals>`` closure, a bound method, a partial, a
+          callable object, a shadowed definition, or a ``__main__`` function
+          without a script file.  A ``__main__`` function is named by the
+          resolved absolute script path, so another script refuses;
+        * ``fn`` has no closure and no ``__wrapped__``.  A ``functools.wraps``
+          decorator copies the wrapped qualname, so without this rule a wrapper
+          closing over config (``@scoped(os.environ["TENANT"])``) would hash
+          equal for every value of that config;
+        * every default argument value is plain data (``None``, ``bool``,
+          ``int``, ``float``, ``str``, and lists/tuples/str-keyed dicts of
+          them); the defaults are hashed, because the schema does not carry them;
+        * any ``args_model`` has a unique name.  Its validator is always derived
+          from the model, so there is no free-standing validator to name;
+        * any injected ``state`` defines ``__pirn_canonical__``, so its author
+          has declared what identifies it.  State without one (a connection, a
+          client, a mutable dict) keeps the tool identity-keyed.
+
+        Accepted limits (PIR-840, Q7): the function body is not digested, and
+        module globals the body reads are not hashed.  An edited body, or a
+        changed global, at an unchanged module path or script path still
+        matches, the same as a knot's ``process`` in core replay.
+        """
+        fn = self.fn
+        if not inspect.isfunction(fn) or fn.__closure__ or "__wrapped__" in vars(fn):
+            return None
+        reference = DefinitionReference.of(fn, unwrap_binding=FunctionTool._unwrap_binding)
+        if reference is None:
+            return None
+        fn_defaults = FunctionTool._defaults_identity(fn)
+        if fn_defaults is None:
+            return None
+        model_reference: str | None = None
+        if self._args_model is not None:
+            model_reference = DefinitionReference.of(self._args_model)
+            if model_reference is None:
+                return None
+        state_hash: dict[str, str] | None = None
+        state: object = self._state
+        if state is not None:
+            if not hasattr(type(state), "__pirn_canonical__"):
+                return None
+            state_hash = ToolFactory._value_hashes({"state": state})
+            if state_hash is None:
+                return None
+        form = self._declared_form(reference)
+        if form is None:
+            return None
+        return {
+            **form,
+            "fn_defaults": fn_defaults,
+            "args_model": model_reference,
+            "return_schema": self._return_schema,
+            "permissions": self.permissions,
+            "streaming": self.streaming,
+            "stateful": self._is_stateful,
+            "state": state_hash,
+        }
+
+    @staticmethod
+    def _unwrap_binding(bound: object) -> object:
+        """Map a module binding to the function it stands for (the decorator rebinds names)."""
+        return bound.fn if isinstance(bound, FunctionTool) else bound
+
+    @staticmethod
+    def _defaults_identity(fn: FunctionType) -> dict[str, Any] | None:
+        """Return ``fn``'s default values as plain data, or ``None`` if any has no content form."""
+        positional = list(fn.__defaults__) if fn.__defaults__ is not None else None
+        keyword = dict(fn.__kwdefaults__) if fn.__kwdefaults__ is not None else None
+        if not FunctionTool._is_plain_data([positional, keyword]):
+            return None
+        return {"positional": positional, "keyword": keyword}
+
+    @staticmethod
+    def _is_plain_data(value: object) -> bool:
+        """Return whether ``value`` is JSON-like data whose hash fully describes it."""
+        if value is None or isinstance(value, (bool, int, float, str)):
+            return True
+        if JsonShape.is_list_or_tuple(value):
+            return all(FunctionTool._is_plain_data(item) for item in value)
+        if JsonShape.is_any_mapping(value):
+            return all(
+                isinstance(key, str) and FunctionTool._is_plain_data(item)
+                for key, item in value.items()
+            )
+        return False
 
     def __repr__(self) -> str:
         return f"<FunctionTool name={self.name!r}>"

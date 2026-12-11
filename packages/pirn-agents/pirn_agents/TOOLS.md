@@ -129,6 +129,77 @@ parameter, so the same tool works both ways. `ToolResult` is the model-facing
 is a string derived from it (`"ok"`, `"error"`, `"timeout"`, `"skipped"`) —
 built by `ToolResult.from_result(call_id, result, lineage)`.
 
+## Replay identity
+
+A capability used as a knot input (`ToolInvocation(tool=...)`, a `Toolset`, a
+`RouteCandidate`) is part of that knot's replay key. Replay compares the key, so
+it decides whether a recorded tool call can be served instead of running the tool
+again in another process.
+
+A `ToolFactory` is **content-identified** when its tool class has a unique,
+process-independent name and every bound input has a canonical form. Its hash
+then covers the class reference, the declared name, description and parameters,
+and the content hash of each bound input and default. Equal capabilities hash
+equal in every process, so their recorded calls replay. Anything else is
+**identity-keyed**: its hash is unique to the instance and the process, so replay
+elsewhere refuses (`ReplayMismatchError`). That is the safe direction for any
+capability whose behaviour depends on something the hash can't see.
+
+| Capability | Identity |
+|------------|----------|
+| `CalculatorTool`, `HtmlToTextTool`, `HttpRequestTool` and any other named `Tool` class | content: class, declaration, bound inputs |
+| `ReadFileTool` / `WriteFileTool` / `ListDirTool` / `GlobTool` | content, with `root` hashed as the strictly resolved absolute directory |
+| `HttpRequestTool.bind(client=...)` or `resolver=...` | identity (an injected client has no content form) |
+| `ExtractionTool` | content: its declaration is its whole config |
+| `@ToolDecorator.decorate` functions | content, under the conditions below |
+| `AgentTool`, `McpTool`, `StubTool`, and a capability bound to a connector, store or session | identity |
+| A class defined inside a function (`<locals>`), a shadowed class, a file-less `__main__` class, or a class generated around a callable (`schema_declared_class`, `@KnotFactory.knot`) | identity |
+
+A decorated function is content-identified only when all of these hold:
+
+- It is a plain function that its module still binds by name. A lambda, a
+  `<locals>` closure, a bound method, a `functools.partial`, a callable object, or
+  a shadowed definition stays identity-keyed.
+- It has no closure and no `__wrapped__`, so a `functools.wraps` decorator (which
+  copies the qualname and can hide config in its closure) keeps the tool
+  identity-keyed.
+- Every default argument value is plain data (`None`, `bool`, `int`, `float`,
+  `str`, or lists, tuples and str-keyed dicts of those). The defaults are part of
+  the hash, because the schema does not carry them.
+- Any `args_model` has a unique name.
+- Any injected `state` defines `__pirn_canonical__`, so its author has declared
+  what identifies it. Plain state, such as a dict or a connection, keeps the tool
+  identity-keyed.
+- If it is defined in `__main__`, the running script has a file. The resolved
+  absolute script path is part of the identity, so a different script defining
+  the same name refuses. A REPL, notebook or `python -c` stays identity-keyed.
+
+`Toolset` and `RouteCandidate` hash through their capabilities' own identities;
+their audit forms (tool names) are unchanged.
+
+Accepted limits: the function or `process()` body and any module globals it reads
+are not hashed. An edited body, or a changed global, at an unchanged module path or
+script path still matches and serves the older result, the same as for any knot.
+`HttpRequestTool` doesn't hash the proxy or TLS settings `httpx` reads from the
+environment. A tool *call* wired directly into a graph (`factory.for_call(call)`)
+is an ordinary knot: core hashes its literal inputs, which include the bound ones,
+but not state a `@ToolDecorator.decorate(state=...)` closure carries.
+
+**Rules for a hook that narrows the hash:**
+
+1. A `Tool` class may override the classmethod `content_identity(bound)` to
+   normalise its bound inputs (the filesystem tools resolve `root`). It must return
+   every key it was given; a mapping with other keys, or `None`, keeps the
+   capability identity-keyed.
+2. A `ToolFactory` subclass is identity-keyed until it defines `_content_form`
+   itself; the base form is not inherited.
+3. Never return a credential, token, header, or URL userinfo/query string.
+4. Add a case to `tests/tools/test_tool_identity_gate.py`. The gate varies each
+   input and fails if the hash doesn't change. It also fails for any class in the
+   workspace that defines either hook without a case, and for any `ToolFactory`
+   subclass that neither declares `_content_form` nor is listed as intentionally
+   identity-keyed.
+
 ## Security notes
 
 ### Human approval (`ToolPermissions.approval_required`)

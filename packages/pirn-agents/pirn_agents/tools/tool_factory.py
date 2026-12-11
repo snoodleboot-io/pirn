@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import inspect
 import re
 from collections.abc import AsyncIterator, Callable, Collection, Mapping
 from inspect import iscoroutinefunction
@@ -61,6 +62,7 @@ from pirn.core.knot_retry_policy import KnotRetryPolicy
 from pirn.core.parameter import Parameter
 from pirn.core.pirn_opaque_value import PirnOpaqueValue
 from pirn.core.result import Result
+from pirn.exceptions.unhashable_value_error import UnhashableValueError
 from pirn.nodes.gate.gate import Gate
 from pydantic import (
     GetCoreSchemaHandler,
@@ -790,6 +792,100 @@ class ToolFactory(KnotFactory, PirnOpaqueValue):
                 when_used="always",
             ),
         )
+
+    # ------------------------------------------------------------ identity
+
+    def __pirn_canonical__(self) -> Any:
+        """Return the form :meth:`~pirn.core.content_hasher.ContentHasher.hash` hashes (PIR-840).
+
+        A capability is a knot input (``ToolInvocation(tool=...)``,
+        ``ToolExecutor(tools=...)``), so this form is part of the consumer's
+        ``config_values_hash`` and decides whether a recorded call replays.
+        It is **content-identified** — equal in every process that builds the
+        same capability — only when all of these hold; otherwise it is this
+        instance's identity token, unique per instance and per process, and
+        replay elsewhere refuses (the safe direction):
+
+        * the factory's own class (not a base) defines ``_content_form``, so a
+          subclass carrying config of its own (``StubTool``, ``AgentTool``)
+          stays identity-keyed until it declares that config;
+        * the definition has a unique, process-independent name
+          (:class:`~pirn_agents.tools.definition_reference.DefinitionReference`):
+          a ``<locals>`` class, a shadowed class or a file-less ``__main__``
+          class has none, and neither has a class generated around a callable
+          (``schema_declared_class``, ``@KnotFactory.knot``);
+        * the class's ``process()`` closes over no variable, so its behaviour
+          is fixed by the class definition rather than by whatever it captured;
+        * every bound input and default hashes strictly, after the class's
+          :meth:`Tool.content_identity <pirn_agents.tools.tool.Tool.content_identity>`
+          hook has normalised the bound inputs and kept every key.
+
+        The content form is the definition reference, the declared name,
+        description and parameters, and the content hash of each bound input
+        and default.  :meth:`_pirn_audit_dict` is unchanged.
+        """
+        form = self._content_form() if "_content_form" in vars(type(self)) else None
+        if form is None:
+            return self._identity_canonical()
+        return {"__pirn_type__": "tool", **form}
+
+    def _content_form(self) -> dict[str, Any] | None:
+        """The content form of a capability over a named, closure-free knot class, or ``None``."""
+        reference = DefinitionReference.of(self.knot_class)
+        if reference is None:
+            return None
+        process = self.knot_class.process
+        # ``__class__`` is the cell ``super()`` needs; any other free variable is
+        # behaviour the class captured from its defining scope.
+        if inspect.isfunction(process) and set(process.__code__.co_freevars) - {"__class__"}:
+            return None
+        return self._declared_form(reference)
+
+    def _declared_form(self, definition: str) -> dict[str, Any] | None:
+        """The fields every content form shares, or ``None`` if an input cannot be hashed."""
+        bound = self._bound_identity()
+        if bound is None:
+            return None
+        defaults = ToolFactory._value_hashes(self._defaults)
+        if defaults is None:
+            return None
+        declaration = self.declaration()
+        return {
+            "definition": definition,
+            "name": declaration.name,
+            "description": declaration.description,
+            "parameters": dict(declaration.parameters),
+            "bound": bound,
+            "defaults": defaults,
+            "packs_arguments": self._packs_arguments,
+        }
+
+    def _bound_identity(self) -> dict[str, str] | None:
+        """Hash each bound input after the tool class's normalising hook, or ``None``."""
+        bound: Mapping[str, Any] = self._bound
+        if issubclass(self.knot_class, Tool):
+            normalised = self.knot_class.content_identity(bound)
+            if normalised is None or set(normalised) != set(bound):
+                return None
+            bound = normalised
+        return ToolFactory._value_hashes(bound)
+
+    @staticmethod
+    def _value_hashes(values: Mapping[str, Any]) -> dict[str, str] | None:
+        """Return ``{name: strict content hash}``, or ``None`` if any value has no canonical form."""
+        try:
+            return {name: ContentHasher.hash(values[name], strict=True) for name in values}
+        except UnhashableValueError:
+            return None
+
+    def _identity_canonical(self) -> str:
+        """The per-instance identity form, from the core token accessor on the base class.
+
+        Calling :meth:`PirnOpaqueValue._pirn_identity_token` on the base means a
+        subclass that overrides the accessor (or :meth:`_pirn_audit_dict`) with
+        a constant cannot collapse every instance onto one hash.
+        """
+        return f"<{type(self).__name__}@{PirnOpaqueValue._pirn_identity_token(self)}>"
 
     def _pirn_audit_dict(self) -> dict[str, Any]:
         """Content identity: the definition's reference when it has one, else identity-keyed."""
