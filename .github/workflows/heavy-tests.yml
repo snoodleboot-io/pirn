@@ -62,10 +62,15 @@ jobs:
           set -euo pipefail
           for p in pirn-core pirn-data pirn-ml; do uv build "packages/$p" -o dist/; done
           uv venv .venv
+          # Test tooling comes from the tested packages' own `dev` groups, never a
+          # hand-written list: the list this replaced omitted pytest-asyncio, so
+          # --strict-markers rejected `@pytest.mark.asyncio` and the first nightly
+          # that ever ran died in collection on every Python (PIR-881).
+          dev_groups="--group packages/pirn-core/pyproject.toml:dev --group packages/pirn-ml/pyproject.toml:dev"
           uv pip install --find-links dist/ -e packages/pirn-core -e packages/pirn-data -e packages/pirn-ml \
-            torch tensorflow pytest pytest-timeout anyio || \
+            $dev_groups torch tensorflow || \
           uv pip install --find-links dist/ -e packages/pirn-core -e packages/pirn-data -e packages/pirn-ml \
-            torch pytest pytest-timeout anyio
+            $dev_groups torch
 
       - name: Run heavy tests (core + ml, marked heavy)
         run: |
@@ -83,7 +88,7 @@ jobs:
         if: always()
         with:
           name: test-results-heavy-${{ matrix.python-version }}
-          path: test-results/heavy-${{ matrix.python-version }}.xml
+          path: test-results/heavy-*-${{ matrix.python-version }}.xml
           retention-days: 30
 
   # A failing nightly used to be visible only to whoever opened the Actions tab,
