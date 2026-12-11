@@ -9,7 +9,7 @@ two-interpreter proof is ``test_cross_process_tool_replay.py``.
 
 from __future__ import annotations
 
-import functools
+import json
 import os
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -19,12 +19,14 @@ import pytest
 from pirn.core.content_hasher import ContentHasher
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, PrivateAttr
 
+from pirn_agents.caching.similarity_index import SimilarityIndex
 from pirn_agents.specializations.routing.route_candidate import RouteCandidate
 from pirn_agents.specializations.structured_output.extraction_tool import ExtractionTool
 from pirn_agents.testing.stub_tool import StubTool
 from pirn_agents.tools.calculator.calculator_tool import CalculatorTool
+from pirn_agents.tools.definition_reference import DefinitionReference
 from pirn_agents.tools.filesystem.read_file_tool import ReadFileTool
 from pirn_agents.tools.function_tool import FunctionTool
 from pirn_agents.tools.tool import Tool
@@ -120,34 +122,96 @@ def object_default(a: int, sentinel: object = object()) -> int:
     return a
 
 
+def model_add(args: AddArguments, offset: int = 0) -> int:
+    """Add two integers and an offset the model does not name."""
+    return args.a + args.b + offset
+
+
+class IndexTool(Tool):
+    """Look up the best match in a bound index."""
+
+    def __init__(
+        self, *, query: Knot | str, index: Any = None, _config: KnotConfig, **kwargs: Any
+    ) -> None:
+        super().__init__(query=query, index=index, _config=_config, **kwargs)
+
+    async def process(self, query: str, index: Any = None, **_: Any) -> Any:
+        return index.best_match([1.0, 0.0], 0.5)
+
+
+class ModeConfig(BaseModel):
+    """A config model whose dump omits part of what it carries."""
+
+    visible: int = 1
+    hidden_mode: str = Field(default="a", exclude=True)
+
+
+class PrivateModeConfig(BaseModel):
+    """A config model with a private attribute."""
+
+    visible: int = 1
+    _mode: str = PrivateAttr(default="x")
+
+
+class PlainConfig(BaseModel):
+    """A config model whose dump is all of it."""
+
+    visible: int = 1
+    mode: str = "a"
+
+
+class ConfigTool(Tool):
+    """Answer according to a bound config model."""
+
+    def __init__(
+        self, *, query: Knot | str, cfg: Any = None, _config: KnotConfig, **kwargs: Any
+    ) -> None:
+        super().__init__(query=query, cfg=cfg, _config=_config, **kwargs)
+
+    async def process(self, query: str, cfg: Any = None, **_: Any) -> Any:
+        return f"{cfg!r}:{query}"
+
+
+class PrefixedEchoFactory(ToolFactory):
+    """A factory subclass carrying config of its own over a named, closure-free class."""
+
+    def __init__(self, prefix: str) -> None:
+        super().__init__(EchoTool)
+        self.prefix = prefix
+
+
 def stateful_add(a: int, state: Any = None) -> int:
     """Add with injected state."""
     return a
 
 
-def wrapped(fn: Callable[..., int]) -> Callable[..., int]:
-    """A ``functools.wraps`` decorator: the wrapper hides ``fn`` behind ``__wrapped__``."""
-
-    # design-decision-override: a wraps-decorated function is the case under test.
-    @functools.wraps(fn)
-    def wrapper(a: int, b: int) -> int:
-        return fn(a, b)
-
-    return wrapper
-
-
 def closing_over(offset: int) -> Callable[[int, int], int]:
-    """Return a closure over ``offset``."""
+    """Return a closure over ``offset`` that names itself like a module-level function."""
 
     # design-decision-override: a closure is the case under test.
-    def add_offset(a: int, b: int) -> int:
+    def offset_add(a: int, b: int) -> int:
+        """Add two integers and an offset."""
         return a + b + offset
 
-    return add_offset
+    # A decorator that copies the name without functools.wraps: no __wrapped__,
+    # and a qualname the module binds, so only the closure rule can refuse it.
+    offset_add.__qualname__ = "offset_add"
+    return offset_add
 
 
-wrapped_add = wrapped(plain_add)
-closure_add = closing_over(1)
+def wraps_only_body(a: int, b: int) -> int:
+    """Add two integers, plus one."""
+    return a + b + 1
+
+
+# What functools.wraps leaves on a wrapper, without the closure: ``__wrapped__``
+# and the wrapped function's qualname, which the module binds to the tool, so
+# only the ``__wrapped__`` rule can refuse it.
+wraps_only_body.__wrapped__ = plain_add  # pyright: ignore[reportFunctionMemberAccess]  # the attribute functools.wraps sets
+wraps_only_body.__qualname__ = "wraps_only"
+
+offset_add = ToolDecorator.decorate(closing_over(1))
+wraps_only = ToolDecorator.decorate(wraps_only_body)
 lambda_add = lambda a, b: a + b  # noqa: E731  # a lambda is the case under test
 
 generated_tool = ToolFactory.schema_declared_class(
@@ -297,6 +361,57 @@ def test_a_hook_that_drops_a_bound_input_keeps_the_capability_identity_keyed() -
     assert ContentHasher.hash(prod) != ContentHasher.hash(test)
 
 
+def test_a_bound_index_whose_audit_is_a_summary_keeps_the_capability_identity_keyed() -> None:
+    # Arrange — two indexes holding different keys audit identically, as {"size": 1}.
+    index_a, index_b = SimilarityIndex(), SimilarityIndex()
+    index_a.put("a", [1.0, 0.0])
+    index_b.put("b", [1.0, 0.0])
+
+    # Act
+    first, second = IndexTool.bind(index=index_a), IndexTool.bind(index=index_b)
+
+    # Assert
+    assert not is_content(first)
+    assert ContentHasher.hash(first) != ContentHasher.hash(second)
+
+
+@pytest.mark.parametrize(
+    ("baseline", "variant"),
+    [
+        (ModeConfig(), ModeConfig(hidden_mode="b")),
+        (PrivateModeConfig(), PrivateModeConfig()),
+    ],
+    ids=["excluded-field", "private-attribute"],
+)
+def test_a_bound_model_whose_dump_omits_state_keeps_the_capability_identity_keyed(
+    baseline: BaseModel, variant: BaseModel
+) -> None:
+    # Arrange — the two models dump equal but carry different state.
+    if isinstance(variant, PrivateModeConfig):
+        variant._mode = "y"  # pyright: ignore[reportPrivateUsage]  # the private state under test
+
+    # Act
+    first, second = ConfigTool.bind(cfg=baseline), ConfigTool.bind(cfg=variant)
+
+    # Assert
+    assert baseline.model_dump() == variant.model_dump()
+    assert not is_content(first)
+    assert ContentHasher.hash(first) != ContentHasher.hash(second)
+
+
+def test_a_bound_model_dumped_in_full_is_hashed_by_content() -> None:
+    # Arrange
+    first, again = ConfigTool.bind(cfg=PlainConfig()), ConfigTool.bind(cfg=PlainConfig())
+
+    # Act
+    other = ConfigTool.bind(cfg=PlainConfig(mode="b"))
+
+    # Assert
+    assert is_content(first)
+    assert ContentHasher.hash(first) == ContentHasher.hash(again)
+    assert ContentHasher.hash(first) != ContentHasher.hash(other)
+
+
 def test_defaults_are_part_of_the_identity() -> None:
     # Arrange
     base = ToolFactory(EchoTool)
@@ -319,6 +434,16 @@ def test_a_factory_subclass_that_does_not_declare_its_content_form_stays_identit
     # Act / Assert
     assert not is_content(first)
     assert ContentHasher.hash(first) != ContentHasher.hash(second)
+
+
+def test_a_factory_subclass_with_its_own_config_over_a_named_class_stays_identity_keyed() -> None:
+    # Arrange — EchoTool alone would be content-identified; the prefix is not in that form.
+    plain, quiet = PrefixedEchoFactory(prefix=">"), PrefixedEchoFactory(prefix="!")
+
+    # Act / Assert
+    assert is_content(ToolFactory(EchoTool))
+    assert not is_content(plain)
+    assert ContentHasher.hash(plain) != ContentHasher.hash(quiet)
 
 
 def test_an_audit_or_token_override_cannot_collapse_the_identity_form() -> None:
@@ -388,8 +513,8 @@ def test_two_functions_with_the_same_declaration_differ() -> None:
 
 @pytest.mark.parametrize(
     "fn",
-    [lambda_add, closure_add, wrapped_add, object_default],
-    ids=["lambda", "closure", "functools-wraps", "non-plain-default"],
+    [lambda_add, object_default],
+    ids=["lambda", "non-plain-default"],
 )
 def test_a_function_without_a_stable_form_stays_identity_keyed(fn: Callable[..., Any]) -> None:
     # Arrange
@@ -398,6 +523,40 @@ def test_a_function_without_a_stable_form_stays_identity_keyed(fn: Callable[...,
     # Act / Assert
     assert not is_content(first)
     assert ContentHasher.hash(first) != ContentHasher.hash(second)
+
+
+@pytest.mark.parametrize(
+    "bound_tool",
+    [offset_add, wraps_only],
+    ids=["closure", "wrapped"],
+)
+def test_a_module_bound_closure_or_wrapper_stays_identity_keyed(bound_tool: FunctionTool) -> None:
+    # Arrange — the module binds the decorated name, so the name alone would resolve.
+    reference = DefinitionReference.of(
+        bound_tool.fn,
+        unwrap_binding=lambda bound: bound.fn if isinstance(bound, FunctionTool) else bound,
+    )
+    again = ToolDecorator.decorate(bound_tool.fn)
+
+    # Act / Assert — only the closure / __wrapped__ rule refuses it.
+    assert reference is not None
+    assert not is_content(bound_tool)
+    assert ContentHasher.hash(bound_tool) != ContentHasher.hash(again)
+
+
+def test_a_default_beside_an_args_model_is_hashed(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange — the declaration is the model's schema, so ``offset`` appears nowhere in it.
+    tool = decorate(model_add, args_model=AddArguments)
+    before = ContentHasher.hash(tool)
+
+    # Act
+    monkeypatch.setattr(model_add, "__defaults__", (5,))
+    after = ContentHasher.hash(decorate(model_add, args_model=AddArguments))
+
+    # Assert
+    assert "offset" not in json.dumps(dict(tool.declaration().parameters))
+    assert is_content(tool)
+    assert before != after
 
 
 def test_plain_default_values_are_hashed(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -35,19 +35,24 @@ Checks:
 from __future__ import annotations
 
 import ast
+import contextlib
+import importlib
 import inspect
+import pkgutil
 import re
 import tempfile
 import unittest
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from pirn.core.content_hasher import ContentHasher
+from pirn.core.pirn_opaque_value import PirnOpaqueValue
 from pydantic import BaseModel
 
 from pirn_agents.specializations.structured_output.extraction_tool import ExtractionTool
 from pirn_agents.tools.calculator.calculator_tool import CalculatorTool
+from pirn_agents.tools.definition_reference import DefinitionReference
 from pirn_agents.tools.filesystem.glob_tool import GlobTool
 from pirn_agents.tools.filesystem.list_dir_tool import ListDirTool
 from pirn_agents.tools.filesystem.read_file_tool import ReadFileTool
@@ -79,8 +84,10 @@ IDENTITY_KEYED_FACTORIES = frozenset(
         "packages/pirn-agents/pirn_agents/mcp/mcp_tool.py::McpTool",
         # A configurable result, handler or stream, and its recorded calls.
         "packages/pirn-agents/pirn_agents/testing/stub_tool.py::StubTool",
-        # The review reproduction: constant audit form and identity token.
+        # The review reproductions: constant audit form and identity token, and a
+        # subclass whose own config the base content form would not see.
         "packages/pirn-agents/tests/tools/test_tool_content_identity.py::AuditCollapsingFactory",
+        "packages/pirn-agents/tests/tools/test_tool_content_identity.py::PrefixedEchoFactory",
     }
 )
 
@@ -465,3 +472,65 @@ class TestContentIdentifiedCapabilitiesHashEveryInput(unittest.TestCase):
             for item in node.body
             if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
         }
+
+
+class OpaqueCollaborator(PirnOpaqueValue):
+    """A collaborator whose audit form is a summary, not an identity (like ``SimilarityIndex``)."""
+
+    def __init__(self, label: str) -> None:
+        self.label = label
+
+    def _pirn_audit_dict(self) -> dict[str, Any]:
+        return {"kind": "collaborator"}
+
+
+class TestBindingAnOpaqueCollaboratorKeepsEveryToolIdentityKeyed(unittest.TestCase):
+    """Property: no named tool replays when a collaborator without a declared identity is bound.
+
+    The audit form of a store, index or client is a summary, so two different
+    collaborators can hash equal through it. Every named ``Tool`` class in
+    ``pirn_agents.tools`` (the default-identity tools that bind dependencies —
+    ``RetrieverTool``, ``PythonExecTool``, ``SqlQueryTool`` — included) must therefore
+    come out identity-keyed when one is bound at any of its inputs.
+    """
+
+    #: Tools this property must reach; the discovery below failing to find one is a bug.
+    required: ClassVar[frozenset[str]] = frozenset(
+        {"RetrieverTool", "PythonExecTool", "SqlQueryTool", "ReadFileTool", "HttpRequestTool"}
+    )
+
+    @staticmethod
+    def _named_tools() -> list[type[Tool]]:
+        """Import ``pirn_agents.tools`` and return each named, closure-free ``Tool`` class."""
+        import pirn_agents.tools as tools_package
+
+        for module in pkgutil.walk_packages(tools_package.__path__, "pirn_agents.tools."):
+            with contextlib.suppress(ImportError):
+                importlib.import_module(module.name)
+        found: list[type[Tool]] = []
+        for tool_type in TestContentIdentifiedCapabilitiesHashEveryInput._all_subclasses(Tool):
+            if not tool_type.__module__.startswith("pirn_agents."):
+                continue
+            if DefinitionReference.of(tool_type) is None:
+                continue
+            found.append(tool_type)
+        return sorted(found, key=lambda tool_type: tool_type.__qualname__)
+
+    def test_discovery_reaches_the_tools_that_bind_dependencies(self) -> None:
+        names = {tool_type.__name__ for tool_type in self._named_tools()}
+
+        assert self.required <= names, sorted(self.required - names)
+
+    def test_an_opaque_collaborator_at_any_input_keeps_the_capability_identity_keyed(
+        self,
+    ) -> None:
+        for tool_type in self._named_tools():
+            for name in TestContentIdentifiedCapabilitiesHashEveryInput._parameters(
+                tool_type.process
+            ):
+                with self.subTest(tool=tool_type.__name__, input=name):
+                    first = ToolFactory(tool_type, bound={name: OpaqueCollaborator("a")})
+                    second = ToolFactory(tool_type, bound={name: OpaqueCollaborator("b")})
+
+                    assert not isinstance(first.__pirn_canonical__(), dict)
+                    assert ContentHasher.hash(first) != ContentHasher.hash(second)
