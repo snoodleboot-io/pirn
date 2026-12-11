@@ -9,6 +9,7 @@ In-depth guides for common pirn workflows and patterns.
 | [Error Handling](error-handling.md) | Error policies, failure propagation, and recovery |
 | [Knot Registration](knot-registration.md) | Auto-discovery and manual registration via sweet_tea |
 | [Observability](observability.md) | Emitters, OpenTelemetry, and run introspection |
+| [Security note: credential scrub](credential-history-scrub.md) | `CredentialRef` secrets written by older histories and emitters (PIR-888): detect and scrub |
 | [SubTapestry](sub-tapestry.md) | Knots whose execution body is a complete inner pipeline |
 | [Agentic Loops](agentic-loops.md) | Iterative, feedback-driven loops with full run-history observability |
 | [Testing](testing.md) | Unit and integration testing patterns |
