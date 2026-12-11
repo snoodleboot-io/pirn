@@ -4,7 +4,8 @@ Gated by ``pytest.mark.needs_s3``.  Set the env vars below to run;
 tests skip silently when they are absent.
 
 Required env vars:
-    PIRN_TEST_S3_ENDPOINT   — e.g. http://localhost:9000 (MinIO)
+    PIRN_TEST_S3_ENDPOINT   — e.g. http://localhost:9000 (versitygw from
+                              scripts/test-env-up.sh; http://s3:9000 in CI)
     PIRN_TEST_S3_ACCESS_KEY — e.g. pirn
     PIRN_TEST_S3_SECRET_KEY — e.g. pirntestpassword
     PIRN_TEST_S3_BUCKET     — e.g. pirn-test

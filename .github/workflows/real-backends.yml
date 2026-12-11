@@ -75,7 +75,13 @@ jobs:
           --health-retries 30
 
       redpanda:
-        image: apache/kafka:latest
+        # Pinned (PIR-882): `latest` is not "newest" here — on 2026-12-11 it still
+        # resolved to 4.3.1 while 4.3.2 and 4.4.0 had shipped — so it moved on
+        # Apache's schedule rather than ours, and a KRaft config change in a new
+        # major would have broken this service with no commit to blame. This is
+        # the exact image `latest` resolved to, so the pin changes nothing today.
+        # Kept in step with docker-compose.test.yml, where Dependabot bumps it.
+        image: apache/kafka:4.3.1@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837
         ports: ["9092:9092"]
         env:
           KAFKA_NODE_ID: "1"
@@ -94,11 +100,48 @@ jobs:
           --health-timeout 10s
           --health-retries 20
 
+      # S3-compatible server for the `needs_s3` tests (PIR-882). This used to be a
+      # MinIO binary curl'd from dl.min.io inside the job, until that URL began
+      # answering 410 Gone. MinIO's community images went with it: minio/minio on
+      # Docker Hub and quay.io/minio/minio no longer serve even pinned release
+      # tags, so pinning a MinIO image was not an option.
+      #
+      # versitygw (Apache-2.0, monthly releases) runs from environment variables
+      # alone, so unlike MinIO — which needs `server /data` as arguments that a
+      # service container cannot pass — it can be an ordinary service the runner
+      # pulls, health-checks and tears down like the three above. The posix
+      # backend stores each bucket as a directory under VGW_BACKEND_ARG:
+      # /tmp/vgw, the empty directory the image ships for it. Not /tmp — that
+      # made /tmp/vgw itself list as a bucket.
+      #
+      # docker-compose.test.yml carries the same pin, and Dependabot bumps it
+      # there; Dependabot cannot read `services:` images in a workflow.
+      # scripts/tests/test_ci_service_images.py fails until this line follows.
+      #
+      # Pinned by digest: the multi-arch index for v1.12.0.
+      s3:
+        image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
+        ports: ["9000:9000"]
+        env:
+          ROOT_ACCESS_KEY: pirn
+          ROOT_SECRET_KEY: pirntestpassword
+          VGW_BACKEND: posix
+          VGW_BACKEND_ARG: /tmp/vgw
+          VGW_PORT: ":9000"
+          VGW_HEALTH: /health
+        options: >-
+          --health-cmd "wget -q -O /dev/null http://localhost:9000/health"
+          --health-interval 1s
+          --health-timeout 1s
+          --health-retries 30
+
     env:
       PIRN_TEST_POSTGRES_URL: postgresql://pirn:pirn@postgres:5432/pirn_test
       PIRN_TEST_VALKEY_URL: redis://valkey:6379/0
       PIRN_TEST_KAFKA_URL: redpanda:9092
-      PIRN_TEST_S3_ENDPOINT: http://localhost:9000
+      # A service, so it is reached by its label like postgres/valkey/redpanda;
+      # `localhost` only worked while MinIO ran as a process inside this container.
+      PIRN_TEST_S3_ENDPOINT: http://s3:9000
       PIRN_TEST_S3_ACCESS_KEY: pirn
       PIRN_TEST_S3_SECRET_KEY: pirntestpassword
       PIRN_TEST_S3_BUCKET: pirn-test
@@ -118,20 +161,31 @@ jobs:
           uv pip install --find-links dist/ -e "packages/pirn-core[$extras]" \
             --group packages/pirn-core/pyproject.toml:dev
 
-      - name: Start MinIO
+      # The `s3` service is already healthy when steps start, so all that is left
+      # is the bucket. Created through boto3 (present via aioboto3 in the `s3`
+      # extra) rather than MinIO's `mc`, whose dl.min.io download is gone too.
+      - name: Create S3 test bucket
         run: |
-          curl -fsSL https://dl.min.io/server/minio/release/linux-amd64/minio -o /tmp/minio
-          chmod +x /tmp/minio
-          mkdir -p /tmp/minio-data
-          MINIO_ROOT_USER=pirn MINIO_ROOT_PASSWORD=pirntestpassword /tmp/minio server /tmp/minio-data &
-          until curl -sf http://localhost:9000/minio/health/live; do sleep 1; done
+          uv run --no-sync python - <<'PY'
+          import os
 
-      - name: Create MinIO bucket
-        run: |
-          curl -fsSL https://dl.min.io/client/mc/release/linux-amd64/mc -o /tmp/mc
-          chmod +x /tmp/mc
-          /tmp/mc alias set local http://localhost:9000 pirn pirntestpassword
-          /tmp/mc mb local/pirn-test || true
+          import boto3
+
+          bucket = os.environ["PIRN_TEST_S3_BUCKET"]
+          client = boto3.client(
+              "s3",
+              endpoint_url=os.environ["PIRN_TEST_S3_ENDPOINT"],
+              aws_access_key_id=os.environ["PIRN_TEST_S3_ACCESS_KEY"],
+              aws_secret_access_key=os.environ["PIRN_TEST_S3_SECRET_KEY"],
+              region_name="us-east-1",
+          )
+          try:
+              client.create_bucket(Bucket=bucket)
+          except client.exceptions.BucketAlreadyOwnedByYou:
+              pass
+          client.head_bucket(Bucket=bucket)
+          print(f"bucket {bucket} ready")
+          PY
 
       - name: Run real-backend tests
         run: |

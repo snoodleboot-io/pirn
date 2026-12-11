@@ -4,10 +4,13 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
 echo "==> Starting test services..."
-docker compose -f "$REPO/docker-compose.test.yml" up -d
+# --remove-orphans: a container from a service this file no longer defines
+# (the old `minio`, `redpanda`) would otherwise keep its host port, and the
+# service that replaced it fails with "port is already allocated".
+docker compose -f "$REPO/docker-compose.test.yml" up -d --remove-orphans
 
 echo "==> Waiting for services to be healthy..."
-for service in postgres valkey minio; do
+for service in postgres valkey s3; do
     echo -n "    $service: "
     for i in $(seq 1 30); do
         status=$(docker compose -f "$REPO/docker-compose.test.yml" ps --format json "$service" 2>/dev/null \
@@ -23,11 +26,23 @@ for service in postgres valkey minio; do
     done
 done
 
-echo "==> Creating MinIO bucket..."
-docker run --rm --network host minio/mc \
-    alias set local http://localhost:9000 pirn pirntestpassword --quiet 2>/dev/null || true
-docker run --rm --network host minio/mc \
-    mb local/pirn-test --quiet 2>/dev/null || true
+echo "==> Creating S3 bucket..."
+# boto3 rather than MinIO's `mc` image, which is no longer published (PIR-882).
+uv run --quiet --no-project --with boto3 python - <<'PY'
+import boto3
+
+client = boto3.client(
+    "s3",
+    endpoint_url="http://localhost:9000",
+    aws_access_key_id="pirn",
+    aws_secret_access_key="pirntestpassword",
+    region_name="us-east-1",
+)
+try:
+    client.create_bucket(Bucket="pirn-test")
+except client.exceptions.BucketAlreadyOwnedByYou:
+    pass
+PY
 
 echo "==> Exporting env vars..."
 export PIRN_TEST_POSTGRES_URL="postgresql://pirn:pirn@localhost:5434/pirn_test"

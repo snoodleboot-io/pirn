@@ -60,3 +60,19 @@ updates:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 5
+
+  # Test-service images (PIR-882): versitygw and Kafka are pinned tag@digest in
+  # docker-compose.test.yml, which this ecosystem reads (its filename pattern
+  # covers `docker-compose.test.yml`). No ecosystem reads the `services:` images
+  # in .github/workflows/real-backends.yml — `github-actions` only updates
+  # `uses:` references — so that workflow repeats the compose pins and
+  # scripts/tests/test_ci_service_images.py fails a bump PR until the workflow
+  # is moved to match. Deliberately not the `docker` ecosystem: at "/" it would
+  # also bump Dockerfile.ci's uv digest, which must stay on the version
+  # setup-uv can checksum (PIR-827).
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
