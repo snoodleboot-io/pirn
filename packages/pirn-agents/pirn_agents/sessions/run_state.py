@@ -6,7 +6,8 @@ persisted checkpoint blob, written wholesale into a ``SessionStore`` (see
 Nothing persists a ``RunState`` as the source of truth
 any more: the engine already durably records every turn's ``RunResult`` via
 ``RunHistory``/``DataStore``, and :meth:`from_chain` rebuilds this value on
-demand from a session's chain of turns
+demand from a session's chain of turns, reading each turn's typed values from
+the ``DataStore`` by its lineage ``output_hash``
 (:class:`~pirn_agents.sessions.session_chain.SessionChain`). ``RunState``
 itself, :meth:`to_payload`, and :meth:`from_payload` are unchanged — it is
 still the convenient, JSON-friendly read model callers work with (an API
@@ -26,8 +27,10 @@ from pirn_agents._internal.json_shape import JsonShape
 from pirn_agents.sessions.execution_cursor import ExecutionCursor
 from pirn_agents.sessions.session_message import SessionMessage
 from pirn_agents.sessions.session_tool_result import SessionToolResult
+from pirn_agents.sessions.turn_value_unavailable_error import TurnValueUnavailableError
 
 if TYPE_CHECKING:
+    from pirn.backends.base.data_store import DataStore
     from pirn.core.run_result import RunResult
 
 
@@ -100,31 +103,42 @@ class RunState(PirnOpaqueValue):
         return self.cursor.completed_steps[-1] if self.cursor.completed_steps else None
 
     @classmethod
-    def from_chain(
+    async def from_chain(
         cls,
         *,
         session_id: str,
         turns: Sequence[RunResult],
+        data_store: DataStore,
         message_output_key: str = default_message_output_key,
         tool_result_output_key: str = default_tool_result_output_key,
         plan_step_output_key: str = default_plan_step_output_key,
     ) -> RunState:
         """Project a ``RunState`` from a session's chain of turn ``RunResult``s.
 
-        Each turn contributes to the projection through well-known
-        ``RunResult.outputs`` keys (the ids of the knots a turn's pipeline is
-        expected to terminate on): a :class:`SessionMessage` under
-        ``message_output_key``, a :class:`SessionToolResult` under
-        ``tool_result_output_key``, and a plan-step label (``str``) under
-        ``plan_step_output_key``. A turn missing one of these — or whose value
-        under that key is the wrong type — simply contributes nothing for it;
-        this projection never raises for a pipeline shape it does not
-        recognise.
+        Each turn contributes through the output of well-known knots (the ids
+        of the knots a turn's pipeline is expected to terminate on): a
+        :class:`SessionMessage` from ``message_output_key``, a
+        :class:`SessionToolResult` from ``tool_result_output_key``, and a
+        plan-step label (``str``) from ``plan_step_output_key``.
+
+        The typed value is read from ``data_store`` under the hash the turn's
+        lineage row for that knot records — never from ``turn.outputs``. A turn
+        read back from a ``RunHistory`` carries ``outputs`` only as an audit
+        view (:class:`~pirn.backends.base.run_record_json.RunRecordJson`), in
+        which a ``SessionMessage`` is a plain dict; trusting it silently
+        dropped every message after a persistent round trip (PIR-878).
+
+        A turn with no successful row for one of these knots — or whose value
+        is the wrong type — contributes nothing for it; the projection never
+        raises for a pipeline shape it does not recognise. A value the lineage
+        names but the store no longer holds is different: that is lost
+        history, and it raises.
 
         Args:
             session_id: The session these turns belong to.
             turns: The chain's ``RunResult``s, oldest first — see
                 :meth:`~pirn_agents.sessions.session_chain.SessionChain.turns_of`.
+            data_store: The ``DataStore`` the turns were run against.
             message_output_key: The output key a turn's message knot uses.
             tool_result_output_key: The output key a turn's tool-result knot
                 uses.
@@ -133,19 +147,26 @@ class RunState(PirnOpaqueValue):
         Returns:
             The projected ``RunState``, with ``cursor.completed_steps`` set to
             each turn's ``run_id`` in order.
+
+        Raises:
+            TurnValueUnavailableError: If a turn's lineage records an output
+                for one of the keys but ``data_store`` has no value under its
+                hash.
         """
         messages: list[SessionMessage] = []
         tool_results: list[SessionToolResult] = []
         plan: list[str] = []
         completed_run_ids: list[str] = []
         for turn in turns:
-            message = turn.outputs.get(message_output_key)
+            message = await cls._turn_output(session_id, turn, message_output_key, data_store)
             if isinstance(message, SessionMessage):
                 messages.append(message)
-            tool_result = turn.outputs.get(tool_result_output_key)
+            tool_result = await cls._turn_output(
+                session_id, turn, tool_result_output_key, data_store
+            )
             if isinstance(tool_result, SessionToolResult):
                 tool_results.append(tool_result)
-            plan_step = turn.outputs.get(plan_step_output_key)
+            plan_step = await cls._turn_output(session_id, turn, plan_step_output_key, data_store)
             if isinstance(plan_step, str):
                 plan.append(plan_step)
             completed_run_ids.append(turn.run_id)
@@ -164,6 +185,38 @@ class RunState(PirnOpaqueValue):
             tool_results=tuple(tool_results),
             cursor=cursor,
         )
+
+    @staticmethod
+    async def _turn_output(
+        session_id: str, turn: RunResult, knot_id: str, data_store: DataStore
+    ) -> Any:
+        """Return the typed value ``knot_id`` produced in ``turn``, or ``None``.
+
+        ``None`` when the turn has no ``ok`` lineage row for ``knot_id``.
+
+        Raises:
+            TurnValueUnavailableError: If the row names a hash the store lacks.
+        """
+        row = next(
+            (
+                rec
+                for rec in turn.lineage
+                if rec.knot_id == knot_id and rec.outcome == "ok" and rec.output_hash is not None
+            ),
+            None,
+        )
+        if row is None or row.output_hash is None:
+            return None
+        try:
+            return await data_store.get(row.output_hash)
+        except KeyError as absent:
+            raise TurnValueUnavailableError(
+                session_id=session_id,
+                run_id=turn.run_id,
+                knot_id=knot_id,
+                output_hash=row.output_hash,
+                detail=str(absent) if str(absent) != repr(row.output_hash) else None,
+            ) from absent
 
     def with_message(self, message: SessionMessage) -> RunState:
         """Return a new state with ``message`` appended to the history."""

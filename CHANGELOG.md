@@ -11,6 +11,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+#### Every history backend records any output as an audit view; resume reads typed values from the `DataStore` (PIR-878)
+
+A run whose outputs had no JSON form failed `record_run` after all its work was done, losing its lineage: `ConversationPayload` on SQLite (`TypeError`) and DuckDB (`PydanticSerializationError`), a numpy array on all three backends, non-UTF-8 bytes on DuckDB and Postgres. Replay was never the problem — it serves values from `DataStore.get(lineage.output_hash)` — but `RunState.from_chain` read `turn.outputs` from history and silently dropped every `SessionMessage` after a persistent round trip.
+
+- `pirn/backends/base/run_record_json.py` — `RunRecordJson.dumps(record)`: the one JSON form SQLite, DuckDB and Postgres write for a `RunResult` and its `KnotLineage` rows. An opaque value becomes `{"__pirn_audit__": "<module.qualname>", "view": <_pirn_audit_dict()>}`, bytes `{"__bytes_b64__": ...}`, anything else without a JSON form `{"__pirn_value__": "<module.qualname>"}` plus `shape`/`dtype` when present — never the value. It never raises, and writes strict JSON (non-finite floats as `null`). A read-back `RunResult.outputs` is an audit view; typed values come from `DataStore.get(lineage.output_hash)`.
+- `InMemoryHistory(round_trip=True)` (default `InMemoryHistory.default_round_trip`, `False`) stores each run as its `RunRecordJson` form read back, exactly like a persistent backend. The pirn-core and pirn-agents test suites turn it on for every in-memory history.
+- `RunState.from_chain` is `async` and takes `data_store=`; it reads each turn's typed values by lineage `output_hash` and raises the new `pirn_agents.sessions.turn_value_unavailable_error.TurnValueUnavailableError` (a `PirnError`, `LookupError`) when the store no longer holds one. `RunResumer` takes a `data_store` input.
+- Removed: `SQLiteHistory._json_default` / `SQLiteHistory._model_to_json` (replacement: `RunRecordJson.dumps`). DuckDB and Postgres no longer call `model_dump_json()`; bytes they used to write as a UTF-8 string are now `{"__bytes_b64__": ...}` like SQLite's.
+
 #### Every value a knot hands back is a `Payload[Frame, Data]` (PIR-874)
 
 ADR agents-speaks-core WS6b, enforced by `tests/types/test_types_are_payload_or_frame.py`: a value crossing a knot boundary carries a frame describing its lineage, not just its data. The ratchet found 32 `pirn_agents` types returned bare by 47 knots. Eight are not values and are now recognised by shape — a vended collaborator (a `PirnOpaqueValue` with an `async` method: `LLMProvider`, `MemoryStore`, `EmbeddingProvider`, `SqlConnector`, `SearchBackend`) and a loop's state (the `S` of a `LoopSubTapestry[S]`, read off the loops' own generic parameters). The other 24 are converted, following the PIR-868 pattern: run-level facts in a `<Name>Frame`, the produced value as `data`, constructors keeping their named fields, fields read back as `metadata.<field>` / `.data`.

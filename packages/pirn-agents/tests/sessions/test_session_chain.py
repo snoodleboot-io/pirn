@@ -10,6 +10,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from pirn.backends.base.data_store import DataStore
+from pirn.backends.in_memory.in_memory_data_store import InMemoryDataStore
 from pirn.backends.in_memory.in_memory_history import InMemoryHistory
 from pirn.core.knot_config import KnotConfig
 from pirn.core.parameter import Parameter
@@ -21,6 +23,7 @@ from pirn.tapestry import Tapestry
 from pirn_agents.sessions.run_state import RunState
 from pirn_agents.sessions.session_chain import SessionChain
 from pirn_agents.sessions.session_message import SessionMessage
+from pirn_agents.sessions.turn_value_unavailable_error import TurnValueUnavailableError
 
 
 class _MessageSource(Source):
@@ -35,10 +38,15 @@ class _MessageSource(Source):
 
 
 async def _run_turn(
-    history: InMemoryHistory, *, session_id: str, previous_run_id: str | None, text: str
+    history: InMemoryHistory,
+    *,
+    session_id: str,
+    previous_run_id: str | None,
+    text: str,
+    data_store: DataStore | None = None,
 ):
     message = SessionMessage(role="user", content=text)
-    with Tapestry(history=history) as tapestry:
+    with Tapestry(history=history, data_store=data_store) as tapestry:
         _MessageSource(message=message, _config=KnotConfig(id="session_message"))
         result = await SessionChain.run_turn(
             tapestry,
@@ -129,22 +137,70 @@ class TestSessionChainTurnsOf:
 class TestRunStateFromChain:
     async def test_projects_messages_and_last_run_id(self) -> None:
         history = InMemoryHistory()
-        first = await _run_turn(history, session_id="s1", previous_run_id=None, text="one")
-        second = await _run_turn(history, session_id="s1", previous_run_id=first.run_id, text="two")
+        data_store = InMemoryDataStore()
+        first = await _run_turn(
+            history, session_id="s1", previous_run_id=None, text="one", data_store=data_store
+        )
+        second = await _run_turn(
+            history,
+            session_id="s1",
+            previous_run_id=first.run_id,
+            text="two",
+            data_store=data_store,
+        )
 
         chain = await SessionChain.turns_of(history, first.run_id)
-        state = RunState.from_chain(session_id="s1", turns=chain)
+        state = await RunState.from_chain(session_id="s1", turns=chain, data_store=data_store)
 
         assert [m.content for m in state.messages] == ["one", "two"]
+        assert all(isinstance(m, SessionMessage) for m in state.messages)
         assert state.last_run_id == second.run_id
         assert state.cursor.completed_steps == (first.run_id, second.run_id)
 
-    def test_empty_chain_projects_an_empty_state(self) -> None:
-        state = RunState.from_chain(session_id="s1", turns=[])
+    async def test_reads_typed_values_from_the_store_not_from_outputs(self) -> None:
+        # Arrange: a round-tripped history hands back outputs as an audit view,
+        # in which the SessionMessage is a plain tagged dict.
+        history = InMemoryHistory(round_trip=True)
+        data_store = InMemoryDataStore()
+        first = await _run_turn(
+            history, session_id="s1", previous_run_id=None, text="one", data_store=data_store
+        )
+        chain = await SessionChain.turns_of(history, first.run_id)
+        assert not isinstance(chain[0].outputs["session_message"], SessionMessage)
+
+        # Act
+        state = await RunState.from_chain(session_id="s1", turns=chain, data_store=data_store)
+
+        # Assert
+        assert state.messages == (SessionMessage(role="user", content="one"),)
+
+    async def test_a_value_missing_from_the_store_raises(self) -> None:
+        history = InMemoryHistory()
+        first = await _run_turn(
+            history,
+            session_id="s1",
+            previous_run_id=None,
+            text="one",
+            data_store=InMemoryDataStore(),
+        )
+        chain = await SessionChain.turns_of(history, first.run_id)
+
+        try:
+            await RunState.from_chain(session_id="s1", turns=chain, data_store=InMemoryDataStore())
+        except TurnValueUnavailableError as error:
+            assert error.session_id == "s1"
+            assert error.run_id == first.run_id
+            assert error.knot_id == "session_message"
+            assert isinstance(error, LookupError)
+        else:
+            raise AssertionError("expected TurnValueUnavailableError")
+
+    async def test_empty_chain_projects_an_empty_state(self) -> None:
+        state = await RunState.from_chain(session_id="s1", turns=[], data_store=InMemoryDataStore())
         assert state.messages == ()
         assert state.last_run_id is None
 
-    def test_turn_missing_the_message_key_contributes_nothing(self) -> None:
+    async def test_turn_missing_the_message_key_contributes_nothing(self) -> None:
         now = datetime.now(UTC)
         turn = RunResult(
             run_id="run-1",
@@ -158,6 +214,8 @@ class TestRunStateFromChain:
             actor=None,
             trigger=None,
         )
-        state = RunState.from_chain(session_id="s1", turns=[turn])
+        state = await RunState.from_chain(
+            session_id="s1", turns=[turn], data_store=InMemoryDataStore()
+        )
         assert state.messages == ()
         assert state.last_run_id == "run-1"

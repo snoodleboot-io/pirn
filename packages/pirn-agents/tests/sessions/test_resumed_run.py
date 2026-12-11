@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pirn.backends.base.data_store import DataStore
+from pirn.backends.in_memory.in_memory_data_store import InMemoryDataStore
 from pirn.backends.in_memory.in_memory_history import InMemoryHistory
 from pirn.core.knot_config import KnotConfig
 from pirn.core.payload import Payload
@@ -27,8 +29,10 @@ class _MessageSource(Source):
         return SessionMessage(role="user", content="hi")
 
 
-async def _record_turn(history: InMemoryHistory, *, session_id: str, previous: str | None) -> str:
-    with Tapestry(history=history) as tapestry:
+async def _record_turn(
+    history: InMemoryHistory, data_store: DataStore, *, session_id: str, previous: str | None
+) -> str:
+    with Tapestry(history=history, data_store=data_store) as tapestry:
         _MessageSource(_config=KnotConfig(id="session_message"))
         request = RunRequest(run_id=session_id) if previous is None else RunRequest()
         result = await SessionChain.run_turn(
@@ -38,17 +42,20 @@ async def _record_turn(history: InMemoryHistory, *, session_id: str, previous: s
     return result.run_id
 
 
-async def _resume(history: InMemoryHistory, session_id: str) -> ResumedRun:
-    resumer = RunResumer(history=history, session_id=session_id, _config=KnotConfig(id="r"))
-    return await resumer.process(history=history, session_id=session_id)
+async def _resume(history: InMemoryHistory, data_store: DataStore, session_id: str) -> ResumedRun:
+    resumer = RunResumer(
+        history=history, data_store=data_store, session_id=session_id, _config=KnotConfig(id="r")
+    )
+    return await resumer.process(history=history, data_store=data_store, session_id=session_id)
 
 
 class TestRunResumer:
     async def test_found_session(self) -> None:
         history = InMemoryHistory()
-        first = await _record_turn(history, session_id="s1", previous=None)
-        await _record_turn(history, session_id="s1", previous=first)
-        resumed = await _resume(history, "s1")
+        data_store = InMemoryDataStore()
+        first = await _record_turn(history, data_store, session_id="s1", previous=None)
+        await _record_turn(history, data_store, session_id="s1", previous=first)
+        resumed = await _resume(history, data_store, "s1")
         assert isinstance(resumed, Payload)
         assert isinstance(resumed.metadata, ResumedRunFrame)
         assert resumed.metadata.session_id == "s1"
@@ -56,9 +63,10 @@ class TestRunResumer:
         assert resumed.metadata.turn_count == 2
         assert isinstance(resumed.data, RunState)
         assert resumed.data.session_id == "s1"
+        assert resumed.data.messages == (SessionMessage(role="user", content="hi"),) * 2
 
     async def test_absent_session_is_none_data_not_none(self) -> None:
-        resumed = await _resume(InMemoryHistory(), "missing")
+        resumed = await _resume(InMemoryHistory(), InMemoryDataStore(), "missing")
         assert isinstance(resumed, ResumedRun)
         assert resumed.data is None
         assert resumed.metadata.found is False
@@ -66,8 +74,8 @@ class TestRunResumer:
 
 
 class TestResumedRun:
-    def test_audit_dict_has_both_halves(self) -> None:
-        state = RunState.from_chain(session_id="s1", turns=())
+    async def test_audit_dict_has_both_halves(self) -> None:
+        state = await RunState.from_chain(session_id="s1", turns=(), data_store=InMemoryDataStore())
         audit = ResumedRun(session_id="s1", state=state, turn_count=0)._pirn_audit_dict()
         assert audit["found"] is True
         assert audit["state"] == state.to_payload()
