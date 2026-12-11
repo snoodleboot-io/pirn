@@ -26,6 +26,7 @@ class TurnValueUnavailableError(PirnError, LookupError):
         run_id: The turn whose value is missing.
         knot_id: The output key (knot id) whose value is missing.
         output_hash: The content hash the lineage row records.
+        detail: What the store said about the absence, when it said anything.
     """
 
     def __init__(
@@ -62,6 +63,7 @@ class TurnValueUnavailableError(PirnError, LookupError):
         self._run_id = run_id
         self._knot_id = knot_id
         self._output_hash = output_hash
+        self._detail = detail
 
     @property
     def session_id(self) -> str:
@@ -78,3 +80,7 @@ class TurnValueUnavailableError(PirnError, LookupError):
     @property
     def output_hash(self) -> str:
         return self._output_hash
+
+    @property
+    def detail(self) -> str | None:
+        return self._detail

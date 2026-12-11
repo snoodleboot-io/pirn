@@ -153,10 +153,13 @@ class RunState(PirnOpaqueValue):
                 for one of the keys but ``data_store`` has no value under its
                 hash.
         """
+        # Sequential on purpose: pirn-agents has one scheduler, the engine's
+        # (ADR WS4b, tests/batch/test_one_scheduler_ratchet.py), so a class may
+        # not fan out its own tasks with asyncio.gather. A session long enough
+        # for these reads to matter belongs in a Map over the turns.
         messages: list[SessionMessage] = []
         tool_results: list[SessionToolResult] = []
         plan: list[str] = []
-        completed_run_ids: list[str] = []
         for turn in turns:
             message = await cls._turn_output(session_id, turn, message_output_key, data_store)
             if isinstance(message, SessionMessage):
@@ -169,7 +172,7 @@ class RunState(PirnOpaqueValue):
             plan_step = await cls._turn_output(session_id, turn, plan_step_output_key, data_store)
             if isinstance(plan_step, str):
                 plan.append(plan_step)
-            completed_run_ids.append(turn.run_id)
+        completed_run_ids = [turn.run_id for turn in turns]
         cursor = ExecutionCursor(
             # step_index counts completed *plan* steps, so remaining_plan()
             # still indexes correctly; completed_steps holds run ids (one per
