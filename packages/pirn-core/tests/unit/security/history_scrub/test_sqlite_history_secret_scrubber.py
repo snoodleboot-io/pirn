@@ -183,3 +183,81 @@ async def test_never_creates_a_database_at_a_missing_path(tmp_path: Path) -> Non
         await SQLiteHistorySecretScrubber(path=path).run()
 
     assert not path.exists()
+
+
+async def test_apply_refuses_while_a_reader_holds_a_snapshot(legacy_db: Path) -> None:
+    """Without the exclusive lock, VACUUM went to the WAL, the checkpoint came
+    back busy, and the main file kept every secret while the tool reported success."""
+    with closing(sqlite3.connect(legacy_db, isolation_level=None)) as reader:
+        reader.execute("PRAGMA journal_mode=WAL")
+        reader.execute("BEGIN")
+        reader.execute("SELECT count(*) FROM runs").fetchone()
+        runs_before = table_dump(legacy_db, "runs")
+
+        with pytest.raises(HistoryScrubError, match="in use by another connection"):
+            await SQLiteHistorySecretScrubber(path=legacy_db, busy_timeout=0.1).run(apply=True)
+
+        assert table_dump(legacy_db, "runs") == runs_before
+        reader.execute("COMMIT")
+
+    report = await SQLiteHistorySecretScrubber(path=legacy_db).run(apply=True)
+
+    assert not report.clean
+    assert SECRET.encode() not in file_bytes(legacy_db)
+
+
+async def test_apply_keeps_other_connections_out_until_it_is_done(legacy_db: Path) -> None:
+    scrubber = SQLiteHistorySecretScrubber(path=legacy_db, busy_timeout=0.1)
+    uri = f"{legacy_db.resolve().as_uri()}?mode=rw"
+    with closing(sqlite3.connect(uri, uri=True, isolation_level=None, timeout=0.1)) as conn:
+        scrubber._lock_exclusively(conn)
+        with (
+            closing(sqlite3.connect(legacy_db, timeout=0.1)) as other,
+            pytest.raises(sqlite3.OperationalError, match="locked"),
+        ):
+            other.execute("SELECT count(*) FROM runs").fetchone()
+
+
+class FakeCheckpoint:
+    """A connection whose ``wal_checkpoint`` returns a fixed row."""
+
+    def __init__(self, row: tuple[int, int, int]) -> None:
+        self.row = row
+        self.statements: list[str] = []
+
+    def execute(self, statement: str) -> FakeCheckpoint:
+        self.statements.append(statement)
+        return self
+
+    def fetchone(self) -> tuple[int, int, int]:
+        return self.row
+
+
+@pytest.mark.parametrize("row", [(1, 3, 0), (0, 5, 3)])
+def test_an_incomplete_wal_checkpoint_is_an_error_not_a_success(
+    tmp_path: Path, row: tuple[int, int, int]
+) -> None:
+    scrubber = SQLiteHistorySecretScrubber(path=tmp_path / "h.db")
+
+    with pytest.raises(HistoryScrubError, match="did not complete"):
+        scrubber._purge_old_bytes(FakeCheckpoint(row))
+
+
+@pytest.mark.parametrize("row", [(0, 0, 0), (0, -1, -1)])
+def test_a_complete_or_non_wal_checkpoint_passes(tmp_path: Path, row: tuple[int, int, int]) -> None:
+    fake = FakeCheckpoint(row)
+
+    SQLiteHistorySecretScrubber(path=tmp_path / "h.db")._purge_old_bytes(fake)
+
+    assert fake.statements == ["VACUUM", "PRAGMA wal_checkpoint(TRUNCATE)"]
+
+
+async def test_dry_run_reads_while_another_connection_is_writing(legacy_db: Path) -> None:
+    with closing(sqlite3.connect(legacy_db, isolation_level=None)) as writer:
+        writer.execute("PRAGMA journal_mode=WAL")
+        writer.execute("BEGIN IMMEDIATE")
+
+        report = await SQLiteHistorySecretScrubber(path=legacy_db, busy_timeout=0.1).run()
+
+        writer.execute("ROLLBACK")
+    assert report.values_redacted == 2 * (len(LegacyHistoryRows.run_paths) + 1)

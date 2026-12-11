@@ -19,6 +19,13 @@ def make(*, applied: bool) -> HistoryScrubReport:
     )
 
 
+def body(report: HistoryScrubReport) -> list[str]:
+    """The rendered lines above the standing caveat."""
+    lines = report.render().splitlines()
+    assert lines[-len(HistoryScrubReport.caveat) :] == list(HistoryScrubReport.caveat)
+    return lines[: -len(HistoryScrubReport.caveat)]
+
+
 def test_counts_rows_and_values() -> None:
     report = make(applied=False)
 
@@ -28,7 +35,7 @@ def test_counts_rows_and_values() -> None:
 
 
 def test_dry_run_render_names_every_path_and_the_totals() -> None:
-    assert make(applied=False).render().splitlines() == [
+    assert body(make(applied=False)) == [
         "sqlite: DRY RUN",
         "  would redact runs[r1] $.outputs.a",
         "  would redact runs[r1] $.outputs.b",
@@ -40,14 +47,17 @@ def test_dry_run_render_names_every_path_and_the_totals() -> None:
 
 
 def test_applied_render_says_redacted() -> None:
-    lines = make(applied=True).render().splitlines()
+    lines = body(make(applied=True))
 
     assert lines[0] == "sqlite: APPLY"
     assert lines[-1] == "  total: 2 rows, 3 values redacted"
 
 
-def test_an_empty_report_is_clean() -> None:
+def test_an_empty_report_is_clean_but_still_warns_about_other_fields() -> None:
     report = HistoryScrubReport(backend="postgres", applied=False)
 
     assert report.clean
-    assert report.render().splitlines()[-1] == "  total: 0 rows, 0 values would redact"
+    assert body(report)[-1] == "  total: 0 rows, 0 values would redact"
+    caveat = "\n".join(HistoryScrubReport.caveat)
+    assert "does NOT mean this history holds no PHI" in caveat
+    assert "PIR-889" in caveat

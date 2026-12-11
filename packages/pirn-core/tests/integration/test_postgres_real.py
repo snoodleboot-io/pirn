@@ -398,3 +398,25 @@ async def test_postgres_scrubber_refuses_a_schema_without_history_tables(pg_pool
 
     with pytest.raises(HistoryScrubError, match="no table runs"):
         await PostgresHistorySecretScrubber(pool=pg_pool).run()
+
+
+async def test_postgres_dry_run_takes_no_row_locks(pg_pool):
+    """A dry run reads with plain SELECTs in a READ ONLY transaction: a writer
+    holding row locks does not block it, and it does not block writers."""
+    from pirn.security.history_scrub.postgres_history_secret_scrubber import (
+        PostgresHistorySecretScrubber,
+    )
+    from tests.unit.security.history_scrub.legacy_history_rows import LegacyHistoryRows
+
+    await LegacyHistoryRows.build_postgres(pg_pool)
+    async with pg_pool.acquire() as writer:
+        async with writer.transaction():
+            await writer.execute("SELECT * FROM runs FOR UPDATE")
+            await writer.execute("SELECT * FROM lineage FOR UPDATE")
+
+            report = await asyncio.wait_for(
+                PostgresHistorySecretScrubber(pool=pg_pool).run(), timeout=10
+            )
+
+    assert not report.applied
+    assert report.rows_to_change == 4

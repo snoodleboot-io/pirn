@@ -121,3 +121,60 @@ async def test_never_creates_a_database_at_a_missing_path(tmp_path: Path) -> Non
         await DuckDBHistorySecretScrubber(path=path).run()
 
     assert not path.exists()
+
+
+async def test_a_symlink_target_is_rewritten_and_the_link_kept(tmp_path: Path) -> None:
+    """``fresh.replace(link)`` used to replace the symlink with a clean file and
+    leave every secret in the real one."""
+    real_dir = tmp_path / "data"
+    real_dir.mkdir()
+    real = real_dir / "history.duckdb"
+    await LegacyHistoryRows.build_duckdb(real)
+    link = tmp_path / "history-link.duckdb"
+    link.symlink_to(real)
+
+    report = await DuckDBHistorySecretScrubber(path=link).run(apply=True)
+
+    assert not report.clean
+    assert link.is_symlink()
+    assert link.resolve() == real.resolve()
+    assert SECRET.encode() not in real.read_bytes()
+    assert sorted(p.name for p in real_dir.iterdir()) == ["history.duckdb"]
+
+
+async def test_a_hard_linked_file_is_refused_and_left_alone(legacy_db: Path) -> None:
+    other = legacy_db.with_name("other-name.duckdb")
+    os.link(legacy_db, other)
+    before = legacy_db.read_bytes()
+
+    with pytest.raises(HistoryScrubError, match="2 hard links"):
+        await DuckDBHistorySecretScrubber(path=legacy_db).run(apply=True)
+
+    assert legacy_db.read_bytes() == before
+    assert SECRET.encode() in other.read_bytes()
+    # A dry run only reads, so it still reports what is there.
+    assert not (await DuckDBHistorySecretScrubber(path=legacy_db).run()).clean
+
+
+async def test_apply_keeps_the_owner_and_group(legacy_db: Path) -> None:
+    other_groups = [g for g in os.getgroups() if g != legacy_db.stat().st_gid]
+    if not other_groups:
+        pytest.skip("needs a user in more than one group to change the file's group")
+    os.chown(legacy_db, -1, other_groups[0])
+    before = legacy_db.stat()
+
+    await DuckDBHistorySecretScrubber(path=legacy_db).run(apply=True)
+
+    after = legacy_db.stat()
+    assert (after.st_uid, after.st_gid) == (before.st_uid, before.st_gid)
+    assert after.st_ino != before.st_ino  # really a new file, so the check means something
+
+
+async def test_dry_run_opens_the_file_read_only(legacy_db: Path) -> None:
+    os.chmod(legacy_db, 0o400)
+    try:
+        report = await DuckDBHistorySecretScrubber(path=legacy_db).run()
+    finally:
+        os.chmod(legacy_db, 0o600)
+
+    assert report.rows_to_change == 4

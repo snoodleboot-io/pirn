@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
+from typing import ClassVar
 
 from pirn.security.history_scrub.history_scrub_finding import HistoryScrubFinding
 
@@ -62,4 +63,15 @@ class HistoryScrubReport:
             f"  total: {self.rows_to_change} rows, {self.values_redacted} values {verb}"
             + ("" if self.applied or self.clean else " (re-run with --apply to write)")
         )
+        lines.extend(self.caveat)
         return "\n".join(lines)
+
+    #: Printed under every report. The scrub matches the ``CredentialRef``
+    #: shape only; the same pre-PIR-878 bug wrote every opaque value's
+    #: audit-excluded fields, PHI among them, which this tool cannot recognise.
+    caveat: ClassVar[tuple[str, ...]] = (
+        "  NOTE: this finds leaked CredentialRef secrets only. Before PIR-878 every opaque",
+        "  value's hidden fields were written too (e.g. pirn-health ClinicalRecord.patient_id).",
+        "  A clean result does NOT mean this history holds no PHI or other private fields.",
+        "  See docs/guides/credential-history-scrub.md (type-aware scrub: PIR-889).",
+    )

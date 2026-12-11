@@ -17,10 +17,11 @@ if TYPE_CHECKING:
 class PostgresHistorySecretScrubber(HistorySecretScrubber):
     """Scrub leaked ``CredentialRef`` secrets from a ``PostgresHistory`` schema.
 
-    The scan reads every ``runs`` and ``lineage`` row ``FOR UPDATE`` and the
-    updates run in the same transaction, so a concurrent writer cannot change
-    a row between the read and the rewrite. A dry run rolls the transaction
-    back. ``payload_json`` is ``JSONB``, so a rewritten row is stored in
+    A dry run reads in a ``READ ONLY`` transaction with plain ``SELECT``s: it
+    locks no row and is rolled back. With ``apply`` the scan reads every
+    ``runs`` and ``lineage`` row ``FOR UPDATE`` and the updates run in the
+    same transaction, so a concurrent writer cannot change a row between the
+    read and the rewrite. ``payload_json`` is ``JSONB``, so a rewritten row is stored in
     Postgres's own normalised form, as every row already is.
 
     An ``UPDATE`` leaves the old tuple behind until it is vacuumed, and the
@@ -55,7 +56,7 @@ class PostgresHistorySecretScrubber(HistorySecretScrubber):
         pool = await self._pool.get()
         try:
             async with pool.acquire() as conn:
-                transaction = conn.transaction()
+                transaction = conn.transaction(readonly=not apply)
                 await transaction.start()
                 try:
                     report = await self._scrub(conn, apply=apply)
@@ -82,7 +83,7 @@ class PostgresHistorySecretScrubber(HistorySecretScrubber):
         scanned: dict[str, int] = {}
         for table, key_columns in self.tables:
             select = self._select_sql(table, key_columns, "payload_json::text AS payload")
-            records = await conn.fetch(f"{select} FOR UPDATE")
+            records = await conn.fetch(f"{select} FOR UPDATE" if apply else select)
             rows = [
                 (tuple(str(record[column]) for column in key_columns), record["payload"])
                 for record in records
