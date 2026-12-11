@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 import unittest
 from typing import Any
@@ -14,6 +15,7 @@ from pirn.backends.base.tapestry_store import TapestryStore
 from pirn.backends.valkey.valkey_store import ValKeyStore
 from pirn.core.run_context_vars import RunContextVars
 from pirn.engine.run_scoped_subscriber import RunScopedSubscriber
+from pirn.exceptions.knot_registration_error import KnotRegistrationError
 from pirn.tapestry import Tapestry
 
 
@@ -116,6 +118,69 @@ class TestValKeyStoreAsyncRegister(unittest.IsolatedAsyncioTestCase):
         await store.aregister(knot)
         snap = store.snapshot()
         self.assertIn("k1", snap.knot_ids)
+
+
+class TestValKeyStoreBackgroundRegister(unittest.IsolatedAsyncioTestCase):
+    """``register()`` inside a running loop writes in the background.
+
+    ``close()`` used to drain those writes with
+    ``gather(..., return_exceptions=True)`` and discard the results, so a
+    failed write vanished.
+    """
+
+    async def asyncSetUp(self) -> None:
+        self.gate = asyncio.Event()
+
+    async def _slow_write(self, *args: Any) -> None:
+        await self.gate.wait()
+
+    async def test_close_waits_for_a_background_write(self) -> None:
+        # Arrange
+        client = _make_mock_client()
+        client.hset.side_effect = self._slow_write
+        store = ValKeyStore(client=client)
+        store.register(_make_knot("k1"))
+        asyncio.get_running_loop().call_soon(self.gate.set)
+
+        # Act
+        await store.close()
+
+        # Assert
+        client.sadd.assert_awaited_once()
+
+    async def test_close_raises_a_failed_background_write(self) -> None:
+        # Arrange
+        cause = OSError("connection reset by peer")
+        client = _make_mock_client()
+        client.hset.side_effect = cause
+        store = ValKeyStore(client=client)
+        store.register(_make_knot("k1"))
+
+        # Act
+        with self.assertRaises(KnotRegistrationError) as raised:
+            await store.close()
+
+        # Assert
+        self.assertEqual(raised.exception.knot_ids, ["k1"])
+        self.assertIs(raised.exception.__cause__, cause)
+
+    async def test_a_failed_background_write_is_logged_when_it_fails(self) -> None:
+        # Arrange: the store's owner may never call close().
+        client = _make_mock_client()
+        client.hset.side_effect = OSError("connection reset")
+        store = ValKeyStore(client=client)
+
+        # Act
+        with self.assertLogs("pirn.backends.base.pending_registrations", "ERROR") as logs:
+            store.register(_make_knot("k1"))
+            for _ in range(5):
+                await asyncio.sleep(0)
+
+        # Assert
+        self.assertIn("ValKeyStore", logs.output[0])
+        self.assertIn("'k1'", logs.output[0])
+        with self.assertRaises(KnotRegistrationError):
+            await store.close()
 
 
 class TestValKeyStoreSubscription(unittest.IsolatedAsyncioTestCase):

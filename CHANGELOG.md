@@ -35,6 +35,16 @@ ADR agents-speaks-core WS6b, enforced by `tests/types/test_types_are_payload_or_
 
 `CredentialRef` is an opaque frozen dataclass whose audit view is redacted, but pydantic's inference for an `Any`-typed field (`RunResult.outputs`, `KnotLineage.extra`, a user model's `Any` field) expands a dataclass field by field — so DuckDB and Postgres (`model_dump_json()`) and SQLite (`dataclasses.asdict`) wrote the raw `secret` into the `runs`/`lineage` `payload_json` of every run whose outputs held one. `RunRecordJson` writes the opaque value's audit view instead, wherever it sits (directly, in a model, in a dataclass, in a container). **This only stops new writes:** databases recorded before this change still hold the secrets in plaintext — PIR-888 tracks scrubbing them; until then treat those history files and tables as secret, and rotate any credential that passed through a recorded run.
 
+### Fixed
+
+#### `PostgresStore` and `ValKeyStore` keep and report their background registrations (PIR-872)
+
+`register()` called inside a running event loop writes the knot in a background task. `PostgresStore` dropped that task (`asyncio.ensure_future` with nothing holding it), so it could be garbage-collected mid-write, `close()` did not wait for it, and a failed write was lost. `ValKeyStore` held its tasks but `close()` discarded their exceptions (`gather(..., return_exceptions=True)`).
+
+- `pirn/backends/base/pending_registrations.py` — `PendingRegistrations` holds each task until it settles, logs a failure at ERROR when it happens, and `drain()` raises it. Both stores use it.
+- `close()` on either store waits for pending registrations and raises the new `pirn.exceptions.knot_registration_error.KnotRegistrationError` (a `PirnError`; `knot_ids`, `failures`, `__cause__` the first failure) if any failed. The listener and pool/client are released first either way.
+- `PostgresStore.register()` raises `DuplicateKnotError` for a different instance under a used id from inside a running loop too. It used to overwrite the first knot silently.
+
 ### Added
 
 #### `Knot._annotation_imports` — optional-engine types without an import-time engine (PIR-872)
