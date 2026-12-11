@@ -228,7 +228,7 @@ class Tool(Knot):
         :class:`~pirn_agents.tools.tool_factory.ToolFactory` hashes a
         capability's bound inputs through this hook (PIR-840).  The default
         returns them unchanged.  Each value is then hashed only if its identity
-        is declared (:class:`~pirn_agents.tools.declared_identity.DeclaredIdentity`):
+        is declared (:meth:`ToolFactory._is_declared <pirn_agents.tools.tool_factory.ToolFactory._is_declared>`):
         plain data by content, a type defining ``__pirn_canonical__`` by that
         form (a connector's is its per-instance token).  A store, index, client
         or other object without one keeps the capability identity-keyed, so a

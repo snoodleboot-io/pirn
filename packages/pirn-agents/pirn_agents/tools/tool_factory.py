@@ -62,8 +62,10 @@ from pirn.core.knot_retry_policy import KnotRetryPolicy
 from pirn.core.parameter import Parameter
 from pirn.core.pirn_opaque_value import PirnOpaqueValue
 from pirn.core.result import Result
+from pirn.exceptions.unhashable_value_error import UnhashableValueError
 from pirn.nodes.gate.gate import Gate
 from pydantic import (
+    BaseModel,
     GetCoreSchemaHandler,
     PydanticSchemaGenerationError,
     TypeAdapter,
@@ -75,7 +77,6 @@ from pirn_agents._internal.json_shape import JsonShape
 from pirn_agents.exceptions.tool_argument_validation_error import (
     ToolArgumentValidationError,
 )
-from pirn_agents.tools.declared_identity import DeclaredIdentity
 from pirn_agents.tools.definition_reference import DefinitionReference
 from pirn_agents.tools.tool import Tool
 from pirn_agents.tools.tool_call import ToolCall
@@ -817,7 +818,7 @@ class ToolFactory(KnotFactory, PirnOpaqueValue):
         * the class's ``process()`` closes over no variable, so its behaviour
           is fixed by the class definition rather than by whatever it captured;
         * every bound input and default has a *declared* identity
-          (:class:`~pirn_agents.tools.declared_identity.DeclaredIdentity`: plain
+          (:meth:`_is_declared`: plain
           data, a type defining ``__pirn_canonical__``, or a fully-dumped
           pydantic model), after the class's
           :meth:`Tool.content_identity <pirn_agents.tools.tool.Tool.content_identity>`
@@ -857,7 +858,7 @@ class ToolFactory(KnotFactory, PirnOpaqueValue):
         bound = self._bound_identity()
         if bound is None:
             return None
-        defaults = DeclaredIdentity.hashes(self._defaults)
+        defaults = ToolFactory._declared_hashes(self._defaults)
         if defaults is None:
             return None
         declaration = self.declaration()
@@ -879,7 +880,76 @@ class ToolFactory(KnotFactory, PirnOpaqueValue):
             if normalised is None or set(normalised) != set(bound):
                 return None
             bound = normalised
-        return DeclaredIdentity.hashes(bound)
+        return ToolFactory._declared_hashes(bound)
+
+    @staticmethod
+    def _declared_hashes(values: Mapping[str, Any]) -> dict[str, str] | None:
+        """Return ``{name: strict content hash}``, or ``None`` if any value lacks a declared identity.
+
+        A hash is only an identity if it covers everything about the value that
+        can change what a call does, and
+        :meth:`~pirn.core.content_hasher.ContentHasher.hash` does not promise
+        that: for a ``PirnOpaqueValue`` with no ``__pirn_canonical__`` it hashes
+        the *audit* form, a summary (``SimilarityIndex`` audits as
+        ``{"size": n}``), and for a pydantic model it hashes ``model_dump``,
+        which omits excluded fields and private attributes.  Two different
+        collaborators would hash equal, so any value that is not
+        :meth:`_is_declared` makes the caller stay identity-keyed.
+        """
+        if not all(ToolFactory._is_declared(values[name]) for name in values):
+            return None
+        try:
+            return {name: ContentHasher.hash(values[name], strict=True) for name in values}
+        except UnhashableValueError:
+            return None
+
+    @staticmethod
+    def _is_declared(value: object) -> bool:
+        """Whether ``value``'s content hash covers everything that identifies it.
+
+        True for plain data (``None``, ``bool``, ``int``, ``float``, ``str``,
+        ``bytes``) and builtin lists, tuples, sets and str-keyed dicts of
+        declared values; for any value whose type defines
+        ``__pirn_canonical__`` (its author stated what identifies it — a
+        connector's is its per-instance token); and for a pydantic model whose
+        dump is all of it.  False for everything else: a store, an index, a
+        client, a dataclass, an enum.
+        """
+        if value is None or isinstance(value, (bool, int, float, str, bytes)):
+            return True
+        if hasattr(type(value), "__pirn_canonical__"):
+            return True
+        if isinstance(value, BaseModel):
+            return ToolFactory._is_declared_model(value)
+        if JsonShape.is_list_tuple_or_set(value):
+            return all(ToolFactory._is_declared(item) for item in value)
+        if JsonShape.is_any_mapping(value) and isinstance(value, dict):
+            return all(
+                isinstance(key, str) and ToolFactory._is_declared(item)
+                for key, item in value.items()
+            )
+        return False
+
+    @staticmethod
+    def _is_declared_model(model: BaseModel) -> bool:
+        """Whether ``model_dump`` carries every field of ``model`` and each field is declared.
+
+        A model with a private attribute, an excluded field or a custom
+        serialiser dumps less than it carries.
+        """
+        model_type = type(model)
+        if model_type.__private_attributes__:
+            return False
+        decorators = model_type.__pydantic_decorators__
+        if decorators.model_serializers or decorators.field_serializers:
+            return False
+        if any(field.exclude for field in model_type.model_fields.values()):
+            return False
+        fields = vars(model)
+        extra = model.__pydantic_extra__ or {}
+        return all(
+            ToolFactory._is_declared(fields[name]) for name in model_type.model_fields
+        ) and all(ToolFactory._is_declared(item) for item in extra.values())
 
     def _pirn_audit_dict(self) -> dict[str, Any]:
         """Content identity: the definition's reference when it has one, else identity-keyed."""

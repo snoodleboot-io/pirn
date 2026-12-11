@@ -25,7 +25,6 @@ from typing import Any
 from pirn.core.knot import Knot
 
 from pirn_agents._internal.json_shape import JsonShape
-from pirn_agents.tools.declared_identity import DeclaredIdentity
 from pirn_agents.tools.definition_reference import DefinitionReference
 from pirn_agents.tools.tool_factory import ToolFactory
 
@@ -146,7 +145,7 @@ class FunctionTool(ToolFactory):
         if state is not None:
             if not hasattr(type(state), "__pirn_canonical__"):
                 return None
-            state_hash = DeclaredIdentity.hashes({"state": state})
+            state_hash = ToolFactory._declared_hashes({"state": state})
             if state_hash is None:
                 return None
         form = self._declared_form(reference)
