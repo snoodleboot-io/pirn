@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from pirn.backends.base.run_record_json import RunRecordJson
 from pirn.core.optional_dependency import OptionalDependency
 from pirn.emitters.emitter import Emitter
 
@@ -19,6 +20,10 @@ class KafkaEmitter(Emitter):
 
     Three event types share one topic by default; use ``topic_status``,
     ``topic_lineage``, and ``topic_result`` for separate topics.
+
+    Every message is the ``RunRecordJson`` form a history backend stores: an
+    opaque value (a ``CredentialRef`` among them) is written as its audit view,
+    never field by field (PIR-888).
 
     Construction:
 
@@ -101,7 +106,7 @@ class KafkaEmitter(Emitter):
             return
         await self._send(
             self._topic_status,
-            event.model_dump_json().encode("utf-8"),
+            RunRecordJson.dumps(event).encode("utf-8"),
             key=event.run_id.encode("utf-8"),
         )
 
@@ -119,7 +124,7 @@ class KafkaEmitter(Emitter):
             return
         await self._send(
             self._topic_lineage,
-            record.model_dump_json().encode("utf-8"),
+            RunRecordJson.dumps(record).encode("utf-8"),
             key=record.run_id.encode("utf-8"),
         )
 
@@ -136,7 +141,7 @@ class KafkaEmitter(Emitter):
             return
         await self._send(
             self._topic_result,
-            result.model_dump_json().encode("utf-8"),
+            (await RunRecordJson.dumps_off_loop([result]))[0].encode("utf-8"),
             key=result.run_id.encode("utf-8"),
         )
 

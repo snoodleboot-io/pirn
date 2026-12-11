@@ -7,6 +7,7 @@ import logging
 import urllib.parse
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from pirn.backends.base.run_record_json import RunRecordJson
 from pirn.core.optional_dependency import OptionalDependency
 from pirn.emitters.emitter import Emitter
 
@@ -21,6 +22,10 @@ class WebhookEmitter(Emitter):
 
     Per-event-type URLs are independent; pass ``None`` for any event
     type you don't care about.
+
+    Every body is the ``RunRecordJson`` form a history backend stores: an
+    opaque value (a ``CredentialRef`` among them) is written as its audit view,
+    never field by field (PIR-888).
 
     Construction:
 
@@ -173,7 +178,7 @@ class WebhookEmitter(Emitter):
         """
         if self._url_status is None:
             return
-        await self._post(self._url_status, event.model_dump_json())
+        await self._post(self._url_status, RunRecordJson.dumps(event))
 
     async def on_lineage(self, record: KnotLineage) -> None:
         """POSTs a JSON-serialised lineage record to the configured URL.
@@ -185,7 +190,7 @@ class WebhookEmitter(Emitter):
         """
         if self._url_lineage is None:
             return
-        await self._post(self._url_lineage, record.model_dump_json())
+        await self._post(self._url_lineage, RunRecordJson.dumps(record))
 
     async def on_run_result(self, result: RunResult) -> None:
         """POSTs a JSON-serialised run result to the configured URL.
@@ -197,7 +202,7 @@ class WebhookEmitter(Emitter):
         """
         if self._url_result is None:
             return
-        await self._post(self._url_result, result.model_dump_json())
+        await self._post(self._url_result, (await RunRecordJson.dumps_off_loop([result]))[0])
 
     async def close(self) -> None:
         if self._client is not None:
