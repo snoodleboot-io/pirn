@@ -113,7 +113,10 @@ jobs:
           for p in pirn-core pirn-data; do uv build "packages/$p" -o dist/; done
           extras=$(python3 scripts/workspace_packages.py test-extras pirn-core)
           uv venv .venv
-          uv pip install --find-links dist/ -e "packages/pirn-core[$extras]" pytest pytest-timeout anyio
+          # Test tooling from pirn-core's own `dev` group, never a hand-written list
+          # that can drift from it (PIR-881).
+          uv pip install --find-links dist/ -e "packages/pirn-core[$extras]" \
+            --group packages/pirn-core/pyproject.toml:dev
 
       - name: Start MinIO
         run: |
