@@ -5,8 +5,14 @@ Before the fix, ``LogEmitter(with_payload=True)``, ``KafkaEmitter``,
 ``model_dump_json()``, whose inference expands a frozen dataclass in an ``Any``
 field field by field — the raw secret went to the log, the topic, the channel
 or the HTTP body. They now send the ``RunRecordJson`` audit view.
-``OpenTelemetryEmitter`` never serialised the outputs; its ``str()`` of a
-status ``extra`` value uses ``CredentialRef``'s redacted ``repr``.
+``OpenTelemetryEmitter`` never serialised the outputs, but it wrote a status
+``extra`` value as ``str(value)`` — safe for ``CredentialRef`` only because of
+its redacted ``repr``; a plain opaque dataclass's ``repr`` shows every field.
+It now writes the encoded audit view too.
+
+The bug was never specific to credentials: every opaque value's
+audit-excluded fields leaked (pirn-health's ``ClinicalRecord.patient_id``).
+``HiddenRecord`` stands in for those, since core cannot import pirn-health.
 """
 
 from __future__ import annotations
@@ -19,6 +25,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
+from pirn.core.pirn_opaque_value import PirnOpaqueValue
 from pirn.emitters.emitter import Emitter
 from pirn.emitters.kafka_emitter import KafkaEmitter
 from pirn.emitters.log_emitter import LogEmitter
@@ -39,6 +46,20 @@ class AnyHolder(BaseModel):
 @dataclass
 class Box:
     cred: Any
+
+
+PATIENT_ID = "MRN-PIR888-4471"
+
+
+@dataclass(frozen=True)
+class HiddenRecord(PirnOpaqueValue):
+    """An opaque record whose audit view drops an identifier, like ``ClinicalRecord``."""
+
+    patient_id: str
+    code: str
+
+    def _pirn_audit_dict(self) -> dict[str, Any]:
+        return {"code": self.code}
 
 
 class Sink:
@@ -159,6 +180,23 @@ async def test_no_emitter_sends_a_credential_secret(kind: str) -> None:
     sent = sink.text()
     assert sent, f"{kind} emitted nothing, so the check below would be vacuous"
     assert SECRET not in sent
+
+
+@pytest.mark.parametrize("kind", ["log", "kafka", "valkey", "webhook", "otel"])
+async def test_no_emitter_sends_any_opaque_values_hidden_fields(kind: str) -> None:
+    """Every opaque type, not only CredentialRef: the audit view is what goes out."""
+    emitter, sink = build(kind)
+    record = HiddenRecord(patient_id=PATIENT_ID, code="LOINC-1234")
+
+    await emitter.on_status(EmitterRecords.status_event(extra={"kind": "llm", "record": record}))
+    await emitter.on_lineage(EmitterRecords.lineage(extra={"record": record}))
+    await emitter.on_run_result(
+        EmitterRecords.run_result({"record": record, "boxed": Box(cred=record)})
+    )
+
+    sent = sink.text()
+    assert "LOINC-1234" in sent, f"{kind} did not send the record's audit view"
+    assert PATIENT_ID not in sent
 
 
 @pytest.mark.parametrize("kind", ["log", "kafka", "valkey", "webhook"])
