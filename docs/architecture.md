@@ -251,9 +251,17 @@ Every value that flows through the pipeline is identified by a stable content ha
 | Set/frozenset | `{"__set__": [sorted element hashes]}` — order-independent |
 | Primitives | JSON-native |
 | bytes | `{"__bytes__": hex_string}` |
+| `__pirn_canonical__()` hook | the hook's return value, canonicalised |
+| `Payload` | `{"__payload__": TypeName, "metadata": <frame>, "data": <content digest of data>}` |
+| `Ok` | `{"__ok__": <hash of value>}` |
+| int wider than 2000 bits | `{"__bigint__": hex_string}` |
+| numpy array / scalar | `{"__ndarray__": {"dtype", "shape", "sha256"}}` — SHA-256 tree digest of the C-order bytes |
+| pandas / polars / Arrow | column labels, dtypes and values (numeric columns through the numpy form) |
 | Opaque | `sha256:unhashable:<TypeName>` sentinel |
 
 Type tags (`__model__`, `__map__`, `__seq__`, `__set__`, `__bytes__`) prevent cross-type hash collisions.
+
+**Hash identity vs audit view:** a `Payload`'s hash covers its data through `ContentHasher.content_digest`, which walks dataclasses and models field by field and digests a leaf with no canonical form from its pickle; its audit view (`_pirn_audit_dict`, what run history persists) stays the frame alone. The digest is computed once per payload instance, and the engine hashes each value once per run (`RunValueHashes`) for its output hash, its `DataStore` key and every child's input hash.
 
 **Stability guarantees:** stable within a Python deployment (same major version, same pirn version). Cross-deployment stability is guaranteed for Pydantic models, dicts, lists, primitives, and bytes. Opaque types fall back to `repr`, which is not cross-process stable; these produce the `unhashable` sentinel rather than a false equality.
 

@@ -355,7 +355,7 @@ def hash(value: Any) -> str:  # ContentHasher.hash
     return "sha256:" + hashlib.sha256(raw.encode()).hexdigest()
 ```
 
-The `_canonicalise` function handles Pydantic models, dicts (sorted keys), lists (ordered), sets (sorted by element hash), bytes, and primitives. Opaque types fall back to `repr` with an `unhashable` sentinel prefix — these are not cross-process stable.
+The `_canonicalise` function handles Pydantic models, dicts (sorted keys), lists (ordered), sets (sorted by element hash), bytes, primitives (ints wider than 2000 bits tagged in hex), numpy arrays and pandas/polars/Arrow data (dtype, shape and a digest of the raw bytes), and any type with a `__pirn_canonical__()` hook — a `Payload` uses that hook to hash its data as well as its frame. Opaque types fall back to `repr` with an `unhashable` sentinel prefix — these are not cross-process stable.
 
 ---
 
