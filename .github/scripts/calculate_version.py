@@ -16,14 +16,17 @@ Where each event goes (PIR-877):
   workflow_dispatch on main     → PyPI release (still gated by the `pypi` Environment)
   anything else                 → build only, with a .dev timestamp version
 
-PyPI is queried at build time. If the package has never been published,
-MINOR starts at 0.
+PyPI is queried at build time. If the package has never been published (PyPI
+answers 404), MINOR starts at 0. If PyPI cannot answer after retries, a release
+fails rather than guess; other events build with MINOR 0 and upload nothing to PyPI.
 """
 
 import json
 import os
 import re
 import sys
+import time
+import urllib.error
 import urllib.request
 from datetime import datetime
 
@@ -36,29 +39,54 @@ GITHUB_EVENT_NAME = os.environ.get("GITHUB_EVENT_NAME", "push").strip()
 GITHUB_BASE_REF = os.environ.get("GITHUB_BASE_REF", "").strip()
 GITHUB_EVENT_ACTION = os.environ.get("GITHUB_EVENT_ACTION", "").strip()
 
+# Seconds to wait before each retry of the PyPI query: four attempts over ~17s
+# ride out a blip, and a real outage still fails the run inside a minute.
+PYPI_RETRY_DELAYS = (2, 5, 10)
+
+
+class PypiUnavailableError(Exception):
+    """PyPI could not say which version is latest, so the next one is unknown."""
+
 
 def get_pypi_version(package: str) -> tuple[int, int] | None:
-    """Return (major, minor) of the latest published release, or None."""
+    """Return (major, minor) of the latest published release.
+
+    Returns None only when PyPI answers 404: the project does not exist yet, so
+    this is its first release and MINOR starts at 0. Any other failure — a
+    timeout, a 5xx, a network error, a response without a parseable version —
+    is retried, then raised as PypiUnavailableError. It used to return None as
+    well, which numbered a release 0.0.0 (PIR-877): an irreversible upload of a
+    version that sorts below every real one.
+    """
     url = f"https://pypi.org/pypi/{package}/json"
-    print(f"Querying PyPI: {url}")
-    try:
-        with urllib.request.urlopen(url, timeout=10) as resp:
-            data = json.loads(resp.read())
-        version = data["info"]["version"]
-        m = re.match(r"^(\d+)\.(\d+)", version)
-        if not m:
-            print(f"Could not parse PyPI version {version!r}", file=sys.stderr)
-            return None
-        return int(m.group(1)), int(m.group(2))
-    except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            print("Package not yet on PyPI — first release")
-            return None
-        print(f"PyPI query failed ({exc.code}): {exc}", file=sys.stderr)
-        return None
-    except Exception as exc:
-        print(f"PyPI query failed: {exc}", file=sys.stderr)
-        return None
+    failure: Exception | None = None
+    for attempt, delay in enumerate((*PYPI_RETRY_DELAYS, None), start=1):
+        print(f"Querying PyPI (attempt {attempt}): {url}")
+        try:
+            with urllib.request.urlopen(url, timeout=10) as resp:
+                data = json.loads(resp.read())
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                print(f"{package} is not on PyPI (404) — first release, MINOR starts at 0")
+                return None
+            failure = exc
+        except (OSError, ValueError) as exc:  # URLError and timeouts are OSErrors
+            failure = exc
+        else:
+            version = str(data.get("info", {}).get("version", ""))
+            m = re.match(r"^(\d+)\.(\d+)", version)
+            if not m:
+                raise PypiUnavailableError(
+                    f"PyPI returned no parseable version for {package}: {version!r}"
+                )
+            return int(m.group(1)), int(m.group(2))
+        if delay is None:
+            break
+        print(f"PyPI query failed ({failure}); retrying in {delay}s", file=sys.stderr)
+        time.sleep(delay)
+    raise PypiUnavailableError(
+        f"PyPI did not report the latest {package} version after {attempt} attempts: {failure}"
+    )
 
 
 def extract_pr_number(ref: str) -> str | None:
@@ -90,7 +118,16 @@ def calculate_version() -> tuple[str, bool, bool]:
     # back to life — as a second, implicit release trigger — the day someone did.
     should_publish_pypi = is_main_release
 
-    pypi = get_pypi_version(PACKAGE_NAME)
+    try:
+        pypi = get_pypi_version(PACKAGE_NAME)
+    except PypiUnavailableError as exc:
+        if should_publish_pypi:
+            # A release must know what it follows; guessing uploads 0.0.0.
+            raise PypiUnavailableError(f"refusing to release: {exc}") from exc
+        # Nothing reaches PyPI from this run, so a provisional MINOR only names
+        # build artifacts (and TestPyPI dev builds), as it always has.
+        print(f"::warning::{exc} — not a release, so building with MINOR=0", file=sys.stderr)
+        pypi = None
     if pypi is None:
         new_minor = 0
     else:
@@ -120,7 +157,11 @@ def calculate_version() -> tuple[str, bool, bool]:
 
 
 def main():
-    version, testpypi, pypi = calculate_version()
+    try:
+        version, testpypi, pypi = calculate_version()
+    except PypiUnavailableError as exc:
+        print(f"::error::{exc}", file=sys.stderr)
+        sys.exit(1)
 
     gh_output = os.environ.get("GITHUB_OUTPUT")
     if gh_output:

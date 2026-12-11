@@ -61,6 +61,9 @@ jobs:
   build:
     name: Stamp + build N wheels
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read   # release gate below reads the commit's "CI status (all green)"
     outputs:
       version: ${{ steps.version.outputs.version }}
       should_publish_testpypi: ${{ steps.version.outputs.should_publish_testpypi }}
@@ -95,12 +98,40 @@ jobs:
           version: "0.12.4"
           enable-cache: true
           python-version: "3.12"
+      # A release rebuilds whatever main's HEAD is when someone presses the
+      # button. Refuse unless workspace.yml's aggregate gate passed on that exact
+      # commit — missing, still running or red all mean "not known good". Runs
+      # first, so a refused release costs seconds and touches nothing.
+      - name: Release gate — CI green on ${{ github.sha }}
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_NAME: CI status (all green)
+        run: |
+          set -euo pipefail
+          result=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs" \
+            -f check_name="$CHECK_NAME" -f filter=latest \
+            --jq '[.check_runs[] | "\(.status)/\(.conclusion)"] | first // "missing"')
+          echo "\"$CHECK_NAME\" on ${GITHUB_SHA}: $result"
+          if [ "$result" != "completed/success" ]; then
+            echo "::error::Refusing to release ${GITHUB_SHA}: \"$CHECK_NAME\" is $result, not completed/success. Wait for main's CI to pass, then run this workflow again."
+            exit 1
+          fi
       - name: Derive lockstep version (from the anchor's PyPI history)
         id: version
         run: python .github/scripts/calculate_version.py
         env:
           PACKAGE_NAME: ${{ env.ANCHOR_PACKAGE }}
           MAJOR_VERSION: ${{ env.MAJOR_VERSION }}
+      - name: Summarise what this run builds and where it goes
+        run: |
+          {
+            echo "### pirn ${{ steps.version.outputs.version }}"
+            echo ""
+            echo "| commit | event | TestPyPI | PyPI |"
+            echo "|---|---|---|---|"
+            echo "| \`${GITHUB_SHA}\` | ${GITHUB_EVENT_NAME} | ${{ steps.version.outputs.should_publish_testpypi }} | ${{ steps.version.outputs.should_publish_pypi }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Stamp the lockstep version across all packages (SCD-27)
         run: |
           python scripts/stamp_workspace_version.py --version "${{ steps.version.outputs.version }}"
@@ -167,7 +198,9 @@ jobs:
   # can make a push or a PR start asking for PyPI approvals again.
   # ---------------------------------------------------------------------------
   publish-pypi:
-    name: Publish ${{ matrix.package }} → PyPI (human-gated)
+    # The version is in the name and the environment URL so whoever approves the
+    # `pypi` deployment sees exactly what they are releasing.
+    name: Publish ${{ matrix.package }} ${{ needs.build.outputs.version }} → PyPI (human-gated)
     needs: build
     if: >-
       needs.build.outputs.should_publish_pypi == 'true'
@@ -176,6 +209,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
+      url: https://pypi.org/project/${{ matrix.package }}/${{ needs.build.outputs.version }}/
     permissions:
       id-token: write
     strategy:

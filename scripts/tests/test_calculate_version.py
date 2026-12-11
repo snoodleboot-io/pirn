@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
+import urllib.error
 from collections.abc import Callable
+from email.message import Message
 from pathlib import Path
 from types import ModuleType
 
@@ -94,3 +97,138 @@ def test_publish_pypi_job_itself_requires_a_dispatch_on_main() -> None:
     assert "github.event_name == 'workflow_dispatch'" in job
     assert "github.ref == 'refs/heads/main'" in job
     assert "name: pypi" in job
+    # Whoever approves the deployment sees the version they are approving.
+    assert "needs.build.outputs.version" in job.split("steps:")[0]
+
+
+def test_release_build_requires_main_ci_green_for_the_commit() -> None:
+    text = _workflow.read_text(encoding="utf-8")
+
+    assert "CI status (all green)" in text
+    assert "checks: read" in text
+
+
+# --------------------------------------------------- PyPI unreachable (PIR-877)
+
+Setup = Callable[[str, str, list[object]], tuple[ModuleType, list[str]]]
+
+
+class _Response:
+    def __init__(self, version: str) -> None:
+        self._body = json.dumps({"info": {"version": version}}).encode()
+
+    def __enter__(self) -> _Response:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return self._body
+
+
+def _http_error(code: int) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError("https://pypi.org/pypi/pirn-core/json", code, "", Message(), None)
+
+
+@pytest.fixture
+def against_pypi(monkeypatch: pytest.MonkeyPatch) -> Setup:
+    """Load the script for one event, with PyPI answering from `answers` in order.
+
+    Each answer is a version string (a 200) or an exception to raise; the last one
+    repeats. Returns the module and the URLs it requested; retries do not sleep.
+    """
+
+    def setup(event: str, ref: str, answers: list[object]) -> tuple[ModuleType, list[str]]:
+        module = _load()
+        for name, value in {
+            "MAJOR_VERSION": 0,
+            "PACKAGE_NAME": "pirn-core",
+            "GITHUB_EVENT_NAME": event,
+            "GITHUB_REF": ref,
+            "GITHUB_BASE_REF": "main" if event == "pull_request" else "",
+            "GITHUB_EVENT_ACTION": "",
+            "GITHUB_RUN_NUMBER": "42",
+        }.items():
+            monkeypatch.setattr(module, name, value)
+        requested: list[str] = []
+        pending = list(answers)
+
+        def urlopen(url: str, timeout: float) -> _Response:
+            requested.append(url)
+            answer = pending.pop(0) if len(pending) > 1 else pending[0]
+            if isinstance(answer, BaseException):
+                raise answer
+            return _Response(str(answer))
+
+        monkeypatch.setattr(module.urllib.request, "urlopen", urlopen)
+        monkeypatch.setattr(module.time, "sleep", lambda seconds: None)
+        return module, requested
+
+    return setup
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [TimeoutError("timed out"), _http_error(503), urllib.error.URLError("no route")],
+    ids=["timeout", "5xx", "network"],
+)
+def test_release_refuses_to_run_when_pypi_cannot_answer(
+    against_pypi: Setup, failure: Exception
+) -> None:
+    # This used to return None, and the release built and uploaded 0.0.0.
+    module, requested = against_pypi("workflow_dispatch", "refs/heads/main", [failure])
+
+    with pytest.raises(module.PypiUnavailableError, match="refusing to release"):
+        module.calculate_version()
+    assert len(requested) == 1 + len(module.PYPI_RETRY_DELAYS)
+
+
+def test_release_command_exits_non_zero_when_pypi_cannot_answer(against_pypi: Setup) -> None:
+    module, _ = against_pypi("workflow_dispatch", "refs/heads/main", [_http_error(502)])
+
+    with pytest.raises(SystemExit) as exited:
+        module.main()
+
+    assert exited.value.code == 1
+
+
+def test_release_retries_a_transient_failure(against_pypi: Setup) -> None:
+    module, requested = against_pypi(
+        "workflow_dispatch", "refs/heads/main", [_http_error(503), TimeoutError(), "0.10.0"]
+    )
+
+    assert module.calculate_version() == ("0.11.0", False, True)
+    assert len(requested) == 3
+
+
+def test_release_of_a_project_pypi_does_not_have_starts_at_minor_zero(
+    against_pypi: Setup,
+) -> None:
+    # A 404 is PyPI's answer, not a failure: the project's first release.
+    module, requested = against_pypi("workflow_dispatch", "refs/heads/main", [_http_error(404)])
+
+    assert module.calculate_version() == ("0.0.0", False, True)
+    assert len(requested) == 1
+
+
+def test_release_refuses_a_response_without_a_version(against_pypi: Setup) -> None:
+    module, _ = against_pypi("workflow_dispatch", "refs/heads/main", ["not-a-version"])
+
+    with pytest.raises(module.PypiUnavailableError):
+        module.calculate_version()
+
+
+@pytest.mark.parametrize(
+    ("event", "ref", "expected"),
+    [
+        ("push", "refs/heads/main", ("0.0.0", False, False)),
+        ("pull_request", "refs/pull/404/merge", ("0.0.404.dev42", True, False)),
+    ],
+)
+def test_builds_that_publish_nothing_to_pypi_still_run_without_it(
+    against_pypi: Setup, event: str, ref: str, expected: tuple[str, bool, bool]
+) -> None:
+    module, _ = against_pypi(event, ref, [_http_error(503)])
+
+    assert module.calculate_version() == expected
