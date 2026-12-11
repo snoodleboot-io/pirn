@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import AsyncMock, MagicMock
 
 from pirn.emitters.valkey_emitter import ValKeyEmitter
+from tests.unit.emitters.emitter_records import EmitterRecords
 
 
 def _make_client() -> MagicMock:
@@ -13,12 +14,6 @@ def _make_client() -> MagicMock:
     client.publish = AsyncMock()
     client.close = AsyncMock()
     return client
-
-
-def _make_event() -> MagicMock:
-    e = MagicMock()
-    e.model_dump_json = MagicMock(return_value="{}")
-    return e
 
 
 class TestValKeyEmitterConstruction(unittest.TestCase):
@@ -54,20 +49,23 @@ class TestValKeyEmitterEvents(unittest.IsolatedAsyncioTestCase):
     async def test_on_status_publishes(self) -> None:
         client = _make_client()
         emitter = ValKeyEmitter(client=client)
-        await emitter.on_status(_make_event())
-        client.publish.assert_called_once_with("pirn:status", "{}")
+        event = EmitterRecords.status_event()
+        await emitter.on_status(event)
+        client.publish.assert_called_once_with("pirn:status", event.model_dump_json())
 
     async def test_on_lineage_publishes(self) -> None:
         client = _make_client()
         emitter = ValKeyEmitter(client=client)
-        await emitter.on_lineage(_make_event())
-        client.publish.assert_called_once_with("pirn:lineage", "{}")
+        record = EmitterRecords.lineage()
+        await emitter.on_lineage(record)
+        client.publish.assert_called_once_with("pirn:lineage", record.model_dump_json())
 
     async def test_on_run_result_publishes(self) -> None:
         client = _make_client()
         emitter = ValKeyEmitter(client=client)
-        await emitter.on_run_result(_make_event())
-        client.publish.assert_called_once_with("pirn:result", "{}")
+        result = EmitterRecords.run_result()
+        await emitter.on_run_result(result)
+        client.publish.assert_called_once_with("pirn:result", result.model_dump_json())
 
     async def test_close_closes_client(self) -> None:
         client = _make_client()

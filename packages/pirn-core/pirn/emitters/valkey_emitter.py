@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from pirn.backends.base.run_record_json import RunRecordJson
 from pirn.core.optional_dependency import OptionalDependency
 from pirn.emitters.emitter import Emitter
 
@@ -19,6 +20,10 @@ class ValKeyEmitter(Emitter):
 
     Channels default to ``pirn:status``, ``pirn:lineage``,
     ``pirn:result``; override per-event-type as needed.
+
+    Every message is the ``RunRecordJson`` form a history backend stores: an
+    opaque value (a ``CredentialRef`` among them) is written as its audit view,
+    never field by field (PIR-888).
     """
 
     _logger: ClassVar[logging.Logger] = logging.getLogger(__name__)
@@ -73,7 +78,7 @@ class ValKeyEmitter(Emitter):
             event: The status event to publish.
         """
         client = await self._ensure_client()
-        await client.publish(self._channel_status, event.model_dump_json())
+        await client.publish(self._channel_status, RunRecordJson.dumps(event))
 
     async def on_lineage(self, record: KnotLineage) -> None:
         """Publishes a JSON-serialised lineage record to the configured ValKey channel.
@@ -82,7 +87,7 @@ class ValKeyEmitter(Emitter):
             record: The knot lineage record to publish.
         """
         client = await self._ensure_client()
-        await client.publish(self._channel_lineage, record.model_dump_json())
+        await client.publish(self._channel_lineage, RunRecordJson.dumps(record))
 
     async def on_run_result(self, result: RunResult) -> None:
         """Publishes a JSON-serialised run result to the configured ValKey channel.
@@ -91,7 +96,9 @@ class ValKeyEmitter(Emitter):
             result: The completed run result to publish.
         """
         client = await self._ensure_client()
-        await client.publish(self._channel_result, result.model_dump_json())
+        await client.publish(
+            self._channel_result, (await RunRecordJson.dumps_off_loop([result]))[0]
+        )
 
     async def close(self) -> None:
         if self._client is not None:

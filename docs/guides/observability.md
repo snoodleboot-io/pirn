@@ -79,6 +79,13 @@ By default `LogEmitter` does not include output payloads. Enable with:
 LogEmitter(with_payload=True)
 ```
 
+The payload is the same JSON a persistent `RunHistory` stores
+(`pirn.backends.base.run_record_json.RunRecordJson`). An opaque value, such as a
+`CredentialRef`, is written as its redacted audit view and never field by field.
+`KafkaEmitter`, `ValKeyEmitter` and `WebhookEmitter` send the same form. Before
+PIR-888 these emitters sent a `CredentialRef`'s raw secret; see
+[the security note](credential-history-scrub.md).
+
 ---
 
 ## OpenTelemetry traces

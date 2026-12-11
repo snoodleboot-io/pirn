@@ -6,27 +6,7 @@ import unittest
 from unittest.mock import AsyncMock, MagicMock
 
 from pirn.emitters.kafka_emitter import KafkaEmitter
-
-
-def _make_status_event() -> MagicMock:
-    e = MagicMock()
-    e.run_id = "r1"
-    e.model_dump_json = MagicMock(return_value='{"run_id":"r1"}')
-    return e
-
-
-def _make_lineage() -> MagicMock:
-    r = MagicMock()
-    r.run_id = "r1"
-    r.model_dump_json = MagicMock(return_value='{"run_id":"r1"}')
-    return r
-
-
-def _make_run_result() -> MagicMock:
-    rr = MagicMock()
-    rr.run_id = "r1"
-    rr.model_dump_json = MagicMock(return_value='{"run_id":"r1"}')
-    return rr
+from tests.unit.emitters.emitter_records import EmitterRecords
 
 
 class TestKafkaEmitterConstruction(unittest.TestCase):
@@ -70,24 +50,33 @@ class TestKafkaEmitterEvents(unittest.IsolatedAsyncioTestCase):
 
     async def test_on_status_publishes(self) -> None:
         emitter, producer = self._make_emitter_with_mock_producer()
-        await emitter.on_status(_make_status_event())
-        producer.send_and_wait.assert_called_once()
+        event = EmitterRecords.status_event()
+        await emitter.on_status(event)
+        producer.send_and_wait.assert_called_once_with(
+            "pirn-events", event.model_dump_json().encode("utf-8"), key=b"r1"
+        )
 
     async def test_on_lineage_publishes(self) -> None:
         emitter, producer = self._make_emitter_with_mock_producer()
-        await emitter.on_lineage(_make_lineage())
-        producer.send_and_wait.assert_called_once()
+        record = EmitterRecords.lineage()
+        await emitter.on_lineage(record)
+        producer.send_and_wait.assert_called_once_with(
+            "pirn-events", record.model_dump_json().encode("utf-8"), key=b"r1"
+        )
 
     async def test_on_run_result_publishes(self) -> None:
         emitter, producer = self._make_emitter_with_mock_producer()
-        await emitter.on_run_result(_make_run_result())
-        producer.send_and_wait.assert_called_once()
+        result = EmitterRecords.run_result()
+        await emitter.on_run_result(result)
+        producer.send_and_wait.assert_called_once_with(
+            "pirn-events", result.model_dump_json().encode("utf-8"), key=b"r1"
+        )
 
     async def test_on_status_skipped_when_no_topic(self) -> None:
         producer = MagicMock()
         producer.send_and_wait = AsyncMock()
         emitter = KafkaEmitter(producer=producer, topic=None, topic_lineage="lineage")
-        await emitter.on_status(_make_status_event())
+        await emitter.on_status(EmitterRecords.status_event())
         producer.send_and_wait.assert_not_called()
 
     async def test_close_stops_producer(self) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from pirn.backends.base.run_record_json import RunRecordJson
 from pirn.emitters.emitter import Emitter
 
 if TYPE_CHECKING:
@@ -21,6 +22,11 @@ class LogEmitter(Emitter):
     ``with_payload=True`` to include the full ``RunResult`` /
     ``KnotLineage`` JSON in the log record (verbose, but useful for
     debugging).
+
+    The payload is the ``RunRecordJson`` form a history backend stores, and a
+    status event's ``pirn_extra`` is ``RunRecordJson.encode``-d: an opaque
+    value (a ``CredentialRef`` among them) reaches the log as its audit view,
+    never field by field, whatever formatter the handler uses (PIR-888).
     """
 
     def __init__(
@@ -65,7 +71,7 @@ class LogEmitter(Emitter):
                 "pirn_knot_id": event.knot_id,
                 "pirn_state": event.state.value,
                 "pirn_detail": event.detail,
-                "pirn_extra": dict(extra_map) if extra_map else None,
+                "pirn_extra": RunRecordJson.encode(dict(extra_map)) if extra_map else None,
             },
         )
 
@@ -87,7 +93,7 @@ class LogEmitter(Emitter):
             "pirn_duration_ms": record.duration_ms,
         }
         if self._with_payload:
-            extra["pirn_payload"] = record.model_dump_json()
+            extra["pirn_payload"] = RunRecordJson.dumps(record)
         self._log.info(
             "lineage %s/%s: %s (%.1fms)",
             record.run_id,
@@ -114,7 +120,7 @@ class LogEmitter(Emitter):
             "pirn_duration_seconds": result.duration_seconds,
         }
         if self._with_payload:
-            extra["pirn_payload"] = result.model_dump_json()
+            extra["pirn_payload"] = (await RunRecordJson.dumps_off_loop([result]))[0]
         level = logging.INFO if result.succeeded else logging.ERROR
         self._log.log(
             level,

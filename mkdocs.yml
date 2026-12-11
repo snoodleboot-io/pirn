@@ -68,6 +68,7 @@ nav:
     - Deployment: guides/deployment.md
     - Observability: guides/observability.md
     - Visualization: guides/visualization.md
+    - "Security note: credential scrub": guides/credential-history-scrub.md
   - Architecture:
     - architecture/index.md
     - Overview: architecture/overview.md
