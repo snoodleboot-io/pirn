@@ -6,8 +6,8 @@ by output hash.
 
 Neither reads ``RunResult.outputs``.  ``replay_run`` executes live, and
 ``compare_runs`` compares each lineage row's ``outcome`` and ``output_hash``,
-so both work the same on a run read back from any ``RunHistory`` — where
-``outputs`` is only an audit view
+so both work the same on a run read back from any ``RunHistory`` — including
+a persistent one, where ``outputs`` is only an audit view
 (:class:`~pirn.backends.base.run_record_json.RunRecordJson`).  To inspect a
 typed value, read ``DataStore.get(row.output_hash)`` for the knot's row.
 

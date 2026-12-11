@@ -19,13 +19,18 @@ Core cannot import ``pirn_agents``, so the opaque value is a core-only
 from __future__ import annotations
 
 import base64
+import json
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
+
+from pydantic import BaseModel, ConfigDict
 
 from pirn.backends.base.data_store import DataStore
 from pirn.backends.base.run_history import RunHistory
 from pirn.core.knot_config import KnotConfig
 from pirn.core.knot_factory import KnotFactory
+from pirn.core.knot_lineage import KnotLineage
 from pirn.core.parameter import Parameter
 from pirn.core.payload import Payload
 from pirn.core.pirn_opaque_value import PirnOpaqueValue
@@ -33,6 +38,7 @@ from pirn.core.run_request import RunRequest
 from pirn.core.run_result import RunResult
 from pirn.knot_diff import KnotDiff
 from pirn.recording.replay_session import ReplaySession
+from pirn.security.credential_ref import CredentialRef
 from pirn.tapestry import Tapestry
 
 
@@ -74,6 +80,21 @@ async def _make_array(x: int) -> Any:
     import numpy as np
 
     return np.arange(x * 3).reshape(x, 3)
+
+
+class SecretHolder(BaseModel):
+    """A user model with an open field — where pydantic used to expand a CredentialRef."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    anything: Any = None
+
+
+@dataclass
+class SecretBox:
+    """A plain dataclass carrying a credential."""
+
+    cred: Any
 
 
 class AuditViewScenario:
@@ -139,3 +160,66 @@ class AuditViewScenario:
         if with_array:
             assert (replayed.outputs["array"] == live.outputs["array"]).all()
         return live, replayed
+
+    secret = "sk-live-PIR888-never-on-disk"
+
+    @staticmethod
+    async def record_awkward_and_read_back(history: RunHistory) -> None:
+        """Record values that used to fail or poison a row, and read them back.
+
+        A NUL (Postgres ``JSONB`` refused the row), an int too wide to parse back,
+        a lone surrogate (recorded, then ``get_run`` raised), and a
+        ``CredentialRef`` directly, in a model and in a dataclass (its secret
+        used to be written in plaintext, PIR-888).
+        """
+        secret = AuditViewScenario.secret
+        now = datetime.now(UTC)
+        row = KnotLineage(
+            run_id="awkward-run",
+            knot_id="awkward",
+            knot_class="tests.Awkward",
+            knot_config_hash="c",
+            output_hash="sha256:awkward",
+            outcome="ok",
+            dispatcher="LocalDispatcher",
+            started_at=now,
+            finished_at=now,
+            extra={"cred": CredentialRef(secret), "note": "n\x00ul"},
+        )
+        await history.record_run(
+            RunResult(
+                run_id="awkward-run",
+                terminals_requested=["awkward"],
+                outputs={
+                    "nul": "a\x00b",
+                    "wide": 10**5000,
+                    "surrogate": "x\ud800y",
+                    "cred": CredentialRef(secret),
+                    "in_model": SecretHolder(anything=CredentialRef(secret)),
+                    "in_dataclass": SecretBox(cred=CredentialRef(secret)),
+                },
+                lineage=[row],
+                started_at=now,
+                finished_at=now,
+                dispatcher="LocalDispatcher",
+            )
+        )
+
+        back = await history.get_run("awkward-run")
+        assert back is not None
+        assert back.outputs["nul"] == "a\\u0000b"
+        assert back.outputs["wide"] == {
+            "__pirn_value__": "builtins.int",
+            "bits": (10**5000).bit_length(),
+        }
+        assert back.outputs["surrogate"] == "x\\ud800y"
+        rows = await history.query_lineage_by_knot_id("awkward")
+        assert [r.output_hash for r in rows] == ["sha256:awkward"]
+        assert rows[0].extra["note"] == "n\\u0000ul"
+        written = json.dumps(back.model_dump(mode="json")) + json.dumps(
+            [r.model_dump(mode="json") for r in rows]
+        )
+        assert secret not in written
+        assert (
+            back.outputs["cred"]["__pirn_audit__"] == "pirn.security.credential_ref.CredentialRef"
+        )

@@ -219,6 +219,15 @@ async def test_postgres_history_records_non_json_outputs_as_an_audit_view(
     )
 
 
+async def test_postgres_history_reads_back_awkward_values_and_never_writes_a_secret(pg_pool):
+    """A NUL used to fail the ``JSONB`` insert (``UntranslatableCharacterError``)
+    and lose the run's lineage; a ``CredentialRef``'s secret was written in
+    plaintext (PIR-888). Both, plus a too-wide int and a lone surrogate."""
+    from pirn.backends.postgres.postgres_history import PostgresHistory
+
+    await AuditViewScenario.record_awkward_and_read_back(PostgresHistory(pool=pg_pool))
+
+
 # ------------------------------------------------------------- store tests
 
 

@@ -198,9 +198,10 @@ class SQLiteHistory(RunHistory):
             result: A ``RunResult`` instance to persist.
         """
         self._ensure_init()
+        run_json, *lineage_json = await RunRecordJson.dumps_off_loop([result, *result.lineage])
         in_transaction_on_entry = bool(self._conn.in_transaction)
         try:
-            self._write_run(result)
+            self._write_run(result, run_json, lineage_json)
         except BaseException:
             if self._opened_transaction(self._conn, in_transaction_on_entry):
                 self._conn.rollback()
@@ -208,11 +209,13 @@ class SQLiteHistory(RunHistory):
         if self._opened_transaction(self._conn, in_transaction_on_entry):
             self._conn.commit()
 
-    def _write_run(self, result: RunResult) -> None:
+    def _write_run(self, result: RunResult, run_json: str, lineage_json: list[str]) -> None:
         """Issue the run, lineage, and lineage-input statements.
 
         Args:
             result: A ``RunResult`` instance to persist.
+            run_json: ``result`` as :class:`RunRecordJson` text.
+            lineage_json: Each of ``result.lineage`` as ``RunRecordJson`` text, in order.
         """
         self._conn.execute(
             """INSERT OR REPLACE INTO runs
@@ -232,7 +235,7 @@ class SQLiteHistory(RunHistory):
                 json.dumps(result.runtime_info),
                 result.parent_run_id,
                 result.parent_knot_id,
-                RunRecordJson.dumps(result),
+                run_json,
             ),
         )
         if result.lineage:
@@ -255,9 +258,9 @@ class SQLiteHistory(RunHistory):
                         rec.dispatcher,
                         rec.started_at.isoformat(),
                         rec.finished_at.isoformat(),
-                        RunRecordJson.dumps(rec),
+                        rec_json,
                     )
-                    for rec in result.lineage
+                    for rec, rec_json in zip(result.lineage, lineage_json, strict=True)
                 ],
             )
             input_rows = [

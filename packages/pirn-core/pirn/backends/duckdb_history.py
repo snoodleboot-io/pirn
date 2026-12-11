@@ -121,6 +121,7 @@ CREATE TABLE IF NOT EXISTS knot_sources (
         import json
 
         self._ensure_init()
+        run_json, *lineage_json = await RunRecordJson.dumps_off_loop([result, *result.lineage])
         self._conn.execute(
             """INSERT OR REPLACE INTO runs
                (run_id, succeeded, started_at, finished_at, dispatcher,
@@ -139,10 +140,10 @@ CREATE TABLE IF NOT EXISTS knot_sources (
                 json.dumps(result.runtime_info),
                 result.parent_run_id,
                 result.parent_knot_id,
-                RunRecordJson.dumps(result),
+                run_json,
             ),
         )
-        for rec in result.lineage:
+        for rec, rec_json in zip(result.lineage, lineage_json, strict=True):
             self._conn.execute(
                 "INSERT OR REPLACE INTO lineage VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
@@ -157,7 +158,7 @@ CREATE TABLE IF NOT EXISTS knot_sources (
                     rec.dispatcher,
                     rec.started_at,
                     rec.finished_at,
-                    RunRecordJson.dumps(rec),
+                    rec_json,
                 ),
             )
             for input_name, input_hash in rec.parent_input_hashes.items():

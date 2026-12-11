@@ -167,6 +167,7 @@ class PostgresHistory(RunHistory):
         import json
 
         await self._ensure_init()
+        run_json, *lineage_json = await RunRecordJson.dumps_off_loop([result, *result.lineage])
         pool = await self._pool.get()
         async with pool.acquire() as conn:
             async with conn.transaction():
@@ -199,7 +200,7 @@ class PostgresHistory(RunHistory):
                     json.dumps(result.runtime_info),
                     result.parent_run_id,
                     result.parent_knot_id,
-                    RunRecordJson.dumps(result),
+                    run_json,
                 )
                 if result.lineage:
                     await conn.executemany(
@@ -224,9 +225,9 @@ class PostgresHistory(RunHistory):
                                 rec.dispatcher,
                                 rec.started_at,
                                 rec.finished_at,
-                                RunRecordJson.dumps(rec),
+                                rec_json,
                             )
-                            for rec in result.lineage
+                            for rec, rec_json in zip(result.lineage, lineage_json, strict=True)
                         ],
                     )
                     input_rows = [

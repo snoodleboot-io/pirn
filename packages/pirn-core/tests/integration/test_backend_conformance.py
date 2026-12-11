@@ -275,6 +275,12 @@ async def test_history_records_a_numpy_output_as_a_shape_descriptor(
     )
 
 
+async def test_history_reads_back_awkward_values_and_never_writes_a_secret(history):
+    """NUL, a too-wide int and a lone surrogate record and read back (no poison
+    row); a ``CredentialRef``'s secret is never written, wherever it sits."""
+    await AuditViewScenario.record_awkward_and_read_back(history)
+
+
 # --------------------------------------------------- DataStore tests
 
 
