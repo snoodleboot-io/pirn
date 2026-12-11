@@ -1,0 +1,102 @@
+name: Nightly Failure Issue
+
+# A nightly suite reports to the Actions tab and nowhere else. That is how the
+# benchmark suite stayed red for 37 consecutive nights (PIR-879) and how 166
+# stranded nightly runs went unread (PIR-880) — nothing was broken about the
+# reporting, there just wasn't any.
+#
+# Called by each nightly workflow when a scheduled run fails. Keeps one open
+# tracking issue per workflow and comments on it for each later failure, so a
+# streak reads as one issue with a dated history rather than as silence. Close
+# the issue when the suite is fixed; the next failure opens a fresh one.
+#
+# `workflow_dispatch` is deliberate: an alert path nobody can exercise is an
+# alert path nobody can trust. Dispatching this opens a real issue — that is the
+# test. Close it afterwards.
+on:
+  workflow_call:
+    inputs:
+      workflow-name:
+        description: 'Name of the failing workflow, as it appears in the Actions tab'
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      workflow-name:
+        description: 'Name to file under (use e.g. "Alerting self-test" when testing)'
+        required: true
+        type: string
+
+# Caller jobs must grant `issues: write`; a reusable workflow can only reduce
+# the token's permissions, never widen them.
+permissions:
+  contents: read
+  issues: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  report:
+    name: Open or update the tracking issue
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open or update the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW_NAME: ${{ inputs.workflow-name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+
+          LABEL="nightly-failure"
+          export TITLE="Nightly failure: ${WORKFLOW_NAME}"
+          STAMP="$(date -u '+%Y-%m-%d %H:%M UTC')"
+
+          # Idempotent: `gh label create` fails when the label already exists,
+          # which is the normal case after the first run.
+          gh label create "$LABEL" \
+            --color b60205 \
+            --description 'A scheduled workflow run failed' >/dev/null 2>&1 || true
+
+          # Exact-title match over open labelled issues rather than `gh issue
+          # list --search`: the search index is eventually consistent, so a
+          # just-opened issue can be missed and a duplicate filed the next night.
+          NUMBER="$(gh issue list \
+            --state open --label "$LABEL" --limit 100 \
+            --json number,title \
+            --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')"
+
+          {
+            echo "**${WORKFLOW_NAME}** failed on a \`${EVENT_NAME}\` run at ${STAMP}."
+            echo
+            echo "- Run: ${RUN_URL}"
+            echo "- Commit: \`${COMMIT_SHA}\`"
+          } > body.md
+
+          if [ -n "$NUMBER" ]; then
+            gh issue comment "$NUMBER" --body-file body.md
+            echo "Commented on existing issue #${NUMBER}."
+          else
+            {
+              echo "A scheduled run of **${WORKFLOW_NAME}** failed and nobody has"
+              echo "been told. This issue tracks the streak: each further failure"
+              echo "adds a comment, so the age of the problem is visible here."
+              echo
+              echo "Close this issue once the suite is green. The next failure"
+              echo "after that opens a fresh one."
+              echo
+              echo "---"
+              echo
+              cat body.md
+            } > issue.md
+            URL="$(gh issue create \
+              --title "$TITLE" \
+              --label "$LABEL" \
+              --body-file issue.md)"
+            echo "Opened ${URL}"
+          fi
