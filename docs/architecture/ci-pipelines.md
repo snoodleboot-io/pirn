@@ -1,12 +1,11 @@
 # CI pipelines
 
-The split workspace is driven by three GitHub Actions workflows. All three are
-currently `workflow_dispatch`-only (frozen during the migration); PR / main /
-nightly triggers re-enable together at the end of the split.
+The split workspace is driven by three GitHub Actions workflows. The triggers
+frozen during the migration are back on:
 
-- [`workspace.yml`](../../.github/workflows/workspace.yml) — per-package lint / type / test / isolation / gates (SCD-24, 25, 26, 27)
-- [`mutation.yml`](../../.github/workflows/mutation.yml) — per-package mutation testing (SCD-26)
-- [`publish.yml`](../../.github/workflows/publish.yml) — lockstep build + publish + verify (SCD-28)
+- [`workspace.yml`](../../.github/workflows/workspace.yml) — per-package lint / type / test / isolation / gates (SCD-24, 25, 26, 27). Runs on every PR to `main`, every push to `main`, after a CI-image rebuild, weekly, and on demand.
+- [`mutation.yml`](../../.github/workflows/mutation.yml) — per-package mutation testing (SCD-26). Runs on PRs, nightly, and on demand.
+- [`publish.yml`](../../.github/workflows/publish.yml) — lockstep build + publish + verify (SCD-28). Runs on PRs (TestPyPI), pushes to `main` (build only), and on demand from `main` (the PyPI release); see below.
 
 ## `workspace.yml` — per-package matrix
 
@@ -95,10 +94,26 @@ Worked examples: `signal/**` → `[signal]` · `data/**` → `[data, ml]` ·
 | `push` to `main` | build only — the run is green or red on whether `main` still stamps and builds |
 | `workflow_dispatch` on `main` | build → PyPI (one job per package, each waiting on the `pypi` approval) |
 
-To release, run the workflow from `main` (Actions → *Publish workspace* → *Run
-workflow*) and approve the seven `pypi` deployments. A push used to request
-that approval itself; nobody gave it, so the run ended `cancelled` and never
-reported on the build (PIR-877).
+A push used to request the `pypi` approval itself; nobody gave it, so the run
+ended `cancelled` and never reported on the build (PIR-877).
+
+### How to release
+
+1. **Confirm `main` is green.** The commit you release is `main`'s HEAD when you
+   press the button. Its *CI status (all green)* check must have passed; the
+   build job checks this first and refuses the release if that check is
+   missing, still running or red.
+2. **Dispatch from `main`:** Actions → *Publish workspace (N wheels)* → *Run
+   workflow* → branch `main`. The version is derived from pirn-core's PyPI
+   history (`0.<latest minor + 1>.0`) and stamped on all seven packages. If PyPI
+   cannot be reached after retries, the run fails rather than guess a version.
+3. **Approve the `pypi` deployments.** Each job name and environment link shows
+   the version, so check it is the one you expect before approving.
+4. **If only some packages published, use *Re-run failed jobs* on that same
+   run.** It re-uploads the same wheels at the same version. Do not start a new
+   dispatch: it recomputes the version from PyPI, and once pirn-core (the
+   anchor) is out at `0.N.0` it builds `0.<N+1>.0` — leaving the seven packages
+   on different versions and breaking lockstep.
 
 ```mermaid
 flowchart TD
