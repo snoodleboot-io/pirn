@@ -256,6 +256,12 @@ class ContentHasher:
             return value
         if isinstance(value, bytes):
             return {"__bytes__": value.hex()}
+        # Exact builtin dicts, lists and tuples — the bulk of every small
+        # value — cannot carry the hook and are never array data, so they go
+        # straight to their container form.
+        value_type = type(value)
+        if value_type is dict or value_type is list or value_type is tuple:
+            return ContentHasher._container_form(value, strict=strict, by_content=by_content)
         # Sanctioned hook — types control their canonical form explicitly
         # when this is defined.
         # A dynamic hook by design: any type may declare it, so it is looked up
@@ -266,8 +272,7 @@ class ContentHasher:
                 canonical_hook(), strict=strict, by_content=by_content
             )
         recurse = partial(ContentHasher._canonicalise, strict=strict, by_content=by_content)
-        # Builtin containers are never array data: skip the library probes on
-        # the hot path of small dict/list values.
+        # Builtin containers are never array data: skip the library probes.
         if not ContentHasher._is_builtin_container(value):
             columnar = ColumnarCanonicaliser.canonical(value, recurse)
             if columnar is not None:
@@ -319,11 +324,7 @@ class ContentHasher:
                     exc_info=True,
                 )
         if ShapeGuard.is_mapping(value):
-            # Sort by str(key) for determinism.  Keys must serialise to strings
-            # in JSON anyway.
-            return {
-                "__map__": [[recurse(k), recurse(value[k])] for k in sorted(value.keys(), key=str)]
-            }
+            return ContentHasher._container_form(value, strict=strict, by_content=by_content)
         if ShapeGuard.is_abstract_set(value):
             # Hash each element separately, then sort element-hashes for an
             # order-independent canonical form. ``_hash_canonical`` does not
@@ -336,11 +337,37 @@ class ContentHasher:
             )
             return {"__set__": element_hashes}
         if ShapeGuard.is_sequence(value) and not isinstance(value, (str, bytes)):
-            return {"__seq__": [recurse(e) for e in value]}
+            return ContentHasher._container_form(value, strict=strict, by_content=by_content)
         if by_content:
             return ContentHasher._pickle_digest(value)
         # Opaque type — bail.  Caller produces the UNHASHABLE marker (or, in
         # strict mode, UnhashableValueError naming this exact type).
+        raise UnhashableError(type_name=type(value).__name__)
+
+    @staticmethod
+    def _container_form(value: object, *, strict: bool, by_content: bool) -> object:
+        """``__map__`` form of a mapping, ``__seq__`` form of any other sequence.
+
+        Recurses through :meth:`_canonicalise` directly rather than through a
+        ``partial``: this is the hot path of every small value.
+        """
+        canonicalise = ContentHasher._canonicalise
+        if ShapeGuard.is_mapping(value):
+            # Sort by str(key) for determinism.  Keys must serialise to strings
+            # in JSON anyway.
+            return {
+                "__map__": [
+                    [
+                        canonicalise(k, strict=strict, by_content=by_content),
+                        canonicalise(value[k], strict=strict, by_content=by_content),
+                    ]
+                    for k in sorted(value.keys(), key=str)
+                ]
+            }
+        if ShapeGuard.is_sequence(value):
+            return {
+                "__seq__": [canonicalise(e, strict=strict, by_content=by_content) for e in value]
+            }
         raise UnhashableError(type_name=type(value).__name__)
 
     @staticmethod
