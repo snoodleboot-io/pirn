@@ -70,10 +70,10 @@ class _Samples:
         return {name: ContentHasher.hash(payload) for name, payload in _Samples.build(1.0).items()}
 
 
-def _hashes_in_a_fresh_process() -> dict[str, str]:
+def _hashes_in_a_fresh_process(seed: str) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith(("COV_CORE_", "COVERAGE_"))}
     env["PYTHONPATH"] = os.pathsep.join(entry for entry in sys.path if entry)
-    env["PYTHONHASHSEED"] = "4242"  # a different str-hash seed from this process
+    env["PYTHONHASHSEED"] = seed  # str hashing differs per seed
     completed = subprocess.run(
         [sys.executable, "-P", __file__],
         capture_output=True,
@@ -99,8 +99,9 @@ def test_equal_frame_equal_data_hashes_equal(name: str) -> None:
     )
 
 
-def test_hashes_are_stable_across_processes() -> None:
-    assert _hashes_in_a_fresh_process() == _Samples.hashes()
+@pytest.mark.parametrize("seed", ["1", "4242"])
+def test_hashes_are_stable_across_processes(seed: str) -> None:
+    assert _hashes_in_a_fresh_process(seed) == _Samples.hashes()
 
 
 if __name__ == "__main__":
