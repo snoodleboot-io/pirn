@@ -46,6 +46,11 @@ class IdentityReuseSubprocess:
         # checkout's code rather than whatever is installed.
         env["PYTHONPATH"] = os.pathsep.join(entry for entry in sys.path if entry)
         worker = Path(__file__).with_name("_identity_reuse_worker.py")
+        # The cap sits under CI's per-test ``--timeout=60`` so an overrun
+        # fails here, naming the worker, rather than as a pytest-timeout kill.
+        # The worker freezes its import-time heap before looping, which took
+        # the slowest loop from 53-62 s on a loaded runner (the PIR-883
+        # flake) to a few seconds; see ``_identity_reuse_worker.main``.
         completed = subprocess.run(
             [sys.executable, str(worker), scenario, str(iterations)],
             capture_output=True,

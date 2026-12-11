@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from pirn.backends.base.knot_registration_notice import KnotRegistrationNotice
+from pirn.backends.base.pending_registrations import PendingRegistrations
 from pirn.backends.base.subscribable_store import SubscribableStore
 from pirn.backends.base.tapestry_snapshot import TapestrySnapshot
 from pirn.backends.base.tapestry_store import TapestryStore
@@ -60,6 +61,7 @@ class PostgresStore(TapestryStore, SubscribableStore):
         """
         self._pool = LazyPool(pool=pool, dsn=dsn)
         self._live: dict[str, Knot] = {}
+        self._pending_registrations = PendingRegistrations("PostgresStore")
         self._initialized = False
         self._init_lock: asyncio.Lock = asyncio.Lock()
         self._subscribers: dict[int, Callable[[Any], None]] = {}
@@ -162,25 +164,30 @@ class PostgresStore(TapestryStore, SubscribableStore):
         If no event loop is running the registration is executed
         synchronously via ``asyncio.run``.  If a loop is already running
         the knot is added to the in-process dict immediately and the database
-        write is scheduled as a background task.
+        write is scheduled as a background task.  The store holds that task
+        until :meth:`close`, which raises if the write failed; the failure is
+        also logged as soon as it happens.
 
         Args:
             knot: The knot to register.
 
         Raises:
-            ValueError: If a different ``Knot`` instance with the same
-                ``knot_id`` is already registered.
+            DuplicateKnotError: If a different ``Knot`` instance with the same
+                ``knot_id`` is already registered.  Checked here, before
+                anything is scheduled, so the caller sees it on either path.
         """
+        existing = self._live.get(knot.knot_id)
+        if existing is not None and existing is not knot:
+            raise DuplicateKnotError(
+                f"knot id {knot.knot_id!r} already registered with a different instance"
+            )
         try:
-            loop = asyncio.get_running_loop()
+            asyncio.get_running_loop()
         except RuntimeError:
-            loop = None
-
-        if loop is None:
             asyncio.run(self.aregister(knot))
-        else:
-            self._live[knot.knot_id] = knot
-            _task = asyncio.ensure_future(self.aregister(knot))  # noqa: RUF006  # registration is fire-and-forget: this caller is synchronous and has nowhere to await the task
+            return
+        self._live[knot.knot_id] = knot
+        self._pending_registrations.schedule(knot.knot_id, self.aregister(knot))
 
     def get(self, knot_id: str) -> Knot | None:
         """Return the in-process ``Knot`` for ``knot_id``, or ``None``.
@@ -305,14 +312,32 @@ class PostgresStore(TapestryStore, SubscribableStore):
                 # normally (PIR-849).
                 await conn.remove_listener("pirn_knots", self._on_notify)
 
-    async def close(self) -> None:
-        """Cancel the listener task and close the connection pool.
+    async def close(self, *, drain_timeout: float | None = 30.0) -> None:
+        """Finish pending registrations, cancel the listener and close the pool.
+
+        Background registrations scheduled by :meth:`register` are awaited
+        first, for at most ``drain_timeout`` seconds; any still running then
+        are cancelled and reported.  The listener and pool are released whether
+        or not one of them failed, and also if this is cancelled, in which
+        case the writes keep running and a later ``close()`` reports them.
 
         Safe to call multiple times; subsequent calls are no-ops because
         ``_pool.close()`` only acts when the pool was created internally
         (i.e. from a DSN).
+
+        Args:
+            drain_timeout: Seconds to wait for pending registrations, or
+                ``None`` to wait as long as they take.
+
+        Raises:
+            KnotRegistrationError: If a background registration failed, did
+                not finish within ``drain_timeout``, or was scheduled on
+                another event loop and had not finished.
         """
-        if self._listener_task is not None:
-            self._listener_task.cancel()
-            self._listener_task = None
-        await self._pool.close()
+        try:
+            await self._pending_registrations.drain(drain_timeout)
+        finally:
+            if self._listener_task is not None:
+                self._listener_task.cancel()
+                self._listener_task = None
+            await self._pool.close()
