@@ -4,7 +4,10 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
 echo "==> Starting test services..."
-docker compose -f "$REPO/docker-compose.test.yml" up -d
+# --remove-orphans: a container from a service this file no longer defines
+# (the old `minio`, `redpanda`) would otherwise keep its host port, and the
+# service that replaced it fails with "port is already allocated".
+docker compose -f "$REPO/docker-compose.test.yml" up -d --remove-orphans
 
 echo "==> Waiting for services to be healthy..."
 for service in postgres valkey s3; do

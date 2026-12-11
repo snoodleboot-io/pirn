@@ -80,6 +80,7 @@ jobs:
         # Apache's schedule rather than ours, and a KRaft config change in a new
         # major would have broken this service with no commit to blame. This is
         # the exact image `latest` resolved to, so the pin changes nothing today.
+        # Kept in step with docker-compose.test.yml, where Dependabot bumps it.
         image: apache/kafka:4.3.1@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837
         ports: ["9092:9092"]
         env:
@@ -109,7 +110,13 @@ jobs:
       # alone, so unlike MinIO — which needs `server /data` as arguments that a
       # service container cannot pass — it can be an ordinary service the runner
       # pulls, health-checks and tears down like the three above. The posix
-      # backend stores each bucket as a directory under VGW_BACKEND_ARG.
+      # backend stores each bucket as a directory under VGW_BACKEND_ARG:
+      # /tmp/vgw, the empty directory the image ships for it. Not /tmp — that
+      # made /tmp/vgw itself list as a bucket.
+      #
+      # docker-compose.test.yml carries the same pin, and Dependabot bumps it
+      # there; Dependabot cannot read `services:` images in a workflow.
+      # scripts/tests/test_ci_service_images.py fails until this line follows.
       #
       # Pinned by digest: the multi-arch index for v1.12.0.
       s3:
@@ -119,7 +126,7 @@ jobs:
           ROOT_ACCESS_KEY: pirn
           ROOT_SECRET_KEY: pirntestpassword
           VGW_BACKEND: posix
-          VGW_BACKEND_ARG: /tmp
+          VGW_BACKEND_ARG: /tmp/vgw
           VGW_PORT: ":9000"
           VGW_HEALTH: /health
         options: >-

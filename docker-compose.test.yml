@@ -21,19 +21,24 @@ services:
       timeout: 1s
       retries: 30
 
-  redpanda:
-    image: redpandadata/redpanda:latest
-    command:
-      - redpanda
-      - start
-      - --overprovisioned
-      - --smp=1
-      - --memory=512M
-      - --reserve-memory=0M
-      - --check=false
-      - --node-id=0
-      - --kafka-addr=PLAINTEXT://0.0.0.0:9092
-      - --advertise-kafka-addr=PLAINTEXT://localhost:9092
+  # Single-node KRaft Kafka — the same pinned image the Real Backend Tests
+  # workflow runs (PIR-882), in place of an unpinned redpandadata/redpanda:latest.
+  # Dependabot bumps the pins in this file; it cannot see a workflow's `services:`
+  # images, so scripts/tests/test_ci_service_images.py fails until
+  # .github/workflows/real-backends.yml is moved to match.
+  kafka:
+    image: apache/kafka:4.3.1@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
     ports: ["9092:9092"]
 
   # S3-compatible server — the same pinned versitygw image the Real Backend Tests
@@ -45,7 +50,7 @@ services:
       ROOT_ACCESS_KEY: pirn
       ROOT_SECRET_KEY: pirntestpassword
       VGW_BACKEND: posix
-      VGW_BACKEND_ARG: /tmp
+      VGW_BACKEND_ARG: /tmp/vgw
       VGW_PORT: ":9000"
       VGW_HEALTH: /health
     ports: ["9000:9000"]
