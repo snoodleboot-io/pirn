@@ -23,6 +23,7 @@ dependency to ``pirn-core``.
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import os
 import threading
@@ -72,7 +73,14 @@ class ArrayDigester:
         if total <= leaf:
             return [hashlib.sha256(flat).digest()]
         starts = range(0, total, leaf)
-        return list(ArrayDigester._executor().map(partial(ArrayDigester._leaf, flat), starts))
+        leaf_of = partial(ArrayDigester._leaf, flat)
+        try:
+            return list(ArrayDigester._executor().map(leaf_of, starts))
+        except RuntimeError:
+            # The pool refuses new work once the interpreter is shutting down
+            # (or after ``_shutdown``); the digest does not depend on threads,
+            # so hash the leaves here instead.
+            return [leaf_of(start) for start in starts]
 
     @staticmethod
     def _leaf(flat: Any, start: int) -> bytes:
@@ -124,8 +132,16 @@ class ArrayDigester:
         with ArrayDigester._pool_lock:
             if ArrayDigester._pool is None or ArrayDigester._pool_pid != pid:
                 workers = max(1, min(ArrayDigester._max_workers, os.cpu_count() or 1))
-                ArrayDigester._pool = ThreadPoolExecutor(
+                pool = ThreadPoolExecutor(
                     max_workers=workers, thread_name_prefix="pirn-array-digest"
                 )
+                ArrayDigester._pool = pool
                 ArrayDigester._pool_pid = pid
+                # Release the workers at exit without waiting on queued leaves.
+                atexit.register(ArrayDigester._shutdown, pool)
             return ArrayDigester._pool
+
+    @staticmethod
+    def _shutdown(pool: ThreadPoolExecutor) -> None:
+        """Stop ``pool``'s workers; a later digest falls back to serial hashing."""
+        pool.shutdown(wait=False, cancel_futures=True)

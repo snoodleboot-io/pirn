@@ -10,11 +10,12 @@ from __future__ import annotations
 import copy
 import pickle
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 import pytest
+from pydantic import BaseModel, PrivateAttr
 
 from pirn.core.content_hasher import ContentHasher
 from pirn.core.payload import Payload
@@ -220,3 +221,81 @@ class TestCyclicData:
         # Assert
         assert "unhashable" not in first_hash
         assert first_hash != ContentHasher.hash(_ArrayPayload(_frame(), second))
+
+
+class TestPickledBeforeTheDigestExisted:
+    def test_a_payload_unpickled_from_old_state_hashes(self) -> None:
+        # Arrange — exactly what unpickling a payload written by an older pirn
+        # builds: ``__new__`` plus the old ``__dict__``, with no
+        # ``_data_digest`` (re-pickling it here would go through this
+        # version's ``__getstate__``, which adds the key).
+        restored = _ArrayPayload.__new__(_ArrayPayload)
+        restored.__dict__.update({"_metadata": _frame(), "_data": np.arange(4.0)})
+
+        # Act
+        digest = ContentHasher.hash(restored)
+
+        # Assert
+        assert digest == ContentHasher.hash(_ArrayPayload(_frame(), np.arange(4.0)))
+
+
+@dataclass
+class _WithDerivedState:
+    """A dataclass that keeps state outside its fields."""
+
+    seed: int
+
+    def __post_init__(self) -> None:
+        self.scale = 1.0
+
+
+@dataclass
+class _WithLateField:
+    seed: int
+    late: int = field(init=False)
+
+
+class _WithPrivate(BaseModel):
+    seed: int
+    _secret: int = PrivateAttr(default=0)
+
+
+class TestFieldWalkGaps:
+    def test_state_outside_the_dataclass_fields_is_part_of_the_identity(self) -> None:
+        # Arrange
+        first, second = _WithDerivedState(1), _WithDerivedState(1)
+        second.scale = 2.0
+
+        # Act / Assert
+        assert ContentHasher.hash(_ArrayPayload(_frame(), first)) != ContentHasher.hash(
+            _ArrayPayload(_frame(), second)
+        )
+
+    def test_an_unset_init_false_field_does_not_crash(self) -> None:
+        # Arrange
+        unset = _WithLateField(1)
+        set_late = _WithLateField(1)
+        set_late.late = 5
+
+        # Act
+        unset_hash = ContentHasher.hash(_ArrayPayload(_frame(), unset))
+
+        # Assert
+        assert "unhashable" not in unset_hash
+        assert unset_hash != ContentHasher.hash(_ArrayPayload(_frame(), set_late))
+
+    def test_pydantic_private_attributes_are_part_of_the_identity(self) -> None:
+        # Arrange
+        first, second = _WithPrivate(seed=1), _WithPrivate(seed=1)
+        second._secret = 9
+
+        # Act / Assert
+        assert ContentHasher.hash(_ArrayPayload(_frame(), first)) != ContentHasher.hash(
+            _ArrayPayload(_frame(), second)
+        )
+
+    def test_the_dataclass_tag_names_the_module(self) -> None:
+        walked = ContentHasher._canonicalise(_Wrapper(np.zeros(1)), by_content=True)
+
+        assert isinstance(walked, dict)
+        assert walked["__dataclass__"] == f"{__name__}._Wrapper"

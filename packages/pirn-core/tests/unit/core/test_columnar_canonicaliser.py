@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import numpy as np
@@ -103,3 +104,29 @@ class TestNumpy:
         second = np.ma.masked_array(data, mask=[False, False, False])
 
         assert ContentHasher.hash(first) != ContentHasher.hash(second)
+
+
+class TestNumpyTypes:
+    @pytest.mark.filterwarnings("ignore::PendingDeprecationWarning")
+    def test_a_matrix_and_its_ndarray_hash_differently(self) -> None:
+        array = np.arange(4.0).reshape(2, 2)
+        assert ContentHasher.hash(np.asmatrix(array)) != ContentHasher.hash(array)
+
+    def test_a_scalar_and_its_zero_d_array_hash_differently(self) -> None:
+        assert ContentHasher.hash(np.int64(5)) != ContentHasher.hash(np.array(5, dtype=np.int64))
+
+
+class TestDigestAfterShutdown:
+    def test_a_shut_down_pool_falls_back_to_serial_hashing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange — a pool that refuses work, as during interpreter shutdown.
+        monkeypatch.setattr(ArrayDigester, "_leaf_bytes", 64)
+        array = np.arange(1000, dtype=np.uint8)
+        expected = ArrayDigester.digest(array)
+        refusing = ThreadPoolExecutor(max_workers=1)
+        refusing.shutdown()
+        monkeypatch.setattr(ArrayDigester, "_executor", staticmethod(lambda: refusing))
+
+        # Act / Assert
+        assert ArrayDigester.digest(array) == expected

@@ -160,6 +160,12 @@ class ContentHasher:
         * a value too deeply nested — or cyclic — for the field walk is
           digested from its pickle as a whole, which follows references.
 
+        Limitation: a pickled leaf is identified by what its pickle records. A
+        type whose ``__getstate__`` or ``__reduce__`` drops part of its state
+        (a cache, a handle, a field it rebuilds on load) digests equal to
+        another instance that differs only in that state. Give such a type a
+        ``__pirn_canonical__`` hook naming everything that identifies it.
+
         Args:
             value: The value to digest.
 
@@ -377,17 +383,36 @@ class ContentHasher:
         The field values are canonicalised by content, so an array held by a
         ``PirnOpaqueValue`` dataclass contributes its bytes, not the summary
         its ``_pirn_audit_dict`` reports.
+
+        The fields are not always the whole state.  A dataclass may set
+        attributes that are not fields (in ``__post_init__``, say) or leave an
+        ``init=False`` field unset, and a pydantic model may hold private
+        attributes.  Walking the fields alone would ignore that state and match
+        two values that differ in it, or raise on the unset field; such a value
+        is digested from its pickle as a whole instead.
         """
+        value_type = type(value)
+        tag = f"{value_type.__module__}.{value_type.__qualname__}"
         if dataclasses.is_dataclass(value) and not isinstance(value, type):
-            # Framework code walking arbitrary dataclasses: the field names
-            # are only known at runtime, so ``getattr`` is the read.
+            names = [field.name for field in dataclasses.fields(value)]
+            state = getattr(value, "__dict__", None)
+            if ShapeGuard.is_dict(state) and not set(state).issubset(names):
+                return ContentHasher._pickle_digest(value)
+            try:
+                # Framework code walking arbitrary dataclasses: the field names
+                # are only known at runtime, so ``getattr`` is the read.
+                field_values = [getattr(value, name) for name in names]
+            except AttributeError:
+                return ContentHasher._pickle_digest(value)
             fields = [
-                [field.name, recurse(getattr(value, field.name))]
-                for field in dataclasses.fields(value)
+                [name, recurse(field_value)]
+                for name, field_value in zip(names, field_values, strict=True)
             ]
-            return {"__dataclass__": type(value).__qualname__, "fields": fields}
+            return {"__dataclass__": tag, "fields": fields}
         if isinstance(value, BaseModel):
-            return {"__model__": type(value).__qualname__, "fields": recurse(dict(value))}
+            if value.__pydantic_private__:
+                return ContentHasher._pickle_digest(value)
+            return {"__model__": tag, "fields": recurse(dict(value))}
         return None
 
     @staticmethod

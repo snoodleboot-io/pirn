@@ -58,7 +58,11 @@ class ColumnarCanonicaliser:
         """
         numpy = ColumnarCanonicaliser._loaded("numpy")
         if numpy is not None and isinstance(value, (numpy.ndarray, numpy.generic)):
-            return ColumnarCanonicaliser._ndarray(numpy, numpy.asanyarray(value), recurse)
+            # The type joins the identity: an ``np.matrix`` is not the ndarray
+            # holding its bytes, nor is a numpy scalar its 0-d array.
+            return ColumnarCanonicaliser._ndarray(
+                numpy, numpy.asanyarray(value), recurse, ColumnarCanonicaliser._type_tag(value)
+            )
         pandas = ColumnarCanonicaliser._loaded("pandas")
         if pandas is not None:
             form = ColumnarCanonicaliser._pandas(pandas, value, recurse)
@@ -75,6 +79,12 @@ class ColumnarCanonicaliser:
         return None
 
     @staticmethod
+    def _type_tag(value: object) -> str:
+        """``module.qualname`` of ``value``'s type."""
+        value_type = type(value)
+        return f"{value_type.__module__}.{value_type.__qualname__}"
+
+    @staticmethod
     def _loaded(name: str) -> ModuleType | None:
         """The module ``name`` if something already imported it, else ``None``."""
         return sys.modules.get(name)
@@ -82,7 +92,12 @@ class ColumnarCanonicaliser:
     # ------------------------------------------------------------------ numpy
 
     @staticmethod
-    def _ndarray(numpy: ModuleType, array: Any, recurse: Callable[[object], object]) -> object:
+    def _ndarray(
+        numpy: ModuleType,
+        array: Any,
+        recurse: Callable[[object], object],
+        type_tag: str = "numpy.ndarray",
+    ) -> object:
         dtype = array.dtype
         shape = [int(extent) for extent in array.shape]
         body: dict[str, object]
@@ -99,6 +114,7 @@ class ColumnarCanonicaliser:
             }
         if isinstance(array, numpy.ma.MaskedArray):
             body["mask"] = ArrayDigester.digest(numpy.ma.getmaskarray(array))
+        body["type"] = type_tag
         return {"__ndarray__": body}
 
     @staticmethod
@@ -116,17 +132,24 @@ class ColumnarCanonicaliser:
     def _pandas(
         pandas: ModuleType, value: object, recurse: Callable[[object], object]
     ) -> object | None:
+        # ``DataFrame.attrs`` is deliberately left out: it is free-form
+        # metadata that pandas propagates unpredictably through operations,
+        # not part of the frame's data.
         if isinstance(value, pandas.DataFrame):
             frame: Any = value
             columns = [
-                ColumnarCanonicaliser._pandas_values(frame.iloc[:, position], recurse)
+                ColumnarCanonicaliser._pandas_values(pandas, frame.iloc[:, position], recurse)
                 for position in range(frame.shape[1])
             ]
             return {
                 "__pandas_frame__": {
-                    "columns": recurse(list(frame.columns)),
-                    "dtypes": [str(dtype) for dtype in frame.dtypes],
-                    "index": ColumnarCanonicaliser._pandas_index(frame.index, recurse),
+                    # An Index form, so the columns-axis name is included.
+                    "columns": ColumnarCanonicaliser._pandas_index(pandas, frame.columns, recurse),
+                    "dtypes": [
+                        ColumnarCanonicaliser._pandas_dtype(pandas, dtype, recurse)
+                        for dtype in frame.dtypes
+                    ],
+                    "index": ColumnarCanonicaliser._pandas_index(pandas, frame.index, recurse),
                     "data": columns,
                 }
             }
@@ -135,31 +158,74 @@ class ColumnarCanonicaliser:
             return {
                 "__pandas_series__": {
                     "name": recurse(series.name),
-                    "dtype": str(series.dtype),
-                    "index": ColumnarCanonicaliser._pandas_index(series.index, recurse),
-                    "data": ColumnarCanonicaliser._pandas_values(series, recurse),
+                    "dtype": ColumnarCanonicaliser._pandas_dtype(pandas, series.dtype, recurse),
+                    "index": ColumnarCanonicaliser._pandas_index(pandas, series.index, recurse),
+                    "data": ColumnarCanonicaliser._pandas_values(pandas, series, recurse),
                 }
             }
         if isinstance(value, pandas.Index):
-            return ColumnarCanonicaliser._pandas_index(value, recurse)
+            return ColumnarCanonicaliser._pandas_index(pandas, value, recurse)
         return None
 
     @staticmethod
-    def _pandas_index(index: Any, recurse: Callable[[object], object]) -> object:
+    def _pandas_index(
+        pandas: ModuleType, index: Any, recurse: Callable[[object], object]
+    ) -> object:
         return {
             "__pandas_index__": {
+                "type": ColumnarCanonicaliser._type_tag(index),
                 "names": recurse(list(index.names)),
-                "dtype": str(index.dtype),
-                "data": ColumnarCanonicaliser._pandas_values(index, recurse),
+                "dtype": ColumnarCanonicaliser._pandas_dtype(pandas, index.dtype, recurse),
+                "data": ColumnarCanonicaliser._pandas_values(pandas, index, recurse),
             }
         }
 
     @staticmethod
-    def _pandas_values(column: Any, recurse: Callable[[object], object]) -> object:
+    def _pandas_dtype(
+        pandas: ModuleType, dtype: Any, recurse: Callable[[object], object]
+    ) -> object:
+        """A dtype's identity; a categorical's includes its categories and order."""
+        if isinstance(dtype, pandas.CategoricalDtype):
+            return {
+                "category": ColumnarCanonicaliser._pandas_index(pandas, dtype.categories, recurse),
+                "ordered": bool(dtype.ordered),
+            }
+        return str(dtype)
+
+    @staticmethod
+    def _pandas_values(
+        pandas: ModuleType, column: Any, recurse: Callable[[object], object]
+    ) -> object:
+        """A Series' or Index's values, never through a lossy cast.
+
+        * numpy-backed: the numpy form of ``to_numpy()``.
+        * categorical: the codes (the categories are in the dtype form).
+        * nullable numeric or boolean (``Int64``, ``boolean``,
+          ``int64[pyarrow]``, ...): the values cast to their own numpy dtype
+          with nulls filled, plus the null mask. ``to_numpy()`` alone would
+          widen an integer column with a null to float64 and merge ``2**53``
+          with ``2**53 + 1``.
+        * anything else: element by element.
+        """
         numpy = ColumnarCanonicaliser._loaded("numpy")
         if numpy is None:  # pragma: no cover - pandas always imports numpy
             return {"__items__": recurse(column.tolist())}
-        return ColumnarCanonicaliser._values(numpy, column.to_numpy(), column.tolist, recurse)
+        dtype = column.dtype
+        if isinstance(dtype, numpy.dtype):
+            return ColumnarCanonicaliser._values(numpy, column.to_numpy(), column.tolist, recurse)
+        if isinstance(dtype, pandas.CategoricalDtype):
+            codes = numpy.asarray(column.array.codes)
+            return {"codes": ColumnarCanonicaliser._ndarray(numpy, codes, recurse)}
+        # Extension dtypes expose their storage dtype, when they have one, here.
+        storage: Any = getattr(dtype, "numpy_dtype", None)
+        if isinstance(storage, numpy.dtype) and storage.kind in ("b", "i", "u", "f"):
+            mask = numpy.asarray(column.isna(), dtype=bool)
+            filled = column.to_numpy(dtype=storage, na_value=storage.type(0))
+            return {
+                "values": ColumnarCanonicaliser._ndarray(numpy, filled, recurse),
+                "mask": ColumnarCanonicaliser._ndarray(numpy, mask, recurse),
+            }
+        return {"__items__": recurse(column.tolist())}
 
     # ----------------------------------------------------------------- polars
 
@@ -206,19 +272,25 @@ class ColumnarCanonicaliser:
         if isinstance(value, (pyarrow.Table, pyarrow.RecordBatch)):
             table: Any = value
             return {
-                "__arrow_table__": [
-                    [
-                        field.name,
-                        str(field.type),
-                        ColumnarCanonicaliser._arrow_values(pyarrow, column, recurse),
-                    ]
-                    for field, column in zip(table.schema, table.columns, strict=True)
-                ]
+                "__arrow_table__": {
+                    "type": ColumnarCanonicaliser._type_tag(value),
+                    "columns": [
+                        [
+                            field.name,
+                            str(field.type),
+                            bool(field.nullable),
+                            ColumnarCanonicaliser._arrow_values(pyarrow, column, recurse),
+                        ]
+                        for field, column in zip(table.schema, table.columns, strict=True)
+                    ],
+                }
             }
         if isinstance(value, (pyarrow.Array, pyarrow.ChunkedArray)):
             array: Any = value
+            chunked = isinstance(value, pyarrow.ChunkedArray)
             return {
                 "__arrow_array__": [
+                    "chunked" if chunked else "array",
                     str(array.type),
                     ColumnarCanonicaliser._arrow_values(pyarrow, array, recurse),
                 ]
