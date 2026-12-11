@@ -41,8 +41,12 @@ ADR agents-speaks-core WS6b, enforced by `tests/types/test_types_are_payload_or_
 
 `register()` called inside a running event loop writes the knot in a background task. `PostgresStore` dropped that task (`asyncio.ensure_future` with nothing holding it), so it could be garbage-collected mid-write, `close()` did not wait for it, and a failed write was lost. `ValKeyStore` held its tasks but `close()` discarded their exceptions (`gather(..., return_exceptions=True)`).
 
-- `pirn/backends/base/pending_registrations.py` — `PendingRegistrations` holds each task until it settles, logs a failure at ERROR when it happens, and `drain()` raises it. Both stores use it.
-- `close()` on either store waits for pending registrations and raises the new `pirn.exceptions.knot_registration_error.KnotRegistrationError` (a `PirnError`; `knot_ids`, `failures`, `__cause__` the first failure) if any failed. The listener and pool/client are released first either way.
+- `pirn/backends/base/pending_registrations.py` — `PendingRegistrations` holds each task until it settles. It logs a failure at ERROR when it happens, and `drain()` raises it. It logs a cancelled write at WARNING, with the knot id: when `asyncio.run` shuts the loop down, the knot stays registered in-process but is never persisted. Both stores use it.
+- `close(*, drain_timeout=30.0)` on either store waits for pending registrations, including any registered while it waits. It raises the new `pirn.exceptions.knot_registration_error.KnotRegistrationError` (a `PirnError`) if any did not persist:
+  - `knot_ids` / `failures` list the writes that raised, and `__cause__` is the first failure;
+  - `unfinished_knot_ids` lists writes still running at the timeout (these are cancelled) or running on another event loop.
+
+  The listener and pool/client are released either way. Cancelling `close()` itself, for example with `wait_for(store.close(), 5)`, leaves the writes running and held, so a later `close()` still reports them.
 - `PostgresStore.register()` raises `DuplicateKnotError` for a different instance under a used id from inside a running loop too. It used to overwrite the first knot silently.
 
 ### Added

@@ -312,22 +312,30 @@ class PostgresStore(TapestryStore, SubscribableStore):
                 # normally (PIR-849).
                 await conn.remove_listener("pirn_knots", self._on_notify)
 
-    async def close(self) -> None:
+    async def close(self, *, drain_timeout: float | None = 30.0) -> None:
         """Finish pending registrations, cancel the listener and close the pool.
 
         Background registrations scheduled by :meth:`register` are awaited
-        first.  The listener and pool are released whether or not one of
-        them failed.
+        first, for at most ``drain_timeout`` seconds; any still running then
+        are cancelled and reported.  The listener and pool are released whether
+        or not one of them failed, and also if this is cancelled, in which
+        case the writes keep running and a later ``close()`` reports them.
 
         Safe to call multiple times; subsequent calls are no-ops because
         ``_pool.close()`` only acts when the pool was created internally
         (i.e. from a DSN).
 
+        Args:
+            drain_timeout: Seconds to wait for pending registrations, or
+                ``None`` to wait as long as they take.
+
         Raises:
-            KnotRegistrationError: If a background registration failed.
+            KnotRegistrationError: If a background registration failed, did
+                not finish within ``drain_timeout``, or was scheduled on
+                another event loop and had not finished.
         """
         try:
-            await self._pending_registrations.drain()
+            await self._pending_registrations.drain(drain_timeout)
         finally:
             if self._listener_task is not None:
                 self._listener_task.cancel()

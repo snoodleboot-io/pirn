@@ -254,6 +254,42 @@ class TestPostgresStoreBackgroundRegister(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await listener
 
+    async def test_close_gives_up_on_a_hung_write_and_still_releases_the_listener(self) -> None:
+        # Arrange: e.g. pool.acquire() with no timeout against a dead server.
+        store = PostgresStore(pool=_FakePool(hang_inserts=True))
+        store.subscribe(lambda k: None)
+        listener = store._listener_task
+        store.register(_make_knot("k1"))
+
+        # Act
+        with self.assertRaises(KnotRegistrationError) as raised:
+            await store.close(drain_timeout=0.05)
+
+        # Assert
+        self.assertEqual(raised.exception.unfinished_knot_ids, ["k1"])
+        self.assertIsNone(store._listener_task)
+        assert listener is not None
+        with self.assertRaises(asyncio.CancelledError):
+            await listener
+
+    async def test_a_close_cut_short_leaves_the_write_to_the_next_close(self) -> None:
+        # Arrange
+        gate = asyncio.Event()
+        cause = OSError("connection reset")
+        store = PostgresStore(pool=_FakePool(insert_gate=gate, insert_error=cause))
+        store.register(_make_knot("k1"))
+
+        # Act: the caller's own deadline cancels close() mid-drain.
+        with self.assertRaises(TimeoutError):
+            await asyncio.wait_for(store.close(), 0.05)
+        gate.set()
+
+        # Assert: the write was neither cancelled nor forgotten.
+        with self.assertRaises(KnotRegistrationError) as raised:
+            await store.close()
+        self.assertEqual(raised.exception.knot_ids, ["k1"])
+        self.assertIs(raised.exception.__cause__, cause)
+
     async def test_register_rejects_a_duplicate_id_before_scheduling(self) -> None:
         # Arrange
         store = _make_store()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 from collections.abc import Coroutine
 from typing import Any, ClassVar
@@ -17,13 +18,23 @@ class PendingRegistrations:
     it can be garbage-collected before it finishes.  And its exception has
     nowhere to go, so a failed write is lost.
 
-    This holds a strong reference to every scheduled task until it settles.
-    A task that finishes cleanly, or is cancelled, is dropped.  A task that
-    fails is logged at ERROR the moment it fails, because the store's owner
-    may never call ``close()``.  It is kept until :meth:`drain` raises it.
+    This holds a strong reference to every scheduled task until it settles:
+
+    * a task that finishes cleanly is dropped;
+    * a task that is cancelled is dropped and logged at WARNING, because the
+      knot it was writing stays registered in-process but was never
+      persisted.  The usual canceller is ``asyncio.run`` shutting the loop
+      down, and nobody is told about that;
+    * a task that fails is logged at ERROR the moment it fails, because the
+      store's owner may never call ``close()``, and kept until :meth:`drain`
+      raises it.
     """
 
     _logger: ClassVar[logging.Logger] = logging.getLogger(__name__)
+
+    #: How long :meth:`drain` waits for writes it cancelled on a timeout to
+    #: unwind (release a pooled connection, say) before giving up on them.
+    _cancel_grace_seconds: ClassVar[float] = 1.0
 
     def __init__(self, store_name: str) -> None:
         """Initialise an empty set of pending registrations.
@@ -51,40 +62,87 @@ class PendingRegistrations:
         """
         task = asyncio.get_running_loop().create_task(registration)
         self._tasks[task] = knot_id
-        task.add_done_callback(self._settled)
+        # The id is bound here rather than looked up when the task settles:
+        # drain() may already have taken the task out of ``_tasks`` by then.
+        task.add_done_callback(functools.partial(self._settled, knot_id))
 
-    def _settled(self, task: asyncio.Task[None]) -> None:
-        """Drop a task that settled cleanly; log one that failed and keep it."""
-        if task.cancelled() or task.exception() is None:
+    def _settled(self, knot_id: str, task: asyncio.Task[None]) -> None:
+        """Drop a task that finished or was cancelled; log a failure and keep it."""
+        if task.cancelled():
+            self._tasks.pop(task, None)
+            PendingRegistrations._logger.warning(
+                "%s: background registration of knot %r was cancelled before it "
+                "persisted; the knot is registered in this process only",
+                self._store_name,
+                knot_id,
+            )
+            return
+        failure = task.exception()
+        if failure is None:
             self._tasks.pop(task, None)
             return
         PendingRegistrations._logger.error(
             "%s: background registration of knot %r failed; close() raises it",
             self._store_name,
-            self._tasks.get(task),
-            exc_info=task.exception(),
+            knot_id,
+            exc_info=failure,
         )
 
-    async def drain(self) -> None:
-        """Wait for every pending registration, then raise if any failed.
+    async def drain(self, timeout: float | None = None) -> None:
+        """Wait for every pending registration, then raise if any did not persist.
 
-        A cancelled registration is not a failure: whoever cancelled it
-        already knows it did not finish.
+        Registrations scheduled while this waits are waited for too.  If this
+        is itself cancelled, the writes are not: they keep running, stay
+        held, and a later drain still reports them.
+
+        A write cancelled by someone else is not reported here; it was
+        already logged when it was cancelled.  A write running on another
+        event loop cannot be awaited from this one: if it has not finished it
+        is reported as unfinished rather than waited for.
+
+        Args:
+            timeout: Seconds to wait in total, or ``None`` to wait as long as
+                the writes take.  Writes still running when it expires are
+                cancelled and reported as unfinished.
 
         Raises:
-            KnotRegistrationError: If one or more registrations raised.  Its
-                ``__cause__`` is the first failure.
+            KnotRegistrationError: If one or more registrations raised, did
+                not finish within ``timeout``, or belong to another loop.  Its
+                ``__cause__`` is the first failure, if any raised.
         """
-        if not self._tasks:
-            return
-        pending = list(self._tasks.items())
-        self._tasks.clear()
-        results = await asyncio.gather(*(task for task, _ in pending), return_exceptions=True)
+        loop = asyncio.get_running_loop()
+        deadline = None if timeout is None else loop.time() + timeout
         knot_ids: list[str] = []
         failures: list[BaseException] = []
-        for (_, knot_id), result in zip(pending, results, strict=True):
-            if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError):
-                knot_ids.append(knot_id)
-                failures.append(result)
-        if failures:
-            raise KnotRegistrationError(knot_ids, failures) from failures[0]
+        unfinished: list[str] = []
+        while self._tasks:
+            snapshot = dict(self._tasks)
+            ours = [task for task in snapshot if task.get_loop() is loop]
+            remaining = None if deadline is None else max(0.0, deadline - loop.time())
+            late: set[asyncio.Task[None]] = set()
+            if ours:
+                # asyncio.wait, unlike gather, does not cancel what it waits on
+                # when this coroutine is cancelled, and ``_tasks`` is untouched
+                # until every outcome below is recorded.
+                _, still_running = await asyncio.wait(ours, timeout=remaining)
+                late = set(still_running)
+                for task in late:
+                    task.cancel()
+                if late:
+                    await asyncio.wait(late, timeout=PendingRegistrations._cancel_grace_seconds)
+            for task, knot_id in snapshot.items():
+                self._tasks.pop(task, None)
+                if task in late or not task.done():
+                    unfinished.append(knot_id)
+                    continue
+                failure = None if task.cancelled() else task.exception()
+                if failure is not None:
+                    knot_ids.append(knot_id)
+                    failures.append(failure)
+            # Past the deadline the next pass waits zero seconds, so any write
+            # registered meanwhile is cancelled and reported the same way.
+        if failures or unfinished:
+            error = KnotRegistrationError(knot_ids, failures, unfinished_knot_ids=unfinished)
+            if failures:
+                raise error from failures[0]
+            raise error

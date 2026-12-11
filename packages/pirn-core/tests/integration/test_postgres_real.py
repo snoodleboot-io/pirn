@@ -284,10 +284,14 @@ async def test_postgres_store_register_in_a_running_loop_persists_by_close(pg_po
     """
     from pirn.backends.postgres.postgres_store import PostgresStore
 
+    # Arrange
     store = PostgresStore(pool=pg_pool)
     store.register(Parameter("x", int, _config=KnotConfig(id="bg")))
+
+    # Act
     await store.close()
 
+    # Assert
     async with pg_pool.acquire() as conn:
         row = await conn.fetchrow("SELECT knot_id FROM knots WHERE knot_id = 'bg'")
     assert row is not None
@@ -303,13 +307,17 @@ async def test_postgres_store_background_register_failure_raises_from_close(pg_p
     from pirn.backends.postgres.postgres_store import PostgresStore
     from pirn.exceptions.knot_registration_error import KnotRegistrationError
 
+    # Arrange: the table the write targets is gone, so the server rejects it.
     store = PostgresStore(pool=pg_pool)
     await store._ensure_init()
     async with pg_pool.acquire() as conn:
         await conn.execute("DROP TABLE knots")
     store.register(Parameter("x", int, _config=KnotConfig(id="lost")))
 
+    # Act
     with pytest.raises(KnotRegistrationError) as raised:
         await store.close()
+
+    # Assert
     assert raised.value.knot_ids == ["lost"]
     assert isinstance(raised.value.__cause__, asyncpg.UndefinedTableError)
