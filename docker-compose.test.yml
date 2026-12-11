@@ -36,15 +36,21 @@ services:
       - --advertise-kafka-addr=PLAINTEXT://localhost:9092
     ports: ["9092:9092"]
 
-  minio:
-    image: minio/minio:latest
-    command: server /data
+  # S3-compatible server — the same pinned versitygw image the Real Backend Tests
+  # workflow runs (PIR-882). minio/minio is no longer served by Docker Hub, so
+  # the MinIO service this replaced could not be pulled any more.
+  s3:
+    image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
     environment:
-      MINIO_ROOT_USER: pirn
-      MINIO_ROOT_PASSWORD: pirntestpassword
+      ROOT_ACCESS_KEY: pirn
+      ROOT_SECRET_KEY: pirntestpassword
+      VGW_BACKEND: posix
+      VGW_BACKEND_ARG: /tmp
+      VGW_PORT: ":9000"
+      VGW_HEALTH: /health
     ports: ["9000:9000"]
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9000/health"]
       interval: 1s
       timeout: 1s
       retries: 30
