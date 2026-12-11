@@ -9,8 +9,10 @@ an extra pass over the data.
 
 from __future__ import annotations
 
+import threading
 from collections import Counter
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, ClassVar
 
 import numpy as np
@@ -205,3 +207,67 @@ class TestRunValueHashes:
 
         (held, _digest) = next(iter(cache._by_identity.values()))
         assert held == [1, 2, 3]
+
+    def test_an_output_is_hashed_fresh_even_when_cached(self) -> None:
+        # Arrange — the knot mutated an input it had received and returned it.
+        cache = RunValueHashes()
+        value = {"x": [1]}
+        as_input = cache.hash(value)
+        value["x"].append(2)
+
+        # Act
+        as_output = cache.hash_output(value)
+
+        # Assert
+        assert as_output != as_input
+        assert as_output == ContentHasher.hash({"x": [1, 2]})
+        assert cache.hash(value) == as_output
+
+
+class TestNeverKeyedBySentinel:
+    def test_values_without_a_canonical_form_get_distinct_content_keys(self) -> None:
+        # Arrange — ``Decimal`` has no canonical form: ``hash`` returns the
+        # shared ``sha256:unhashable:Decimal`` sentinel for both.
+        cache = RunValueHashes()
+        first, second = Decimal("1.5"), Decimal("2.5")
+        assert ContentHasher.hash(first) == ContentHasher.hash(second)
+
+        # Act
+        first_key, second_key = cache.hash_output(first), cache.hash_output(second)
+
+        # Assert
+        assert "unhashable" not in first_key
+        assert first_key != second_key
+        assert first_key == RunValueHashes().hash_output(Decimal("1.5"))
+
+    def test_values_that_do_not_pickle_get_a_unique_key(self) -> None:
+        cache = RunValueHashes()
+
+        first_key = cache.hash_output(threading.Lock())
+        second_key = cache.hash_output(threading.Lock())
+
+        assert first_key.startswith("sha256:identity:")
+        assert first_key != second_key
+
+
+@KnotFactory.knot
+async def _price(amount: str) -> Any:
+    return Decimal(amount)
+
+
+async def test_two_unhashable_outputs_do_not_share_a_data_store_entry() -> None:
+    # Arrange
+    with Tapestry() as tapestry:
+        _price(amount="1.5", _config=KnotConfig(id="low"))
+        _price(amount="2.5", _config=KnotConfig(id="high"))
+
+    # Act
+    result = await tapestry.run(RunRequest())
+
+    # Assert
+    rows = {row.knot_id: row for row in result.lineage}
+    low, high = rows["low"].output_hash, rows["high"].output_hash
+    assert low is not None and high is not None
+    assert low != high
+    assert await tapestry.data_store.get(low) == Decimal("1.5")
+    assert await tapestry.data_store.get(high) == Decimal("2.5")

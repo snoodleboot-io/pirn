@@ -438,8 +438,10 @@ class Engine:
 
                     if isinstance(result, Ok):
                         ctx.status.transition(kid, KnotState.SUCCEEDED)
-                        # Persist value to data store keyed by hash.
-                        out_hash = value_hashes.hash(result.value)
+                        # Persist value to data store keyed by hash.  Hashed
+                        # fresh, never from the cache: the knot may have mutated
+                        # an input it received and returned it.
+                        out_hash = value_hashes.hash_output(result.value)
                         await data_store.put(out_hash, result.value)
                         # Write through transport.  Per-knot override takes
                         # priority; lazy begin_run for newly-seen transports.
@@ -1106,7 +1108,7 @@ class Engine:
             if isinstance(result, Ok):
                 replay.verify_executed(
                     knot_id=knot.knot_id,
-                    output_hash=value_hashes.hash(result.value),
+                    output_hash=value_hashes.hash_output(result.value),
                 )
             return result, input_hashes, started_at, False
 

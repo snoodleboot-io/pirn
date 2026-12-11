@@ -69,10 +69,16 @@ class Payload(PirnOpaqueValue, Generic[M, D]):
         construction (see the module docstring).
     """
 
+    #: Cached content digest of ``data``. Declared on the class as well as set in
+    #: ``__init__`` so a payload pickled before the digest existed — read back
+    #: from a durable ``DataStore``, a resumed run, or an older worker — still
+    #: has the attribute when it is unpickled (its ``__dict__`` lacks the key).
+    _data_digest: str | None = None
+
     def __init__(self, metadata: M, data: D) -> None:
         self._metadata = metadata
         self._data = data
-        self._data_digest: str | None = None
+        self._data_digest = None
 
     @property
     def metadata(self) -> M:
@@ -115,6 +121,17 @@ class Payload(PirnOpaqueValue, Generic[M, D]):
                 return f"identity:{self._pirn_identity_token()}"
             self._data_digest = digest
         return digest
+
+    def reset_content_digest(self) -> None:
+        """Forget the cached data digest, so the next hash reads ``data`` again.
+
+        The engine calls this on every payload a knot emits: a knot that
+        mutates a payload it received and returns it (``p.data[0] = 99; return
+        p``) breaks the immutability contract, and its output must still hash
+        by what it now holds rather than by the digest cached when it was an
+        input. A payload nested inside another value is not reset.
+        """
+        self._data_digest = None
 
     def __getstate__(self) -> dict[str, Any]:
         """Drop the cached digest from copies and pickles (see the module docstring)."""
