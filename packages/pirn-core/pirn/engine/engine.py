@@ -41,7 +41,6 @@ from pirn.backends.base.data_store import DataStore
 from pirn.backends.base.run_history import RunHistory
 from pirn.core.concurrency.concurrency_limits import ConcurrencyLimits
 from pirn.core.concurrency.unused_concurrency_group_warning import UnusedConcurrencyGroupWarning
-from pirn.core.content_hasher import ContentHasher
 from pirn.core.err import Err
 from pirn.core.error_policy import ErrorPolicy
 from pirn.core.knot import Knot
@@ -72,6 +71,7 @@ from pirn.engine.emitter_fanout import EmitterFanout
 from pirn.engine.governed_dispatch import GovernedDispatch
 from pirn.engine.lineage_recorder import LineageRecorder
 from pirn.engine.run_scoped_subscriber import RunScopedSubscriber
+from pirn.engine.run_value_hashes import RunValueHashes
 from pirn.engine.scheduling.dependency_tracker import DependencyTracker
 from pirn.engine.scheduling.ready_queue import ReadyQueue
 from pirn.engine.shed.shed import Shed
@@ -226,6 +226,12 @@ class Engine:
         # considered.  We use the same dict for lineage I/O hash lookups.
         results: dict[str, Result[Any]] = {}
 
+        # Every value's content hash, computed once for the whole run and
+        # reused as its output hash, its DataStore key, its lineage row and
+        # each child's input hash (PIR-886).  It holds the values it hashed,
+        # which are the ones ``results`` already keeps alive for the run.
+        value_hashes = RunValueHashes()
+
         # handles[knot_id] holds the TransportHandle for that knot's output,
         # written after each successful knot execution.
         handles: dict[str, TransportHandle] = {}
@@ -332,7 +338,12 @@ class Engine:
                             feedback.released(unplaced, "err", ready.waiting_in(unplaced.group))
                         unplaced = None
                         row = LineageRecorder.record_lineage(
-                            ctx, knot, results, decision, started=ctx.started_at
+                            ctx,
+                            knot,
+                            results,
+                            decision,
+                            started=ctx.started_at,
+                            value_hashes=value_hashes,
                         )
                         # The knot settled without running; stream its outcome
                         # now, like any other (WS0b).
@@ -342,7 +353,13 @@ class Engine:
                         self._enqueue(ready, tracker, shed, tracker.resolve(kid), feedback)
                         continue
 
-                    # decision is the resolved input dict.
+                    # decision is the resolved input dict.  Its values are the
+                    # parents' own results, so their hashes come from the run's
+                    # cache rather than a fresh pass over each value.  They are
+                    # taken before materialization: a non-inline transport reads
+                    # back a copy, which would miss the identity cache and be
+                    # hashed all over again.
+                    input_hashes = value_hashes.hash_inputs(decision)
                     # Materialize each parent value through the transport before
                     # dispatching so non-inline transports read from their store.
                     materialized = await self._materialize(
@@ -358,7 +375,14 @@ class Engine:
                     holder = AdmissionTicketHolder(unplaced)
                     task = asyncio.create_task(
                         self._invoke_admitted(
-                            run_knot, materialized, replay, data_store, gate, holder
+                            run_knot,
+                            materialized,
+                            input_hashes,
+                            value_hashes,
+                            replay,
+                            data_store,
+                            gate,
+                            holder,
                         )
                     )
                     running[task] = (run_knot, holder)
@@ -414,8 +438,10 @@ class Engine:
 
                     if isinstance(result, Ok):
                         ctx.status.transition(kid, KnotState.SUCCEEDED)
-                        # Persist value to data store keyed by hash.
-                        out_hash = ContentHasher.hash(result.value)
+                        # Persist value to data store keyed by hash.  Hashed
+                        # fresh, never from the cache: the knot may have mutated
+                        # an input it received and returned it.
+                        out_hash = value_hashes.hash_output(result.value)
                         await data_store.put(out_hash, result.value)
                         # Write through transport.  Per-knot override takes
                         # priority; lazy begin_run for newly-seen transports.
@@ -443,6 +469,7 @@ class Engine:
                         started=started_at,
                         finished=finished_at,
                         replayed_from=replay.source_run_id if replayed and replay else None,
+                        value_hashes=value_hashes,
                     )
                     # Stream the settled outcome to the emitters now, before
                     # any child is released: a consumer of a fan-out sees each
@@ -791,6 +818,8 @@ class Engine:
         self,
         knot: Knot,
         inputs: dict[str, Any],
+        input_hashes: dict[str, str],
+        value_hashes: RunValueHashes,
         replay: ReplaySession | None,
         data_store: DataStore,
         gate: Admission,
@@ -814,7 +843,7 @@ class Engine:
         """
         RunContextVars.dispatching_knot_id.set(knot.knot_id)
         result, parent_hashes, started_at, replayed = await self._invoke(
-            knot, inputs, replay, data_store, gate, ticket_holder
+            knot, inputs, input_hashes, value_hashes, replay, data_store, gate, ticket_holder
         )
         return result, parent_hashes, started_at, replayed, datetime.now(UTC)
 
@@ -1030,6 +1059,8 @@ class Engine:
         self,
         knot: Knot,
         inputs: dict[str, Any],
+        input_hashes: dict[str, str],
+        value_hashes: RunValueHashes,
         replay: ReplaySession | None,
         data_store: DataStore,
         gate: Admission,
@@ -1037,7 +1068,9 @@ class Engine:
     ) -> tuple[Result[Any], dict[str, str], datetime, bool]:
         """Produce a knot's outcome — by executing it, or from a recording.
 
-        Returns ``(result, parent_input_hashes, started_at, replayed)``.  When
+        Returns ``(result, parent_input_hashes, started_at, replayed)``, where
+        ``parent_input_hashes`` is *input_hashes* — the engine hashed the inputs
+        from its run cache before materializing them.  When
         *replay* is ``None`` this is exactly the pre-existing dispatch path and
         ``replayed`` is always ``False``; passing a session is the only way to
         reach the substituting branch, so record/replay is additive and
@@ -1057,10 +1090,8 @@ class Engine:
         replay never falls back to live execution.
         """
         if replay is None:
-            result, parent_hashes, started_at = await self._dispatch_with_timing(
-                knot, inputs, gate, ticket_holder
-            )
-            return result, parent_hashes, started_at, False
+            result, started_at = await self._dispatch_with_timing(knot, inputs, gate, ticket_holder)
+            return result, input_hashes, started_at, False
 
         if replay.allow_new_knots and replay.row_for(knot.knot_id) is None:
             # This knot is genuinely new to the recording — e.g. it sits
@@ -1069,31 +1100,26 @@ class Engine:
             # session into "replay the covered prefix, execute the rest",
             # which is additive: every other replay session in the tree still
             # raises here (see ReplaySession.__init__).
-            result, parent_hashes, started_at = await self._dispatch_with_timing(
-                knot, inputs, gate, ticket_holder
-            )
-            return result, parent_hashes, started_at, False
+            result, started_at = await self._dispatch_with_timing(knot, inputs, gate, ticket_holder)
+            return result, input_hashes, started_at, False
 
         if isinstance(knot, Parameter):
-            result, parent_hashes, started_at = await self._dispatch_with_timing(
-                knot, inputs, gate, ticket_holder
-            )
+            result, started_at = await self._dispatch_with_timing(knot, inputs, gate, ticket_holder)
             if isinstance(result, Ok):
                 replay.verify_executed(
                     knot_id=knot.knot_id,
-                    output_hash=ContentHasher.hash(result.value),
+                    output_hash=value_hashes.hash_output(result.value),
                 )
-            return result, parent_hashes, started_at, False
+            return result, input_hashes, started_at, False
 
-        parent_hashes = {name: ContentHasher.hash(value) for name, value in inputs.items()}
         started_at = datetime.now(UTC)
         result = await replay.resolve(
             knot=knot,
             knot_config_hash=LineageRecorder.config_hash(knot),
-            parent_input_hashes=parent_hashes,
+            parent_input_hashes=input_hashes,
             data_store=data_store,
         )
-        return result, parent_hashes, started_at, True
+        return result, input_hashes, started_at, True
 
     async def _dispatch_with_timing(
         self,
@@ -1101,12 +1127,12 @@ class Engine:
         inputs: dict[str, Any],
         gate: Admission,
         ticket_holder: AdmissionTicketHolder,
-    ) -> tuple[Result[Any], dict[str, str], datetime]:
-        """Wrap dispatch with timing and parent-hash capture.
+    ) -> tuple[Result[Any], datetime]:
+        """Wrap dispatch with timing.
 
-        Returns ``(result, parent_input_hashes, started_at)``.  The hashes
-        are computed before dispatch so they reflect what the knot
-        actually consumed.
+        Returns ``(result, started_at)``.  The input hashes are not computed
+        here: the engine takes them from its per-run cache before
+        materializing the inputs (PIR-886).
 
         The dispatch runs under the knot's ``timeout`` and ``retry`` policy
         (``GovernedDispatch``), which also releases and re-admits *this*
@@ -1116,17 +1142,13 @@ class Engine:
         attempt count is stashed on the run-scoped knot for ``lineage_extra``
         to report as ``extra["attempts"]``.
         """
-        # For RECEIVE_ERRORS knots the inputs may be Result objects; we
-        # hash them as they are (they're already canonicalisable).  For
-        # other policies inputs are raw values.
-        parent_hashes = {name: ContentHasher.hash(value) for name, value in inputs.items()}
         started_at = datetime.now(UTC)
         result, attempts = await self._governed.dispatch(
             knot, inputs, gate=gate, ticket_holder=ticket_holder
         )
         if knot.config.retry is not None:
             knot.record_dispatch_extra({"attempts": attempts})
-        return result, parent_hashes, started_at
+        return result, started_at
 
     def _rebind_err(
         self,

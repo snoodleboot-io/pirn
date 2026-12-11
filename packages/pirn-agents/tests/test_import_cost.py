@@ -89,7 +89,10 @@ _MAX_SPECIALIZATION_MODULES = 430
 # superseded ``ApprovalCheck`` placeholder is deleted. Measured 1403.
 # PIR-878: net +2. Core's ``RunRecordJson`` (the audit-view JSON every history
 # backend writes) and the sessions ``TurnValueUnavailableError``. Measured 1405.
-_MAX_REGISTRY_ENTRIES = 1405
+# PIR-884 / PIR-886: net +3, all in core. ``ArrayDigester`` and
+# ``ColumnarCanonicaliser`` give arrays and dataframes a content hash, and
+# ``RunValueHashes`` is the engine's per-run hash cache. Measured 1408.
+_MAX_REGISTRY_ENTRIES = 1408
 
 # Linear in the entry ceiling, not quadratic. sweet_tea >= 0.2.65 keys the
 # duplicate check off a set, so a bare import performs *zero* Entry comparisons;
