@@ -2,32 +2,46 @@ name: Publish workspace (N wheels)  # SCD-28
 
 # Lockstep build + publish of every workspace package (split-core-and-domains,
 # Phase 5 / SCD-28, ADR-6). One version is derived, stamped across all packages
-# (SCD-27), built into N wheels, published to TestPyPI on PR / PyPI on main via
-# PyPI Trusted Publishing (OIDC), and then VERIFIED by installing each wheel
-# *from the index* (not the local build) and asserting it imports and that
-# `tapestry-check` runs — the registry-parity-from-PyPI proof.
+# (SCD-27), built into N wheels, published to TestPyPI on PR / PyPI on an
+# explicit release via PyPI Trusted Publishing (OIDC), and on PRs VERIFIED by
+# installing each wheel *from the index* (not the local build) and asserting it
+# imports and that `tapestry-check` runs — the registry-parity-from-PyPI proof.
 #
-# LIVE: PR → TestPyPI dry-run, merge to main → PyPI release. All 7 `pirn-*`
-# projects exist on TestPyPI + PyPI with Trusted Publishers (this repo + this
-# workflow + the `testpypi`/`pypi` Environments).
+# LIVE: PR → TestPyPI dry-run · push to main → build only · "Run workflow" on
+# main → PyPI release. All 7 `pirn-*` projects exist on TestPyPI + PyPI with
+# Trusted Publishers (this repo + this workflow + the `testpypi`/`pypi`
+# Environments).
 #
 # ⚠ P5-B (irreversible, outward-facing): every real PyPI push is human-gated by
 #   the `pypi` Environment (required reviewer, protected-branches only) — the
 #   deployment pauses for approval before any upload.
+#
+# To release: Actions → this workflow → Run workflow → branch `main`, then
+# approve the seven `pypi` deployments. calculate_version.py derives the next
+# version from pirn-core's PyPI history and stamps all packages in lockstep.
 on:
   # TestPyPI dry-run on every PR to main (OIDC trusted publishing).
   pull_request:
     branches: [main]
-  # Real PyPI release on merge to main — each package publishes via OIDC and is
-  # human-gated by the `pypi` Environment (required reviewer, protected-branches
-  # only). calculate_version.py derives the next version from pirn-core's PyPI
-  # history and stamps all packages in lockstep.
+  # Build-only on merge to main (PIR-877): stamp + build the release-shaped
+  # version and stop, so main's run goes green or red on whether it still builds.
+  # It used to request a PyPI release, which parked seven `pypi` deployments per
+  # push on an approval nobody gave; 271 of 275 completed push runs ended
+  # `cancelled` and none reported on the build.
   push:
     branches: [main]
+  # The release trigger: a human choosing to release, on main. See
+  # .github/scripts/calculate_version.py for why this is a dispatch, not a tag.
   workflow_dispatch:
 
 concurrency:
-  group: publish-${{ github.ref }}
+  # Keyed by event as well as ref: a release dispatch and main's push builds both
+  # run on `refs/heads/main`. In one group, a release sitting at its `pypi`
+  # approval would hold every later push build pending (and each newer push
+  # would cancel the pending one) — the PIR-877 failure again, by another route.
+  # Releases still serialise with each other; no run here is ever cancelled
+  # mid-upload.
+  group: publish-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: false
 
 permissions:
@@ -144,14 +158,21 @@ jobs:
           packages-dir: pkgdist
 
   # ---------------------------------------------------------------------------
-  # Publish to PyPI (main) — ONE job per package (project-scoped tokens, as
-  # above), gated on the `pypi` Environment which MUST require a human reviewer
-  # (P5-B). Irreversible.
+  # Publish to PyPI (release dispatch on main) — ONE job per package
+  # (project-scoped tokens, as above), gated on the `pypi` Environment which MUST
+  # require a human reviewer (P5-B). Irreversible.
+  #
+  # The event/ref test repeats calculate_version.py's rule on purpose (PIR-877):
+  # the release trigger is then readable here, and no change to the script alone
+  # can make a push or a PR start asking for PyPI approvals again.
   # ---------------------------------------------------------------------------
   publish-pypi:
     name: Publish ${{ matrix.package }} → PyPI (human-gated)
     needs: build
-    if: needs.build.outputs.should_publish_pypi == 'true'
+    if: >-
+      needs.build.outputs.should_publish_pypi == 'true'
+      && github.event_name == 'workflow_dispatch'
+      && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: pypi

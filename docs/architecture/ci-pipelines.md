@@ -87,16 +87,29 @@ Worked examples: `signal/**` → `[signal]` · `data/**` → `[data, ml]` ·
 `Dockerfile*`, `.pre-commit-config.yaml` or any other root file → `workspace-only`
 (no package matrix, every workspace gate still runs).
 
-## `publish.yml` — N-wheel build + publish (frozen, human-gated)
+## `publish.yml` — N-wheel build + publish (human-gated releases)
+
+| Event | What runs |
+|---|---|
+| `pull_request` to `main` | build → TestPyPI (one job per package) → verify each package from the index |
+| `push` to `main` | build only — the run is green or red on whether `main` still stamps and builds |
+| `workflow_dispatch` on `main` | build → PyPI (one job per package, each waiting on the `pypi` approval) |
+
+To release, run the workflow from `main` (Actions → *Publish workspace* → *Run
+workflow*) and approve the seven `pypi` deployments. A push used to request
+that approval itself; nobody gave it, so the run ended `cancelled` and never
+reported on the build (PIR-877).
 
 ```mermaid
 flowchart TD
-    D([workflow_dispatch]):::trig --> B
+    PR([pull_request]):::trig --> B
+    P([push to main]):::trig --> B
+    D([workflow_dispatch on main]):::trig --> B
 
-    B["build<br/>calculate_version (anchor: pirn-core)<br/>→ stamp all packages (SCD-27)<br/>→ uv build --all-packages → wheels → artifact"]:::job
+    B["build<br/>calculate_version (anchor: pirn-core)<br/>→ stamp all packages (SCD-27)<br/>→ uv build per package → wheels → artifact"]:::job
 
     B -->|"PR → testpypi"| TP["publish-testpypi<br/>env: testpypi · OIDC trusted publishing"]:::job
-    B -->|"main → pypi"| PP["publish-pypi<br/>env: pypi · required reviewer (P5-B)"]:::stop
+    B -->|"dispatch on main → pypi"| PP["publish-pypi<br/>env: pypi · required reviewer (P5-B)"]:::stop
     TP --> V["verify · matrix: 7 pkgs<br/>install FROM INDEX → closure<br/>+ import + tapestry-check"]:::job
 
     classDef trig fill:#1f2937,color:#fff,stroke:#111;

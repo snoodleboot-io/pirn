@@ -6,8 +6,15 @@ Version schema: MAJOR.MINOR.PATCH[.devRUN]
 
   MAJOR  — hardcoded in CI env (bump for breaking changes)
   MINOR  — latest MINOR on PyPI for that MAJOR + 1
-  PATCH  — PR number (or 0 for direct main pushes)
+  PATCH  — PR number (or 0 for main: push builds and dispatched releases)
   .devRUN — GitHub run number, appended only for TestPyPI preview builds
+
+Where each event goes (PIR-877):
+
+  pull_request to main          → TestPyPI dry-run (then verified from the index)
+  push to main                  → build only; nothing is uploaded
+  workflow_dispatch on main     → PyPI release (still gated by the `pypi` Environment)
+  anything else                 → build only, with a .dev timestamp version
 
 PyPI is queried at build time. If the package has never been published,
 MINOR starts at 0.
@@ -64,13 +71,24 @@ def calculate_version() -> tuple[str, bool, bool]:
     is_pr = GITHUB_EVENT_NAME == "pull_request"
     is_pr_to_main = GITHUB_BASE_REF in ("main", "refs/heads/main")
     is_main_push = GITHUB_EVENT_NAME == "push" and GITHUB_REF == "refs/heads/main"
+    # A PyPI release is an explicit act: someone runs the workflow from main
+    # (PIR-877). Every push to main used to request a release instead, so each one
+    # parked seven `pypi` deployments on an approval nobody gave, and the run ended
+    # cancelled — 271 of 275 completed push runs, so no push reported whether main
+    # still builds. A push now builds the same release-shaped version and stops.
+    #
+    # A dispatch rather than a tag: releases have never been tagged (the repo has
+    # no release tags), the version is derived from PyPI history rather than from
+    # a tag, and the `pypi` Environment only deploys from protected branches.
+    is_main_release = GITHUB_EVENT_NAME == "workflow_dispatch" and GITHUB_REF == "refs/heads/main"
 
     pr_number = extract_pr_number(GITHUB_REF) if is_pr else None
 
     should_publish_testpypi = is_pr and is_pr_to_main and GITHUB_EVENT_ACTION != "closed"
-    should_publish_pypi = (
-        is_pr and GITHUB_EVENT_ACTION == "closed" and is_pr_to_main
-    ) or is_main_push
+    # Only the dispatch. A merged-PR (`closed`) path used to publish too; the
+    # workflow never subscribes to `closed`, so it was dead, but it would have come
+    # back to life — as a second, implicit release trigger — the day someone did.
+    should_publish_pypi = is_main_release
 
     pypi = get_pypi_version(PACKAGE_NAME)
     if pypi is None:
@@ -79,7 +97,7 @@ def calculate_version() -> tuple[str, bool, bool]:
         pypi_major, pypi_minor = pypi
         new_minor = (pypi_minor + 1) if pypi_major == MAJOR_VERSION else 1
 
-    if is_main_push:
+    if is_main_push or is_main_release:
         version = f"{MAJOR_VERSION}.{new_minor}.0"
     elif is_pr and pr_number:
         version = f"{MAJOR_VERSION}.{new_minor}.{pr_number}"
