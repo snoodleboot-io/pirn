@@ -7,8 +7,12 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Keyed by event as well as ref: a dispatch and the nightly cron both run on
+  # `refs/heads/main`, so one group let either cancel the other — that is how the
+  # stranded nightlies in PIR-880 were destroyed each night. A nightly is never
+  # cancelled; there is no newer nightly worth preferring over a running one.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 permissions:
   contents: read
@@ -25,16 +29,14 @@ defaults:
 jobs:
   approve:
     name: Approve Real Backend Tests
-    runs-on: ubuntu-latest
-    # PIR-845: the approval gate applies to workflow_dispatch only. A cron run has
-    # no human present to approve it, so the gate timed out and every scheduled run
-    # ended `cancelled` — 129 in a row, none ever executed — and a cancelled run
-    # does not turn a dashboard red, so the suite looked fine while never running.
-    # The scheduled run is the one that must not need a person, so it skips this job
-    # (and with it the environment); a manual dispatch still waits for approval.
-    # Neither suite reads any secret, so nothing is lost by skipping the
-    # environment on the schedule path. cron-health.yml alerts if it ever regresses.
+    # The gate exists so an expensive run doesn't start without a human choosing
+    # to pay for it. A `schedule` event has no human attached, so requiring
+    # approval there doesn't gate the run — it strands it in `waiting` until the
+    # next night's run cancels it. 166 of the last 200 runs died that way and not
+    # one scheduled run has ever produced a result (PIR-880). The cron entry is
+    # itself the authorisation, so scheduled runs skip the gate.
     if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
     environment: real-backends
     steps:
       - run: echo "Approved — starting real backend tests"
@@ -43,9 +45,9 @@ jobs:
     name: Real Backend Tests
     runs-on: ubuntu-latest
     needs: [approve]
-    # approve is skipped on schedule, and a skipped need skips its dependents by
-    # default — so run when it succeeded OR was skipped, never when it was rejected.
-    if: ${{ !cancelled() && (needs.approve.result == 'success' || needs.approve.result == 'skipped') }}
+    # A skipped dependency would normally skip this job too, so the gate's result
+    # is checked explicitly: approved, or not required.
+    if: always() && (needs.approve.result == 'success' || needs.approve.result == 'skipped')
     container:
       image: ghcr.io/${{ github.repository_owner }}/pirn-ci-base:py3.12
 
@@ -146,3 +148,17 @@ jobs:
           name: test-results-real-backends
           path: test-results/real-backends.xml
           retention-days: 30
+
+  # A failing nightly used to be visible only to whoever opened the Actions tab,
+  # which in practice was nobody for 37 nights (PIR-880). Scheduled runs only:
+  # on a pull request the PR's own red check is the signal.
+  nightly-failure-issue:
+    name: Report nightly failure
+    needs: [real-backends]
+    if: failure() && github.event_name == 'schedule'
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/nightly-failure-issue.yml
+    with:
+      workflow-name: Real Backend Tests
