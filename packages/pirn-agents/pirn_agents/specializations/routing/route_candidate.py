@@ -45,6 +45,7 @@ class RouteCandidate(PirnOpaqueValue):
         candidates route to the same tool (PIR-840).
         """
         return {
+            "__pirn_type__": "route_candidate",
             "name": self.name,
             "tool": self.tool,
             "min_confidence": self.min_confidence,

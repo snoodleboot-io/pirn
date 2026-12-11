@@ -25,6 +25,7 @@ from typing import Any
 from pirn.core.knot import Knot
 
 from pirn_agents._internal.json_shape import JsonShape
+from pirn_agents.tools.declared_identity import DeclaredIdentity
 from pirn_agents.tools.definition_reference import DefinitionReference
 from pirn_agents.tools.tool_factory import ToolFactory
 
@@ -111,7 +112,10 @@ class FunctionTool(ToolFactory):
           equal for every value of that config;
         * every default argument value is plain data (``None``, ``bool``,
           ``int``, ``float``, ``str``, and lists/tuples/str-keyed dicts of
-          them); the defaults are hashed, because the schema does not carry them;
+          them), and the defaults are hashed.  A signature-derived declaration
+          shows them already, but an ``args_model`` tool's declaration is the
+          model's schema, so a default on a parameter beside the model (one
+          ``fn`` reads but the model doesn't name) appears nowhere else;
         * any ``args_model`` has a unique name.  Its validator is always derived
           from the model, so there is no free-standing validator to name;
         * any injected ``state`` defines ``__pirn_canonical__``, so its author
@@ -142,7 +146,7 @@ class FunctionTool(ToolFactory):
         if state is not None:
             if not hasattr(type(state), "__pirn_canonical__"):
                 return None
-            state_hash = ToolFactory._value_hashes({"state": state})
+            state_hash = DeclaredIdentity.hashes({"state": state})
             if state_hash is None:
                 return None
         form = self._declared_form(reference)

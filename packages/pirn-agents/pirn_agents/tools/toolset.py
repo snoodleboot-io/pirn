@@ -119,4 +119,4 @@ class Toolset(PirnOpaqueValue):
         differently-bound capabilities of the same names would hash equal and
         replay each other's recordings (PIR-840).
         """
-        return list(self._tools)
+        return {"__pirn_type__": "toolset", "tools": list(self._tools)}

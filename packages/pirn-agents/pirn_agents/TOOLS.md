@@ -137,10 +137,21 @@ it decides whether a recorded tool call can be served instead of running the too
 again in another process.
 
 A `ToolFactory` is **content-identified** when its tool class has a unique,
-process-independent name and every bound input has a canonical form. Its hash
+process-independent name and every bound input and default has a *declared*
+identity: plain data (`None`, `bool`, `int`, `float`, `str`, `bytes`, and lists,
+tuples, sets and str-keyed dicts of those), a value whose type defines
+`__pirn_canonical__`, or a pydantic model with no private attributes, excluded
+fields or custom serialisers whose fields are themselves declared. Its hash
 then covers the class reference, the declared name, description and parameters,
 and the content hash of each bound input and default. Equal capabilities hash
-equal in every process, so their recorded calls replay. Anything else is
+equal in every process, so their recorded calls replay.
+
+A bound store, index, client, dataclass or other object without
+`__pirn_canonical__` keeps the capability identity-keyed, because its content
+hash would only be its audit summary (a `SimilarityIndex` audits as its size)
+and two different collaborators would hash equal. A connector defines
+`__pirn_canonical__` as its per-instance identity token, so a capability bound
+to one also never replays in another process. Anything else is
 **identity-keyed**: its hash is unique to the instance and the process, so replay
 elsewhere refuses (`ReplayMismatchError`). That is the safe direction for any
 capability whose behaviour depends on something the hash can't see.
@@ -152,7 +163,8 @@ capability whose behaviour depends on something the hash can't see.
 | `HttpRequestTool.bind(client=...)` or `resolver=...` | identity (an injected client has no content form) |
 | `ExtractionTool` | content: its declaration is its whole config |
 | `@ToolDecorator.decorate` functions | content, under the conditions below |
-| `AgentTool`, `McpTool`, `StubTool`, and a capability bound to a connector, store or session | identity |
+| `AgentTool`, `McpTool`, `StubTool` | identity |
+| A capability bound to a connector, store, index, client or session (`RetrieverTool`, `SqlQueryTool`, `PythonExecTool`, …) | identity |
 | A class defined inside a function (`<locals>`), a shadowed class, a file-less `__main__` class, or a class generated around a callable (`schema_declared_class`, `@KnotFactory.knot`) | identity |
 
 A decorated function is content-identified only when all of these hold:
@@ -164,8 +176,10 @@ A decorated function is content-identified only when all of these hold:
   copies the qualname and can hide config in its closure) keeps the tool
   identity-keyed.
 - Every default argument value is plain data (`None`, `bool`, `int`, `float`,
-  `str`, or lists, tuples and str-keyed dicts of those). The defaults are part of
-  the hash, because the schema does not carry them.
+  `str`, or lists, tuples and str-keyed dicts of those), and the defaults are
+  hashed. A signature-derived declaration already shows them, but an
+  `args_model` tool declares the model's schema, so a default on a parameter
+  beside the model appears nowhere else.
 - Any `args_model` has a unique name.
 - Any injected `state` defines `__pirn_canonical__`, so its author has declared
   what identifies it. Plain state, such as a dict or a connection, keeps the tool
@@ -181,9 +195,18 @@ Accepted limits: the function or `process()` body and any module globals it read
 are not hashed. An edited body, or a changed global, at an unchanged module path or
 script path still matches and serves the older result, the same as for any knot.
 `HttpRequestTool` doesn't hash the proxy or TLS settings `httpx` reads from the
-environment. A tool *call* wired directly into a graph (`factory.for_call(call)`)
-is an ordinary knot: core hashes its literal inputs, which include the bound ones,
-but not state a `@ToolDecorator.decorate(state=...)` closure carries.
+environment.
+
+Known gap, tracked in core as **PIR-887**: everything above is the identity of a
+capability *held as a value*. A tool *call* wired directly into a graph
+(`factory.for_call(call)`, a fan-out) is an ordinary knot, and core replay
+matches it by knot id and compares only its `KnotConfig` hash, its parent input
+hashes and the hash of its literal inputs (the bound ones plus the call's
+arguments). It compares neither the knot class nor closure state, so replaying a
+recording at the same call id is served when the class was swapped (`Add` for
+`Mul`), when a `@ToolDecorator.decorate(state=...)` or `functools.wraps` closure
+holds different config, and it hashes a bound `root` as the literal string, not
+the directory it resolves to. None of these refuse until PIR-887 lands.
 
 **Rules for a hook that narrows the hash:**
 

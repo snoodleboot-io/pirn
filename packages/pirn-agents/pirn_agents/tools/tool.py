@@ -227,10 +227,12 @@ class Tool(Knot):
 
         :class:`~pirn_agents.tools.tool_factory.ToolFactory` hashes a
         capability's bound inputs through this hook (PIR-840).  The default
-        returns them unchanged, and each value then hashes by its own
-        canonical form: plain data by content, a connector or other live
-        resource by its per-instance identity, so a capability bound to one
-        never replays in another process.
+        returns them unchanged.  Each value is then hashed only if its identity
+        is declared (:class:`~pirn_agents.tools.declared_identity.DeclaredIdentity`):
+        plain data by content, a type defining ``__pirn_canonical__`` by that
+        form (a connector's is its per-instance token).  A store, index, client
+        or other object without one keeps the capability identity-keyed, so a
+        capability bound to it never replays in another process.
 
         Override to normalise an input whose literal form is not its meaning,
         such as a relative ``root`` that resolves against the working

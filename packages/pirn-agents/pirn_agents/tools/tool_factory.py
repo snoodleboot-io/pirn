@@ -62,7 +62,6 @@ from pirn.core.knot_retry_policy import KnotRetryPolicy
 from pirn.core.parameter import Parameter
 from pirn.core.pirn_opaque_value import PirnOpaqueValue
 from pirn.core.result import Result
-from pirn.exceptions.unhashable_value_error import UnhashableValueError
 from pirn.nodes.gate.gate import Gate
 from pydantic import (
     GetCoreSchemaHandler,
@@ -76,6 +75,7 @@ from pirn_agents._internal.json_shape import JsonShape
 from pirn_agents.exceptions.tool_argument_validation_error import (
     ToolArgumentValidationError,
 )
+from pirn_agents.tools.declared_identity import DeclaredIdentity
 from pirn_agents.tools.definition_reference import DefinitionReference
 from pirn_agents.tools.tool import Tool
 from pirn_agents.tools.tool_call import ToolCall
@@ -816,17 +816,28 @@ class ToolFactory(KnotFactory, PirnOpaqueValue):
           (``schema_declared_class``, ``@KnotFactory.knot``);
         * the class's ``process()`` closes over no variable, so its behaviour
           is fixed by the class definition rather than by whatever it captured;
-        * every bound input and default hashes strictly, after the class's
+        * every bound input and default has a *declared* identity
+          (:class:`~pirn_agents.tools.declared_identity.DeclaredIdentity`: plain
+          data, a type defining ``__pirn_canonical__``, or a fully-dumped
+          pydantic model), after the class's
           :meth:`Tool.content_identity <pirn_agents.tools.tool.Tool.content_identity>`
-          hook has normalised the bound inputs and kept every key.
+          hook has normalised the bound inputs and kept every key.  A store, an
+          index or a client whose hash would only be its audit summary keeps the
+          capability identity-keyed.
 
         The content form is the definition reference, the declared name,
         description and parameters, and the content hash of each bound input
         and default.  :meth:`_pirn_audit_dict` is unchanged.
+
+        The identity form is built here, from
+        :meth:`PirnOpaqueValue._pirn_identity_token` called on the base class,
+        rather than through any overridable method, so a subclass that overrides
+        the token accessor or :meth:`_pirn_audit_dict` with a constant cannot
+        collapse every instance onto one hash.
         """
         form = self._content_form() if "_content_form" in vars(type(self)) else None
         if form is None:
-            return self._identity_canonical()
+            return f"<{type(self).__name__}@{PirnOpaqueValue._pirn_identity_token(self)}>"
         return {"__pirn_type__": "tool", **form}
 
     def _content_form(self) -> dict[str, Any] | None:
@@ -846,7 +857,7 @@ class ToolFactory(KnotFactory, PirnOpaqueValue):
         bound = self._bound_identity()
         if bound is None:
             return None
-        defaults = ToolFactory._value_hashes(self._defaults)
+        defaults = DeclaredIdentity.hashes(self._defaults)
         if defaults is None:
             return None
         declaration = self.declaration()
@@ -868,24 +879,7 @@ class ToolFactory(KnotFactory, PirnOpaqueValue):
             if normalised is None or set(normalised) != set(bound):
                 return None
             bound = normalised
-        return ToolFactory._value_hashes(bound)
-
-    @staticmethod
-    def _value_hashes(values: Mapping[str, Any]) -> dict[str, str] | None:
-        """Return ``{name: strict content hash}``, or ``None`` if any value has no canonical form."""
-        try:
-            return {name: ContentHasher.hash(values[name], strict=True) for name in values}
-        except UnhashableValueError:
-            return None
-
-    def _identity_canonical(self) -> str:
-        """The per-instance identity form, from the core token accessor on the base class.
-
-        Calling :meth:`PirnOpaqueValue._pirn_identity_token` on the base means a
-        subclass that overrides the accessor (or :meth:`_pirn_audit_dict`) with
-        a constant cannot collapse every instance onto one hash.
-        """
-        return f"<{type(self).__name__}@{PirnOpaqueValue._pirn_identity_token(self)}>"
+        return DeclaredIdentity.hashes(bound)
 
     def _pirn_audit_dict(self) -> dict[str, Any]:
         """Content identity: the definition's reference when it has one, else identity-keyed."""
