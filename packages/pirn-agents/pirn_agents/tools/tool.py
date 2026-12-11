@@ -41,6 +41,13 @@ whose declaration hides them from the model.  A
 classes), and executing a :class:`~pirn_agents.tools.tool_call.ToolCall` is
 ``factory.for_call(call)`` — a knot the engine schedules, validates, retries
 and times out through ``KnotConfig``.
+
+Replay identity (PIR-840): a capability travels as a ``ToolFactory`` value,
+and :meth:`~pirn_agents.tools.tool_factory.ToolFactory.__pirn_canonical__` hashes it by
+the class's process-independent name and its bound inputs, so a recorded call
+replays in another process.  :meth:`content_identity` is the one hook a tool
+class has into that hash: it states the bound inputs in the form that decides
+what a call does (a filesystem tool resolves its ``root``).
 """
 
 from __future__ import annotations
@@ -213,6 +220,35 @@ class Tool(Knot):
         constructs carries it.
         """
         return cls.factory().bind(**config)
+
+    @classmethod
+    def content_identity(cls, bound: Mapping[str, Any]) -> Mapping[str, Any] | None:
+        """Return ``bound`` in the form that decides what a call does, or ``None``.
+
+        :class:`~pirn_agents.tools.tool_factory.ToolFactory` hashes a
+        capability's bound inputs through this hook (PIR-840).  The default
+        returns them unchanged.  Each value is then hashed only if its identity
+        is declared (:meth:`ToolFactory._is_declared <pirn_agents.tools.tool_factory.ToolFactory._is_declared>`):
+        plain data by content, a type defining ``__pirn_canonical__`` by that
+        form (a connector's is its per-instance token).  A store, index, client
+        or other object without one keeps the capability identity-keyed, so a
+        capability bound to it never replays in another process.
+
+        Override to normalise an input whose literal form is not its meaning,
+        such as a relative ``root`` that resolves against the working
+        directory.  The override must return **every** key of ``bound``; a
+        mapping with different keys, or ``None``, keeps the capability
+        identity-keyed, so a dropped input can never shorten the hash.  Never
+        put a credential in the result.
+
+        Args:
+            bound: The capability's bound inputs, by input name.
+
+        Returns:
+            The inputs to hash, keyed exactly as ``bound``; or ``None`` to keep
+            the capability identity-keyed.
+        """
+        return dict(bound)
 
     @classmethod
     def requires_approval(cls) -> bool:

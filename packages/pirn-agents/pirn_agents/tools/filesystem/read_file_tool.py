@@ -31,6 +31,16 @@ class ReadFileTool(Tool):
     ) -> None:
         super().__init__(path=path, root=root, max_bytes=max_bytes, _config=_config, **kwargs)
 
+    @classmethod
+    def content_identity(cls, bound: Mapping[str, Any]) -> Mapping[str, Any] | None:
+        """Hash a bound ``root`` as the directory it resolves to (PIR-840).
+
+        See :meth:`PathGuard.bound_identity`: the same checkout replays across
+        processes, while a different root (or the same relative root from
+        another working directory) refuses.
+        """
+        return PathGuard.bound_identity(bound)
+
     async def process(
         self,
         path: Annotated[str, Field(description="File path relative to the tool's root directory.")],
