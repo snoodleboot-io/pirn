@@ -263,6 +263,8 @@ Type tags (`__model__`, `__map__`, `__seq__`, `__set__`, `__bytes__`) prevent cr
 - Data can be scrubbed (TTL, privacy) without breaking the lineage graph.
 - Two runs that produce the same output value share one DataStore entry.
 
+A `RunResult` read back from a `RunHistory` carries `outputs` only as an audit view (`RunRecordJson`: opaque values as their `_pirn_audit_dict`, anything without a JSON form as a type/shape descriptor); typed values always come from `DataStore.get(lineage.output_hash)`, which is what replay and session resume read.
+
 ---
 
 ## 3. Architecture Layers

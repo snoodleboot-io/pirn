@@ -25,7 +25,13 @@ class RunResult(BaseModel):
             or the tapestry's leaf knots when the caller passed none.
         outputs: Mapping of ``knot_id`` → output value for every knot that
             completed with an ``Ok`` result.  Knots that were skipped or
-            raised an error are absent.
+            raised an error are absent.  The values are live and typed only
+            on the ``RunResult`` the run itself returns.  One read back from a
+            ``RunHistory`` carries an **audit view** of each value
+            (:class:`~pirn.backends.base.run_record_json.RunRecordJson`): an
+            opaque value as its ``_pirn_audit_dict``, a value with no JSON
+            form as a type/shape descriptor.  The typed value is always
+            ``DataStore.get(lineage.output_hash)`` for the knot's lineage row.
         skipped: Knot ids that were deliberately not executed (e.g. closed
             gate, non-selected branch arm, or upstream skip propagation).
         exceptions: ``ExceptionRecord`` entries for every knot that raised,

@@ -11,7 +11,9 @@ cannot cover.
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import os
+from pathlib import Path
 
 import pytest
 
@@ -20,6 +22,7 @@ from pirn.core.knot_factory import KnotFactory
 from pirn.core.parameter import Parameter
 from pirn.core.run_request import RunRequest
 from pirn.tapestry import Tapestry
+from tests.integration.audit_view_scenario import AuditViewScenario
 
 pytestmark = pytest.mark.needs_postgres
 
@@ -36,11 +39,16 @@ async def pg_pool():
 
     pool = await asyncpg.create_pool(dsn)
     async with pool.acquire() as conn:
+        # pirn_schema_version goes too: left behind, it tells the next test's
+        # backend its migrations already ran, so the freshly created tables
+        # never get their later columns (parent_run_id, actor, ...).
         await conn.execute("""
             DROP TABLE IF EXISTS lineage_inputs CASCADE;
             DROP TABLE IF EXISTS lineage CASCADE;
             DROP TABLE IF EXISTS runs CASCADE;
             DROP TABLE IF EXISTS knots CASCADE;
+            DROP TABLE IF EXISTS knot_sources CASCADE;
+            DROP TABLE IF EXISTS pirn_schema_version CASCADE;
         """)
     yield pool
     await pool.close()
@@ -189,6 +197,26 @@ async def test_postgres_history_persistence_across_connections(pg_pool):
         assert fetched.run_id == result.run_id
     finally:
         await pool2.close()
+
+
+async def test_postgres_history_records_non_json_outputs_as_an_audit_view(
+    pg_pool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """PIR-878: an opaque ``Payload``, non-UTF-8 bytes and (when numpy is
+    installed) an array record into ``JSONB``; read back they are the tagged
+    audit view, and replay serves the typed values from the ``DataStore``.
+
+    ``model_dump_json`` used to fail on the first two before a row was written.
+    """
+    from pirn.backends.local_disk_data_store import LocalDiskDataStore
+    from pirn.backends.postgres.postgres_history import PostgresHistory
+
+    monkeypatch.setenv("PIRN_ALLOW_UNSIGNED", "1")
+    await AuditViewScenario.record_and_check(
+        PostgresHistory(pool=pg_pool),
+        LocalDiskDataStore(tmp_path, allow_unsigned=True),
+        with_array=importlib.util.find_spec("numpy") is not None,
+    )
 
 
 # ------------------------------------------------------------- store tests
