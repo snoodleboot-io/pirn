@@ -11,7 +11,10 @@ type.  It offers name lookup, membership, iteration, and a provider-neutral
 
 Like a factory, a toolset is opaque to pydantic (see
 :class:`pirn.core.pirn_opaque_value.PirnOpaqueValue`); its audit form is
-the ordered list of tool names, keeping content-addressing stable.
+the ordered list of tool names.  Its content hash is the ordered list of the
+capabilities themselves, so each one's own identity applies (PIR-840):
+hashing by name alone let ``ReadFileTool.bind(root=A)`` and
+``ReadFileTool.bind(root=B)`` collide.
 """
 
 from __future__ import annotations
@@ -108,3 +111,12 @@ class Toolset(PirnOpaqueValue):
     def _pirn_audit_dict(self) -> Any:
         """Return the ordered list of registered tool names."""
         return [tool.name for tool in self._tools]
+
+    def __pirn_canonical__(self) -> Any:
+        """Return the ordered capabilities, so the content hash uses each one's own identity.
+
+        The audit form (names only) is not an identity: two toolsets holding
+        differently-bound capabilities of the same names would hash equal and
+        replay each other's recordings (PIR-840).
+        """
+        return list(self._tools)
