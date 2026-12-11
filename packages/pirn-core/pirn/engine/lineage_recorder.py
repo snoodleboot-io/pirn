@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from pirn.core.knot import Knot
     from pirn.core.result import Result
     from pirn.core.run_context import RunContext
+    from pirn.engine.run_value_hashes import RunValueHashes
 
 
 class LineageRecorder:
@@ -42,6 +43,8 @@ class LineageRecorder:
         started: datetime | None = None,
         finished: datetime | None = None,
         replayed_from: str | None = None,
+        *,
+        value_hashes: RunValueHashes,
     ) -> KnotLineage:
         """Build and stash a KnotLineage for this knot's execution.
 
@@ -56,6 +59,11 @@ class LineageRecorder:
         knot was replayed rather than executed; it lands in ``extra`` so a
         replayed run is distinguishable from a live one after the fact.
 
+        ``value_hashes`` is the run's hash cache: the output hash and any
+        recomputed parent hash come from it, so a value the engine already
+        hashed — to key the ``DataStore``, or as a child's input — is not
+        hashed again (PIR-886).
+
         Returns:
             The record just stashed on ``ctx``, so the engine can hand it to
             ``Emitter.on_knot_result`` the moment the knot settles (WS0b).
@@ -67,13 +75,13 @@ class LineageRecorder:
             for parent_name, parent_knot in knot.parents.items():
                 pr = results.get(parent_knot.knot_id)
                 if pr is not None:
-                    parent_hashes[parent_name] = ContentHasher.hash(
+                    parent_hashes[parent_name] = value_hashes.hash(
                         pr.value if isinstance(pr, Ok) else pr
                     )
 
         if isinstance(result, Ok):
             outcome = "ok"
-            output_hash = ContentHasher.hash(result.value)
+            output_hash = value_hashes.hash(result.value)
             error_record_id = None
             skip_reason = None
         elif isinstance(result, Err):
