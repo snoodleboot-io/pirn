@@ -331,7 +331,10 @@ mechanism.
 
 A session is one engine run per turn linked by `_parent_run_id` (`SessionChain`);
 `RunState` is a read-model projected from that chain (`RunState.from_chain`),
-not a persisted checkpoint blob. HITL suspend is `Skipped(reason="awaiting_human")`
+not a persisted checkpoint blob. The projection reads each turn's typed values from
+the `DataStore` by its lineage `output_hash` (so `RunResumer` takes a `data_store`),
+never from the `RunResult.outputs` a history reads back, which is only an audit view
+(`RunRecordJson`, PIR-878). HITL suspend is `Skipped(reason="awaiting_human")`
 (the same shape a closed core `Gate` returns, `Skipped(reason="gate_closed")`); resume
 (`ApprovalResumer`) replays the suspended run's recorded prefix via
 `ReplaySession(allow_new_knots=True)` (§3.8) — a new core seam letting a knot

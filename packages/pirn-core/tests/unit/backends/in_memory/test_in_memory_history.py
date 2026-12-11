@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import unittest
 from datetime import UTC, datetime
-from unittest.mock import MagicMock
 
 from pirn.backends.in_memory.in_memory_history import InMemoryHistory
 from pirn.core.knot_lineage import KnotLineage
+from pirn.core.run_result import RunResult
 
 
 def _make_lineage(
@@ -42,13 +42,22 @@ def _make_result(
     actor: str | None = None,
     parent_run_id: str | None = None,
     lineage: list[KnotLineage] | None = None,
-) -> MagicMock:
-    result = MagicMock()
-    result.run_id = run_id
-    result.actor = actor
-    result.parent_run_id = parent_run_id
-    result.lineage = lineage or []
-    return result
+    outputs: dict[str, object] | None = None,
+) -> RunResult:
+    # A real RunResult, not a mock: the suite conftest round-trips every
+    # InMemoryHistory through RunRecordJson, as a persistent backend would.
+    now = datetime.now(UTC)
+    return RunResult(
+        run_id=run_id,
+        terminals_requested=[],
+        outputs=outputs or {},
+        lineage=lineage or [],
+        started_at=now,
+        finished_at=now,
+        dispatcher="LocalDispatcher",
+        actor=actor,
+        parent_run_id=parent_run_id,
+    )
 
 
 class TestInMemoryHistory(unittest.IsolatedAsyncioTestCase):
@@ -65,14 +74,14 @@ class TestInMemoryHistory(unittest.IsolatedAsyncioTestCase):
         result = _make_result(run_id="run-1")
         await self.history.record_run(result)
         retrieved = await self.history.get_run("run-1")
-        self.assertIs(retrieved, result)
+        self.assertEqual(retrieved, result)
 
     async def test_record_run_indexes_by_actor(self) -> None:
         result = _make_result(run_id="run-1", actor="user-a")
         await self.history.record_run(result)
         runs = await self.history.query_runs_by_actor("user-a")
         self.assertEqual(len(runs), 1)
-        self.assertIs(runs[0], result)
+        self.assertEqual(runs[0], result)
 
     async def test_query_runs_by_actor_empty_for_unknown(self) -> None:
         runs = await self.history.query_runs_by_actor("nobody")
@@ -240,3 +249,48 @@ class TestInMemoryHistoryEviction(unittest.IsolatedAsyncioTestCase):
         for index in range(50):
             await history.record_run(_make_result(run_id=f"run-{index}"))
         self.assertIsNotNone(await history.get_run("run-0"))
+
+
+class _Opaque:
+    """A value with no JSON form."""
+
+
+class TestInMemoryHistoryRoundTrip(unittest.IsolatedAsyncioTestCase):
+    """``round_trip`` makes the store read back what a persistent backend would (PIR-878)."""
+
+    async def test_off_keeps_the_live_object(self) -> None:
+        history = InMemoryHistory(round_trip=False)
+        value = _Opaque()
+        result = _make_result(outputs={"k": value})
+        await history.record_run(result)
+        retrieved = await history.get_run("run-1")
+        self.assertIs(retrieved, result)
+        assert retrieved is not None
+        self.assertIs(retrieved.outputs["k"], value)
+
+    async def test_on_stores_the_audit_view_and_keeps_lineage(self) -> None:
+        history = InMemoryHistory(round_trip=True)
+        result = _make_result(outputs={"k": _Opaque()}, lineage=[_make_lineage()])
+        await history.record_run(result)
+        retrieved = await history.get_run("run-1")
+        assert retrieved is not None
+        self.assertIsNot(retrieved, result)
+        self.assertEqual(retrieved.outputs["k"], {"__pirn_value__": f"{__name__}._Opaque"})
+        self.assertEqual(retrieved.lineage, result.lineage)
+        indexed = await history.query_lineage_by_output_hash("sha256:out")
+        self.assertEqual([rec.knot_id for rec in indexed], ["knot-a"])
+
+    async def test_unset_follows_the_class_default(self) -> None:
+        original = InMemoryHistory.default_round_trip
+        try:
+            InMemoryHistory.default_round_trip = False
+            off = InMemoryHistory()
+            InMemoryHistory.default_round_trip = True
+            on = InMemoryHistory()
+        finally:
+            InMemoryHistory.default_round_trip = original
+        live = _make_result(outputs={"k": _Opaque()})
+        await off.record_run(live)
+        await on.record_run(live)
+        self.assertIs(await off.get_run("run-1"), live)
+        self.assertIsNot(await on.get_run("run-1"), live)

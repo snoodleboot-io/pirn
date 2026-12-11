@@ -4,6 +4,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 from pirn.backends.base.run_history import RunHistory
+from pirn.backends.base.run_record_json import RunRecordJson
 from pirn.backends.postgres.lazy_pool import LazyPool
 from pirn.core.knot_lineage import KnotLineage
 from pirn.core.knot_source_record import KnotSourceRecord
@@ -166,6 +167,7 @@ class PostgresHistory(RunHistory):
         import json
 
         await self._ensure_init()
+        run_json, *lineage_json = await RunRecordJson.dumps_off_loop([result, *result.lineage])
         pool = await self._pool.get()
         async with pool.acquire() as conn:
             async with conn.transaction():
@@ -198,7 +200,7 @@ class PostgresHistory(RunHistory):
                     json.dumps(result.runtime_info),
                     result.parent_run_id,
                     result.parent_knot_id,
-                    result.model_dump_json(),
+                    run_json,
                 )
                 if result.lineage:
                     await conn.executemany(
@@ -223,9 +225,9 @@ class PostgresHistory(RunHistory):
                                 rec.dispatcher,
                                 rec.started_at,
                                 rec.finished_at,
-                                rec.model_dump_json(),
+                                rec_json,
                             )
-                            for rec in result.lineage
+                            for rec, rec_json in zip(result.lineage, lineage_json, strict=True)
                         ],
                     )
                     input_rows = [

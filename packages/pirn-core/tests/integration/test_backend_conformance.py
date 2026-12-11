@@ -38,6 +38,7 @@ from pirn.core.knot_factory import KnotFactory
 from pirn.core.parameter import Parameter
 from pirn.core.run_request import RunRequest
 from pirn.tapestry import Tapestry
+from tests.integration.audit_view_scenario import AuditViewScenario
 
 # --------------------------------------------------- backend factories
 #
@@ -242,6 +243,42 @@ async def test_history_query_by_input_hash_finds_consumers(history):
     consumers = await history.query_lineage_by_input_hash(x_hash_r1)
     consumer_ids = {c.knot_id for c in consumers}
     assert "d" in consumer_ids
+
+
+async def test_history_records_non_json_outputs_as_an_audit_view(
+    history, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """PIR-878: an opaque ``Payload`` and non-UTF-8 bytes record on every
+    backend; the read-back ``outputs`` is the tagged audit view, lineage and
+    ``compare_runs`` are unchanged, and replay serves the typed values from the
+    ``DataStore``.  (The in-memory history round-trips via the suite conftest.)
+    """
+    from pirn.backends.local_disk_data_store import LocalDiskDataStore
+
+    monkeypatch.setenv("PIRN_ALLOW_UNSIGNED", "1")
+    await AuditViewScenario.record_and_check(
+        history, LocalDiskDataStore(tmp_path, allow_unsigned=True)
+    )
+
+
+async def test_history_records_a_numpy_output_as_a_shape_descriptor(
+    history, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A numpy array is written as ``{"__pirn_value__", "shape", "dtype"}`` —
+    never its contents — and replay still serves the array itself."""
+    pytest.importorskip("numpy")
+    from pirn.backends.local_disk_data_store import LocalDiskDataStore
+
+    monkeypatch.setenv("PIRN_ALLOW_UNSIGNED", "1")
+    await AuditViewScenario.record_and_check(
+        history, LocalDiskDataStore(tmp_path, allow_unsigned=True), with_array=True
+    )
+
+
+async def test_history_reads_back_awkward_values_and_never_writes_a_secret(history):
+    """NUL, a too-wide int and a lone surrogate record and read back (no poison
+    row); a ``CredentialRef``'s secret is never written, wherever it sits."""
+    await AuditViewScenario.record_awkward_and_read_back(history)
 
 
 # --------------------------------------------------- DataStore tests
