@@ -150,17 +150,32 @@ async def test_file_tail_yields_new_lines():
         )
 
         captured = []
+        tailing = asyncio.Event()
 
         async def consume():
             async for line in source.stream():
+                if line == "probe":
+                    tailing.set()
+                    continue
                 captured.append(line)
                 if len(captured) == 3:
                     await source.close()
 
-        # Start the consumer.
+        # The source opens the file and seeks to its end on worker threads, so
+        # when that has happened is not known; a line appended before the seek
+        # is skipped, as it should be.  Append a probe line until one comes
+        # through: from then on the source is tailing, and every later line
+        # must be yielded.  A fixed sleep here lost the real lines whenever the
+        # seek outlasted it.
         consumer = asyncio.create_task(consume())
-        # Give it a moment to seek to end.
-        await asyncio.sleep(0.05)
+        async with asyncio.timeout(10):
+            while not tailing.is_set():
+                with path.open("a") as f:
+                    f.write("probe\n")
+                try:
+                    await asyncio.wait_for(tailing.wait(), timeout=0.05)
+                except TimeoutError:
+                    pass
         # Append three lines.
         with path.open("a") as f:
             f.write("first\n")

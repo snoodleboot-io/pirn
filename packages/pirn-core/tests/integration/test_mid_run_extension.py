@@ -8,14 +8,18 @@ for new-knot events and merges them into the shed as knots complete.
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 import pytest
 
 from pirn.backends.in_memory.in_memory_store import InMemoryStore
 from pirn.core.knot_config import KnotConfig
 from pirn.core.knot_factory import KnotFactory
+from pirn.core.knot_lineage import KnotLineage
 from pirn.core.parameter import Parameter
+from pirn.core.result import Result
 from pirn.core.run_request import RunRequest
+from pirn.emitters.emitter import Emitter
 from pirn.tapestry import Tapestry
 
 # ---------------------------------------------------- store subscribe API
@@ -139,6 +143,23 @@ async def test_extensible_run_picks_up_knot_added_during_run():
     assert result2.outputs["late"] == 99
 
 
+class _SettledWatcher(Emitter):
+    """Sets ``event`` once the engine holds the result of the watched knot.
+
+    ``on_knot_result`` runs inside the scheduling loop after the knot's result
+    is recorded, so a test waiting on ``event`` acts on a knot that has really
+    finished from the engine's point of view.
+    """
+
+    def __init__(self, knot_id: str) -> None:
+        self._knot_id = knot_id
+        self.event = asyncio.Event()
+
+    async def on_knot_result(self, knot_id: str, result: Result[Any], lineage: KnotLineage) -> None:
+        if knot_id == self._knot_id:
+            self.event.set()
+
+
 async def test_extensible_run_accepts_knot_whose_parent_finished():
     """A new knot whose parent has already completed is accepted and runs
     immediately, using the cached result.
@@ -149,15 +170,16 @@ async def test_extensible_run_accepts_knot_whose_parent_finished():
     The engine resolves the input from the cached result rather than
     re-running the parent.
     """
-    parent_done = asyncio.Event()
     can_finish_other = asyncio.Event()
+    quick_calls: list[int] = []
+    settled = _SettledWatcher("quick")
 
-    with Tapestry() as t:
+    with Tapestry(emitters=[settled]) as t:
         p = Parameter("x", int, _config=KnotConfig(id="px"))
 
     @KnotFactory.knot
     async def _quick(x: int) -> int:
-        parent_done.set()
+        quick_calls.append(x)
         return x * 2
 
     @KnotFactory.knot
@@ -170,9 +192,11 @@ async def test_extensible_run_accepts_knot_whose_parent_finished():
         other = _slow_other(x=p, _config=KnotConfig(id="other"))
 
     async def add_late_dependent():
-        await parent_done.wait()
-        # Yield so the engine records `quick`'s result before we register.
-        await asyncio.sleep(0.01)
+        # Register only once the engine holds quick's result -- the case under
+        # test -- rather than after a guessed interval: registered while quick
+        # was still running, the newcomer is merged as an ordinary child and
+        # the cached-result path is never taken.
+        await asyncio.wait_for(settled.event.wait(), timeout=20)
         with t:
             _add_ten(x=quick, _config=KnotConfig(id="late_dependent"))
         can_finish_other.set()
@@ -185,6 +209,8 @@ async def test_extensible_run_accepts_knot_whose_parent_finished():
         extensible=True,
     )
     await adder
+    # The parent ran once; the newcomer read its cached result.
+    assert quick_calls == [1]
     # quick = 1*2 = 2; late_dependent = 2+10 = 12
     assert result.outputs["late_dependent"] == 12
 

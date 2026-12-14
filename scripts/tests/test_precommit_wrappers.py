@@ -70,3 +70,19 @@ def test_main_usage_error_with_bad_mode() -> None:
 
 def test_pyright_main_usage_error_without_files() -> None:
     assert PrecommitPyright.main([]) == 2
+
+
+def test_hooks_prefer_the_package_venv_tools(tmp_path: Path) -> None:
+    # PIR-847: each package's venv carries CI's pinned ruff and pyright.
+    root = tmp_path / "packages" / "pirn-x"
+    (root / ".venv" / "bin").mkdir(parents=True)
+    for tool in ("ruff", "pyright"):
+        (root / ".venv" / "bin" / tool).write_text("", encoding="utf-8")
+
+    assert PrecommitRuff.ruff_for(root) == str(root / ".venv" / "bin" / "ruff")
+    assert PrecommitPyright.pyright_for(root) == str(root / ".venv" / "bin" / "pyright")
+
+
+def test_hooks_fall_back_to_path_without_a_package_venv(tmp_path: Path) -> None:
+    assert PrecommitRuff.ruff_for(tmp_path) == "ruff"
+    assert PrecommitPyright.pyright_for(tmp_path) == "pyright"

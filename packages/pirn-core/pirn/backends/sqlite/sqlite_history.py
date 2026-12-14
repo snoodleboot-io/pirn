@@ -116,7 +116,7 @@ class SQLiteHistory(RunHistory):
             pirn_version TEXT NOT NULL
         );
     """
-    _schema_version = 4
+    _schema_version = 5
 
     @staticmethod
     def __migrate_v2(conn: Any) -> None:
@@ -150,6 +150,18 @@ class SQLiteHistory(RunHistory):
             )"""
         )
 
+    @staticmethod
+    def __migrate_v5(conn: Any) -> None:
+        """Add the lineage ``value_stored`` marker (PIR-885).
+
+        ``0`` marks a value the engine deliberately did not put into the
+        ``DataStore`` — a ``RECOMPUTE`` knot, or a value over the store's
+        ``max_value_bytes`` — which a replay recomputes and verifies by hash.
+        A column on a fresh database too: ``_history_ddl`` creates ``lineage``
+        without it and every migration runs from version 0.
+        """
+        conn.execute("ALTER TABLE lineage ADD COLUMN value_stored INTEGER NOT NULL DEFAULT 1")
+
     def __init__(self, *, path: str = "pirn.db", connection: Any = None) -> None:
         """Initialise the history store.
 
@@ -180,7 +192,12 @@ class SQLiteHistory(RunHistory):
             self._conn,
             "history",
             self._schema_version,
-            {2: self.__migrate_v2, 3: self.__migrate_v3, 4: self.__migrate_v4},
+            {
+                2: self.__migrate_v2,
+                3: self.__migrate_v3,
+                4: self.__migrate_v4,
+                5: self.__migrate_v5,
+            },
         )
         self._conn.commit()
         self._initialized = True
@@ -242,9 +259,9 @@ class SQLiteHistory(RunHistory):
             self._conn.executemany(
                 """INSERT OR REPLACE INTO lineage
                    (run_id, knot_id, knot_class, knot_config_hash,
-                    output_hash, outcome, error_record_id, skip_reason,
+                    output_hash, value_stored, outcome, error_record_id, skip_reason,
                     dispatcher, started_at, finished_at, payload_json)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 [
                     (
                         rec.run_id,
@@ -252,6 +269,7 @@ class SQLiteHistory(RunHistory):
                         rec.knot_class,
                         rec.knot_config_hash,
                         rec.output_hash,
+                        1 if rec.value_stored else 0,
                         rec.outcome,
                         rec.error_record_id,
                         rec.skip_reason,

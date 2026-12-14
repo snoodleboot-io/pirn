@@ -403,11 +403,8 @@ async def test_emitters_receive_events_via_tapestry():
         _double(x=p, _config=KnotConfig(id="d"))
     result = await t.run(RunRequest())
 
-    # Give scheduled status tasks a moment to drain.
-    import asyncio
-
-    await asyncio.sleep(0.05)
-
+    # No grace period: the engine awaits every scheduled status delivery
+    # before the run returns, so all of them have landed already.
     assert emitter.results == [result]
     # Two knots x at least one transition each = at least 2 status events.
     assert len(emitter.statuses) >= 2

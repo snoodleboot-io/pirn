@@ -9,8 +9,9 @@ and the private helpers that decide whether a collaborator's config can be
 named safely.
 
 It derives from :class:`~pirn.connectors.connector_base.ConnectorBase`, whose
-identity-keyed ``__pirn_canonical__`` its override falls back to through
-``super()``, and declares the host attributes it reads (set by
+declared-or-identity-keyed ``__pirn_canonical__`` (from
+:class:`~pirn.core.declarable_resource.DeclarableResource`) its override falls
+back to through ``super()``, and declares the host attributes it reads (set by
 :class:`~pirn_agents.llm.base_llm_provider.BaseLLMProvider.__init__`) as bare
 annotations so it type-checks stand-alone; it contributes no ``__init__`` of
 its own and is always combined with that base, never instantiated directly.
@@ -125,9 +126,14 @@ class LLMProviderIdentityMixin(ConnectorBase):
     def __pirn_canonical__(self) -> Any:
         """Return the form :meth:`pirn.core.content_hasher.ContentHasher.hash` hashes.
 
-        The provider is content-identified only when all of these hold; otherwise
-        the canonical form is the per-instance identity token inherited from
-        :class:`~pirn.connectors.connector_base.ConnectorBase`:
+        An operator-declared identity
+        (:meth:`~pirn.core.declarable_resource.DeclarableResource.declare_identity`,
+        PIR-851) wins over everything below: the form is then the declared one
+        inherited from :class:`~pirn.core.declarable_resource.DeclarableResource`.
+
+        Otherwise the provider is content-identified only when all of these hold;
+        failing any, the canonical form is the per-instance identity token
+        inherited from :class:`~pirn.core.declarable_resource.DeclarableResource`:
 
         * its own class (not a base) defines :meth:`content_identity`;
         * the class has a unique, process-independent name
@@ -143,7 +149,7 @@ class LLMProviderIdentityMixin(ConnectorBase):
         ever appears in it. :meth:`_pirn_audit_dict` is unchanged.
         """
         provider_type = type(self)
-        if "content_identity" not in vars(provider_type):
+        if self.declared_identity is not None or "content_identity" not in vars(provider_type):
             return super().__pirn_canonical__()
         reference = DefinitionReference.of(provider_type)
         if reference is None:

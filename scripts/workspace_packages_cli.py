@@ -35,6 +35,18 @@ Subcommands
     ``PKG``'s optional extras that a per-package CI job installs: every extra except
     the heavy ML ones and any extra that pulls another pirn distribution (those would
     resolve from the index, not this build).
+
+``image-extras PKG``
+    The extras ``Dockerfile.ci`` bakes into ``pirn-ci-PKG``, comma separated: every
+    extra except the heavy ML ones (PIR-847).
+
+``companion-requirements PKG``
+    Other packages' extras the ``test`` job installs next to ``PKG``, space separated
+    (``pirn-core[http]`` for pirn-agents); empty for most packages (PIR-847).
+
+``ci-requirements lint|test``
+    The tool requirements that CI job installs, space separated: the pinned ruff and
+    pyright for ``lint``, the pytest plugins for ``test`` (PIR-847).
 """
 
 from __future__ import annotations
@@ -65,6 +77,9 @@ class WorkspacePackagesCli:
         closure.add_argument("--exclude-self", action="store_true")
         sub.add_parser("version").add_argument("package")
         sub.add_parser("test-extras").add_argument("package")
+        sub.add_parser("image-extras").add_argument("package")
+        sub.add_parser("companion-requirements").add_argument("package")
+        sub.add_parser("ci-requirements").add_argument("kind", choices=("lint", "test"))
         return parser
 
     @staticmethod
@@ -108,6 +123,15 @@ class WorkspacePackagesCli:
             return 0
         if args.command == "version":
             print(workspace.version(args.package))
+            return 0
+        if args.command == "image-extras":
+            print(",".join(workspace.image_extras(args.package)))
+            return 0
+        if args.command == "companion-requirements":
+            print(" ".join(workspace.companion_requirements(args.package)))
+            return 0
+        if args.command == "ci-requirements":
+            print(" ".join(workspace.ci_requirements(args.kind)))
             return 0
         print(",".join(workspace.test_extras(args.package)))
         return 0

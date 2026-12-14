@@ -47,10 +47,16 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from pirn.core.content_hasher import ContentHasher
+from pirn.core.knot_config import KnotConfig
 from pirn.core.pirn_opaque_value import PirnOpaqueValue
+from pirn.tapestry import Tapestry
 from pydantic import BaseModel
 
+from pirn_agents.mcp.mcp_client import McpClient
+from pirn_agents.mcp.mcp_tool import McpTool
+from pirn_agents.performance.run_budget import RunBudget
 from pirn_agents.specializations.structured_output.extraction_tool import ExtractionTool
+from pirn_agents.tools.agent_tool import AgentTool
 from pirn_agents.tools.calculator.calculator_tool import CalculatorTool
 from pirn_agents.tools.definition_reference import DefinitionReference
 from pirn_agents.tools.filesystem.glob_tool import GlobTool
@@ -62,6 +68,9 @@ from pirn_agents.tools.tool_decorator import ToolDecorator
 from pirn_agents.tools.tool_factory import ToolFactory
 from pirn_agents.tools.web.html_to_text_tool import HtmlToTextTool
 from pirn_agents.tools.web.http_request_tool import HttpRequestTool
+from tests.agent_tool_doubles import StubAgent
+from tests.conftest import StubLLMProvider
+from tests.mcp.stub_mcp import StubMcpTransport
 
 #: Classes that define a hook without being production opt-ins, as
 #: ``<workspace-relative path>::<class name>``. ``Tool`` and ``ToolFactory`` declare
@@ -78,10 +87,6 @@ EXEMPT = frozenset(
 #: identity-keyed on purpose: each carries config the base content form cannot see.
 IDENTITY_KEYED_FACTORIES = frozenset(
     {
-        # The agent it wraps, its provider and its run limits.
-        "packages/pirn-agents/pirn_agents/tools/agent_tool.py::AgentTool",
-        # A live MCP session.
-        "packages/pirn-agents/pirn_agents/mcp/mcp_tool.py::McpTool",
         # A configurable result, handler or stream, and its recorded calls.
         "packages/pirn-agents/pirn_agents/testing/stub_tool.py::StubTool",
         # The review reproductions: constant audit form and identity token, and a
@@ -238,7 +243,61 @@ class TestContentIdentifiedCapabilitiesHashEveryInput(unittest.TestCase):
         )
         for tool_type, baseline, variants in filesystem:
             cases[tool_type] = self._tool_case(tool_type, baseline, variants)
+        cases[McpTool] = Case(
+            build=lambda kwargs: McpTool(**kwargs),
+            signature=self._parameters(McpTool.__init__),
+            # Each client declares its server (PIR-851); undeclared, the client's
+            # per-instance token would make every rebuild differ.
+            baseline={
+                "client": self._mcp_client("mcp/tracker@v1"),
+                "name": "echo",
+                "description": "",
+                "parameters_schema": None,
+            },
+            variants={
+                "client": self._mcp_client("mcp/tracker@v2"),
+                "name": "add",
+                "description": "other",
+                "parameters_schema": {"type": "object", "properties": {"a": {"type": "integer"}}},
+            },
+        )
+        cases[AgentTool] = Case(
+            build=lambda kwargs: AgentTool(**kwargs),
+            signature=self._parameters(AgentTool.__init__),
+            baseline={
+                "agent": self._agent("agent", reply="ok", llm="llm/a@v1"),
+                "name": None,
+                "description": None,
+                "input_schema": None,
+                "provider": None,
+                "budget": None,
+                "max_depth": 8,
+            },
+            # One variant per agent facet the form names: its literal inputs (the
+            # declared llm included), its knot id; then the tool's own policy.
+            variants={
+                "agent": self._agent("agent", reply="ok", llm="llm/a@v2"),
+                "name": "other",
+                "description": "other",
+                "input_schema": {"type": "object", "properties": {"q": {"type": "string"}}},
+                "provider": StubLLMProvider(["x"]).declare_identity("llm/pooled@v1"),
+                "budget": RunBudget(max_iterations=3),
+                "max_depth": 3,
+            },
+        )
         return cases
+
+    @staticmethod
+    def _mcp_client(identity: str) -> McpClient:
+        """An MCP client over an in-memory server, declared as ``identity``."""
+        return McpClient(StubMcpTransport()).declare_identity(identity)
+
+    @staticmethod
+    def _agent(knot_id: str, *, reply: str, llm: str) -> StubAgent:
+        """A stub agent whose ``llm`` is a provider declared as ``llm``."""
+        provider = StubLLMProvider([reply]).declare_identity(llm)
+        with Tapestry():
+            return StubAgent(reply=reply, llm=provider, _config=KnotConfig(id=knot_id))
 
     @staticmethod
     def _tool_case(

@@ -1,7 +1,9 @@
 """Shared serialization base for object-store-backed DataStores.
 
 All cloud and local-disk DataStore implementations inherit from this class.
-It handles cloudpickle serialization and HMAC signing, and — for the cloud
+It handles serialization (native ``.npy`` / Arrow IPC for arrays and frames,
+cloudpickle for everything else — see :class:`~pirn.backends.base.value_codec.ValueCodec`),
+HMAC signing, and the optional per-value size limit, and — for the cloud
 backends — composes over a connector :class:`~pirn.connectors.object_store.ObjectStore`
 that owns the SDK client: the client is opened once on first use and released
 by :meth:`close` (PIR-869). A subclass either supplies that store through
@@ -24,6 +26,8 @@ import os
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from pirn.backends.base.data_store import DataStore
+from pirn.backends.base.value_codec import ValueCodec
+from pirn.backends.base.value_retention import ValueRetention
 
 if TYPE_CHECKING:
     from pirn.backends.signer import Signer
@@ -55,6 +59,7 @@ class CloudObjectStore(DataStore):
         signer: Signer | None = None,
         allow_unsigned: bool = False,
         prefix: str = "",
+        max_value_bytes: int | None = None,
     ) -> None:
         """Initialise the base with signing configuration.
 
@@ -68,12 +73,18 @@ class CloudObjectStore(DataStore):
             prefix: Key prefix every object key produced by the default
                 :meth:`_object_key` starts with (``"pirn/data/"`` for the cloud
                 stores).
+            max_value_bytes: Largest serialized value, in bytes before
+                signing, the store accepts.  A larger value is not written
+                and :meth:`put` returns ``False``; the engine then marks it
+                recomputable in lineage (PIR-885).  ``None`` for no limit.
 
         Raises:
             ValueError: If neither ``signer`` nor ``allow_unsigned=True`` is
-                provided, or if ``allow_unsigned=True`` is set without the
-                ``PIRN_ALLOW_UNSIGNED=1`` environment variable.
+                provided, if ``allow_unsigned=True`` is set without the
+                ``PIRN_ALLOW_UNSIGNED=1`` environment variable, or if
+                ``max_value_bytes`` is not positive.
         """
+        self.__retention = ValueRetention(max_value_bytes=max_value_bytes)
         if signer is None and not allow_unsigned:
             raise ValueError(
                 f"{type(self).__name__}: refusing to construct an unsigned "
@@ -99,44 +110,55 @@ class CloudObjectStore(DataStore):
         self.__signer = signer
         self._prefix = prefix
         self.__object_store: ObjectStore | None = None
+        self.__codec = ValueCodec()
+
+    @property
+    def retention(self) -> ValueRetention:
+        """Durable and unbounded in count; ``max_value_bytes`` as configured."""
+        return self.__retention
 
     # ------------------------------------------------------------ signing
 
     def _serialize(self, value: Any) -> bytes:
-        """Serialize ``value`` with cloudpickle and optionally sign the result.
+        """Encode ``value`` for storage, unsigned.
+
+        Arrays and dataframes are written in their native format, everything
+        else with cloudpickle (:class:`ValueCodec`).  A subclass that wants a
+        different encoding — JSON-only blobs, say — overrides this and
+        :meth:`_deserialize`; signing wraps whatever they produce either way.
 
         Args:
             value: Arbitrary Python object to serialize.
 
         Returns:
-            Raw bytes ready for storage.  If a signer is configured the bytes
-            are prefixed with the HMAC signature.
+            The encoded bytes, before signing.
         """
-        import cloudpickle
-
-        payload = cloudpickle.dumps(value)
-        if self.__signer is not None:
-            payload = self.__signer.sign(payload)
-        return payload
+        return self.__codec.encode(value)
 
     def _deserialize(self, payload: bytes) -> Any:
-        """Verify the signature (if any) and deserialize bytes back to a Python object.
+        """Decode bytes :meth:`_serialize` produced, already verified.
 
         Args:
-            payload: Raw bytes retrieved from storage.
+            payload: The encoded bytes, with any signature stripped.
 
         Returns:
             The original Python object.
+        """
+        return self.__codec.decode(payload)
+
+    def _sign(self, encoded: bytes) -> bytes:
+        """Prefix the HMAC signature when a signer is configured."""
+        return encoded if self.__signer is None else self.__signer.sign(encoded)
+
+    def _verify(self, payload: bytes) -> bytes:
+        """Check and strip the HMAC signature when a signer is configured.
 
         Raises:
-            ValueError: If a signer is configured and the HMAC signature does
-                not match (possible tampering).
+            DataIntegrityError: If the signature does not match (a
+                ``ValueError``: corruption, truncation, a different key or
+                tampering).
         """
-        import cloudpickle
-
-        if self.__signer is not None:
-            payload = self.__signer.verify(payload)
-        return cloudpickle.loads(payload)
+        return payload if self.__signer is None else self.__signer.verify(payload)
 
     # ------------------------------------------------------- composition
 
@@ -241,15 +263,33 @@ class CloudObjectStore(DataStore):
 
     # ------------------------------------------------------ DataStore API
 
-    async def put(self, content_hash: str, value: Any) -> None:
-        """Serialize ``value`` and write it to the backing store.
+    async def put(self, content_hash: str, value: Any) -> bool:
+        """Serialize ``value``, sign it, and write it to the backing store.
+
+        The size limit is checked on the encoded bytes before signing, so a
+        declined value never pays for its HMAC.
 
         Args:
             content_hash: Content-addressable key for the value.
             value: Arbitrary Python object to persist.
+
+        Returns:
+            ``True`` if written; ``False`` if the serialized value exceeds
+            ``max_value_bytes`` and was not written.
         """
-        payload = self._serialize(value)
-        await self._put_bytes(self._object_key(content_hash), payload)
+        encoded = self._serialize(value)
+        limit = self.__retention.max_value_bytes
+        if limit is not None and len(encoded) > limit:
+            CloudObjectStore._logger.debug(
+                "%s: not storing %s (%d bytes > max_value_bytes=%d)",
+                type(self).__name__,
+                content_hash,
+                len(encoded),
+                limit,
+            )
+            return False
+        await self._put_bytes(self._object_key(content_hash), self._sign(encoded))
+        return True
 
     async def get(self, content_hash: str) -> Any:
         """Read and deserialize the value stored under ``content_hash``.
@@ -265,7 +305,7 @@ class CloudObjectStore(DataStore):
             ValueError: If signature verification fails.
         """
         payload = await self._get_bytes(self._object_key(content_hash))
-        return self._deserialize(payload)
+        return self._deserialize(self._verify(payload))
 
     async def has(self, content_hash: str) -> bool:
         """Return ``True`` if a value is stored under ``content_hash``.

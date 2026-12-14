@@ -283,7 +283,11 @@ async def test_webhook_trigger_close_unblocks_stream():
             pass
 
     consumer = asyncio.create_task(consume())
-    # Give the consumer a moment to enter the await.
-    await asyncio.sleep(0.01)
+    # One loop step runs the consumer up to its first await, which is the
+    # empty queue: it is parked there before close() is called.  Closed any
+    # earlier, the stream would end on the closed flag without ever having
+    # been blocked, and the test would not exercise the unblocking.
+    await asyncio.sleep(0)
+    assert not consumer.done()
     await trigger.close()
     await asyncio.wait_for(consumer, timeout=2.0)

@@ -24,6 +24,7 @@ from pirn.exceptions.data_integrity_error import DataIntegrityError
 from pirn.managers.exception_record import ExceptionRecord
 from pirn.recording.invocation_identity import InvocationIdentity
 from pirn.recording.replay_mismatch_error import ReplayMismatchError
+from pirn.recording.replay_recompute import ReplayRecompute
 from pirn.recording.replay_session import ReplaySession
 from pirn.recording.replay_value_unavailable_error import ReplayValueUnavailableError
 
@@ -349,6 +350,67 @@ async def test_resolve_does_not_launder_an_integrity_failure_into_a_missing_valu
             parent_input_hashes={},
             data_store=_TamperedStore(),
         )
+
+
+async def test_resolve_asks_for_a_recompute_when_an_unstored_value_is_absent() -> None:
+    # Arrange — the row says the value was withheld on purpose (PIR-885).
+    knot = Leaf(_config=KnotConfig(id="leaf"))
+    config_hash = ContentHasher.hash(knot.config.model_dump(mode="json"))
+    recorded = ContentHasher.hash(1234)
+    row = _row(knot_id="leaf", output_hash=recorded, config_hash=config_hash).model_copy(
+        update={"value_stored": False}
+    )
+    session = ReplaySession(source_run=_run([row]))
+
+    # Act
+    served = await session.resolve(
+        knot=knot,
+        knot_config_hash=config_hash,
+        parent_input_hashes={},
+        data_store=InMemoryDataStore(),
+    )
+
+    # Assert
+    assert isinstance(served, ReplayRecompute)
+    assert (served.knot_id, served.output_hash) == ("leaf", recorded)
+
+
+async def test_resolve_still_checks_identity_before_asking_for_a_recompute() -> None:
+    # Arrange — an unstored row whose config no longer matches.
+    knot = Leaf(_config=KnotConfig(id="leaf"))
+    row = _row(knot_id="leaf", output_hash="sha256:x", config_hash="sha256:old").model_copy(
+        update={"value_stored": False}
+    )
+    session = ReplaySession(source_run=_run([row]))
+
+    # Act / Assert — a mismatch, never a recompute of a different computation.
+    with pytest.raises(ReplayMismatchError, match="config hash changed"):
+        await session.resolve(
+            knot=knot,
+            knot_config_hash="sha256:new",
+            parent_input_hashes={},
+            data_store=InMemoryDataStore(),
+        )
+
+
+def test_verify_recomputed_accepts_a_matching_hash_and_names_a_nondeterministic_knot() -> None:
+    # Arrange
+    session = ReplaySession(source_run=_run([_row(knot_id="k", output_hash="sha256:a")]))
+
+    # Act / Assert
+    session.verify_recomputed(knot_id="k", result=Ok(value=1), output_hash="sha256:a")
+    with pytest.raises(ReplayMismatchError, match="'k' is nondeterministic"):
+        session.verify_recomputed(knot_id="k", result=Ok(value=2), output_hash="sha256:b")
+
+
+def test_verify_recomputed_refuses_an_identity_token_it_can_never_reproduce() -> None:
+    # Arrange
+    token = "sha256:identity:0123"
+    session = ReplaySession(source_run=_run([_row(knot_id="k", output_hash=token)]))
+
+    # Act / Assert
+    with pytest.raises(ReplayMismatchError, match="identity token"):
+        session.verify_recomputed(knot_id="k", result=Ok(value=1), output_hash="sha256:other")
 
 
 def test_verify_executed_accepts_a_matching_output_hash() -> None:

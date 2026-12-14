@@ -12,6 +12,7 @@ class TestRunContext(unittest.TestCase):
             run_id="run-test",
             terminals_requested=["k1"],
             dispatcher_name="LocalDispatcher",
+            vcs_commit="abc1234",
         )
         defaults.update(kwargs)
         return RunContext(**defaults)
@@ -51,6 +52,17 @@ class TestRunContext(unittest.TestCase):
         self.assertIn("python_version", ctx.runtime_info)
         self.assertIn("pirn_version", ctx.runtime_info)
         self.assertIn("platform", ctx.runtime_info)
+
+    def test_vcs_commit_is_recorded_as_given(self) -> None:
+        # RunContext runs no git of its own: the engine resolves the commit
+        # off the event loop and passes it in.
+        ctx = self._make_context(vcs_commit="def5678")
+        self.assertEqual(ctx.runtime_info["vcs_commit"], "def5678")
+        self.assertEqual(ctx.finalize({}).runtime_info["vcs_commit"], "def5678")
+
+    def test_an_unknown_vcs_commit_is_recorded_as_empty(self) -> None:
+        ctx = self._make_context(vcs_commit="")
+        self.assertEqual(ctx.runtime_info["vcs_commit"], "")
 
     def test_add_lineage(self) -> None:
         from datetime import UTC, datetime

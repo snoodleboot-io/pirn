@@ -105,6 +105,7 @@ nav:
     - connectors/index.md
   - Contributing:
     - contributing/index.md
+    - The Local Gate: contributing/local-gate.md
     - Domain Knots: contributing/domain-knots.md
     - Knot Design Rules: contributing/knot-design-rules.md
     - Assembler / Disassembler Pattern: contributing/assembler-disassembler-pattern.md

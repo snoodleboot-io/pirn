@@ -45,6 +45,7 @@ class AzureBlobDataStore(CloudObjectStore):
         client: Any = None,
         signer: Signer | None = None,
         allow_unsigned: bool = False,
+        max_value_bytes: int | None = None,
     ) -> None:
         """Initialise the store.
 
@@ -62,13 +63,21 @@ class AzureBlobDataStore(CloudObjectStore):
                 ``allow_unsigned=True`` is set.
             allow_unsigned: If ``True``, the store operates without signing.
                 Requires ``PIRN_ALLOW_UNSIGNED=1`` in the environment.
+            max_value_bytes: Largest serialized value, in bytes, the store
+                writes; a larger one is declined and recomputed on replay
+                instead (PIR-885).  ``None`` (the default) for no limit.
 
         Raises:
             ValueError: If signing is not configured correctly.  A missing
                 ``connection_string``/``account_url`` (with no ``client``) is
                 reported on first use, not at construction.
         """
-        super().__init__(signer=signer, allow_unsigned=allow_unsigned, prefix=prefix)
+        super().__init__(
+            signer=signer,
+            allow_unsigned=allow_unsigned,
+            prefix=prefix,
+            max_value_bytes=max_value_bytes,
+        )
         self._container = container
         self._connection_string = connection_string
         self._account_url = account_url

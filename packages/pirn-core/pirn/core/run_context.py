@@ -2,12 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import importlib.metadata
-import logging
 import socket
 import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot_lineage import KnotLineage
 from pirn.core.knot_source_record import KnotSourceRecord
@@ -19,8 +18,6 @@ from pirn.managers.status_manager import StatusManager
 
 class RunContext:
     """Live, run-scoped services carried through the engine."""
-
-    _logger: ClassVar[logging.Logger] = logging.getLogger(__name__)
 
     def __init__(
         self,
@@ -35,7 +32,17 @@ class RunContext:
         parent_run_id: str | None = None,
         parent_knot_id: str | None = None,
         nesting: RunNesting | None = None,
+        *,
+        vcs_commit: str,
     ) -> None:
+        """Start the run-scoped state for run *run_id*.
+
+        ``vcs_commit`` is the calling project's git commit, recorded in
+        ``runtime_info``.  It is passed in rather than looked up here because
+        looking it up runs git: the engine resolves it with
+        ``VcsCommitResolver.resolve``, which never blocks the event loop, and
+        ``""`` records that it is unknown.
+        """
         self.run_id = run_id
         self.terminals_requested = terminals_requested
         self.dispatcher_name = dispatcher_name
@@ -65,7 +72,7 @@ class RunContext:
         self.trigger = trigger
         self.environment: dict[str, str] = {"hostname": socket.gethostname(), **(environment or {})}
 
-        # By What Means — auto-populated at run construction time
+        # By What Means — populated at run construction time
         import cloudpickle
 
         self.runtime_info: dict[str, str] = {
@@ -74,7 +81,7 @@ class RunContext:
             "cloudpickle_version": self._pkg_version("cloudpickle"),
             "cloudpickle_pickle_protocol": str(cloudpickle.DEFAULT_PROTOCOL),
             "platform": sys.platform,
-            "vcs_commit": self._resolve_vcs_commit(),
+            "vcs_commit": vcs_commit,
         }
 
     @staticmethod
@@ -84,27 +91,6 @@ class RunContext:
             return importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
             return "unknown"
-
-    @staticmethod
-    def _resolve_vcs_commit() -> str:
-        """Return the HEAD git SHA of the calling project, or empty string."""
-        import subprocess
-
-        try:
-            result = subprocess.run(
-                ["git", "rev-parse", "--short", "HEAD"],
-                capture_output=True,
-                text=True,
-                timeout=2,
-            )
-            return result.stdout.strip() if result.returncode == 0 else ""
-        except Exception:
-            RunContext._logger.warning(
-                "RunContext: resolving the VCS commit via `git rev-parse` raised; "
-                "runtime_info.vcs_commit will be empty",
-                exc_info=True,
-            )
-            return ""
 
     def add_lineage(self, record: KnotLineage) -> None:
         self.lineage.append(record)

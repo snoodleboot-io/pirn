@@ -102,6 +102,10 @@ For Redis Cluster deployments, use `GlideClusterClient` instead.
 
 ## Distributed dispatchers
 
+`RayDispatcher`, `DaskDispatcher` and `CeleryDispatcher` report `capacity` as `None`: the cluster, not pirn, decides how many knots run at once. Size the cluster for the throughput you want, and use `ConcurrencyLimits` on the run to cap what the driver sends.
+
+Those limits stop at the process boundary. A `SubTapestry`, `LoopSubTapestry` or agent-as-tool knot that runs on a remote worker starts its inner run there as a root run, outside the enclosing run's `max_in_flight` and group caps. Name `concurrency=` on the inner tapestry if that inner run needs a cap of its own; see [Execution model](../architecture/execution-model.md).
+
 ### Celery workers
 
 Each Celery worker process is a separate Python interpreter. Ensure:

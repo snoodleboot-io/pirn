@@ -16,6 +16,7 @@ from pirn.core.knot_lineage import KnotLineage
 from pirn.core.knot_source_record import KnotSourceRecord
 from pirn.core.ok import Ok
 from pirn.core.skipped import Skipped
+from pirn.core.value_retention_mode import ValueRetentionMode
 from pirn.recording.invocation_identity import InvocationIdentity
 
 if TYPE_CHECKING:
@@ -45,6 +46,7 @@ class LineageRecorder:
         replayed_from: str | None = None,
         *,
         value_hashes: RunValueHashes,
+        value_stored: bool = True,
     ) -> KnotLineage:
         """Build and stash a KnotLineage for this knot's execution.
 
@@ -63,6 +65,12 @@ class LineageRecorder:
         recomputed parent hash come from it, so a value the engine already
         hashed — to key the ``DataStore``, or as a child's input — is not
         hashed again (PIR-886).
+
+        ``value_stored`` is ``False`` when the engine did not put an ``Ok``
+        output into the ``DataStore`` — the knot is ``RECOMPUTE``, or the store
+        declined it as oversize (PIR-885).  It lands on the row as the "value
+        not stored" marker replay recomputes from, and the reason lands in
+        ``extra["value_not_stored"]``.
 
         Returns:
             The record just stashed on ``ctx``, so the engine can hand it to
@@ -137,6 +145,14 @@ class LineageRecorder:
         if replayed_from is not None:
             extra["replayed_from_run_id"] = replayed_from
 
+        stored = value_stored or not isinstance(result, Ok)
+        if not stored:
+            extra["value_not_stored"] = (
+                "recompute"
+                if knot.config.value_retention is ValueRetentionMode.RECOMPUTE
+                else "store_declined"
+            )
+
         record = KnotLineage(
             run_id=ctx.run_id,
             knot_id=knot.knot_id,
@@ -146,6 +162,7 @@ class LineageRecorder:
             config_values_hash=config_values_hash,
             parent_input_hashes=parent_hashes,
             output_hash=output_hash,
+            value_stored=stored,
             outcome=outcome,
             error_record_id=error_record_id,
             skip_reason=skip_reason,

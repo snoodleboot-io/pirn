@@ -17,6 +17,19 @@ Caveats:
   closures over local variables may not serialize.
 * ``ray.get`` is blocking; we use ``asyncio.to_thread`` to await
   without blocking the dispatcher's event loop.
+* Capacity is ``None``: how many tasks run at once is decided by the Ray
+  cluster's resources and scheduler, which can change mid-run (autoscaling,
+  other jobs), so the dispatcher declares no number.  Each in-flight
+  ``ray.get`` also parks one thread of the event loop's default executor.
+* **Concurrency limits do not cross to the worker** (PIR-850).  The run's
+  ``ConcurrencyLimits`` are enforced by the admission gate in the driver,
+  which meters every knot handed to this dispatcher.  A knot that starts an
+  inner run *on* a Ray worker -- a ``SubTapestry`` / ``LoopSubTapestry``
+  container (dispatched here like any knot; it holds no admission slot) or
+  a leaf that calls ``Tapestry.run`` itself -- does so in a fresh
+  interpreter with no ``ExecutionPlane``: that inner run is a root run,
+  bounded only by limits its own tapestry or request names, never by the
+  enclosing run's ``max_in_flight`` or group caps.
 """
 
 from __future__ import annotations
@@ -29,10 +42,15 @@ from typing import Any
 from pirn.core.knot import Knot
 from pirn.core.optional_dependency import OptionalDependency
 from pirn.core.result import Result
+from pirn.engine.dispatchers.dispatcher import Dispatcher
 
 
-class RayDispatcher:
-    """Run knots on a Ray cluster (or local Ray instance)."""
+class RayDispatcher(Dispatcher):
+    """Run knots on a Ray cluster (or local Ray instance).
+
+    See the module docstring for capacity and for why an inner run on a Ray
+    worker does not inherit the enclosing run's concurrency limits.
+    """
 
     def __init__(
         self,
@@ -49,6 +67,11 @@ class RayDispatcher:
     @property
     def name(self) -> str:
         return "RayDispatcher"
+
+    @property
+    def capacity(self) -> int | None:
+        """``None``: the Ray cluster decides how many tasks run at once."""
+        return None
 
     def _ensure_ray(self) -> ModuleType:
         if self._ray is not None:
@@ -93,7 +116,12 @@ class RayDispatcher:
         """
         return asyncio.run(knot(inputs))
 
-    def shutdown(self) -> None:
+    async def shutdown(self) -> None:
+        """Shut down the Ray runtime this dispatcher initialised; idempotent.
+
+        A no-op when the dispatcher never dispatched (it never called
+        ``ray.init``).
+        """
         if self._initialized and self._ray is not None:
-            self._ray.shutdown()
+            await asyncio.to_thread(self._ray.shutdown)
             self._initialized = False

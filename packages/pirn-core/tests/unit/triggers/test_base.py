@@ -62,13 +62,17 @@ class _SleepingTapestry:
 
     ``delay`` is writable so the test can release the loop after it has
     cancelled: a driver that swallowed the cancellation then finishes quickly
-    rather than parking again on the next fire.
+    rather than parking again on the next fire.  ``running`` is set once a run
+    is under way, so the test cancels inside a run instead of after a guessed
+    interval.
     """
 
     def __init__(self) -> None:
         self.delay = 3600.0
+        self.running = asyncio.Event()
 
     async def run(self, request: RunRequest) -> object:
+        self.running.set()
         await asyncio.sleep(self.delay)
         return object()
 
@@ -199,7 +203,7 @@ class TestRunForeverNeverSwallowsShutdown(unittest.IsolatedAsyncioTestCase):
         tapestry = _SleepingTapestry()
         task = asyncio.create_task(trigger.run_forever(tapestry, on_error=on_error))
 
-        await asyncio.sleep(0.05)
+        await asyncio.wait_for(tapestry.running.wait(), timeout=20)
         fires_at_cancel = trigger.fires
         task.cancel()
         tapestry.delay = 0.0

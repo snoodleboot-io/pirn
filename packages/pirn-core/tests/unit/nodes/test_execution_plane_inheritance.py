@@ -496,7 +496,7 @@ class TestInnerRunsInheritTheDispatcher(unittest.IsolatedAsyncioTestCase):
         try:
             result = await asyncio.wait_for(t.run(RunRequest()), timeout=10)
         finally:
-            dispatcher.shutdown(wait=False)
+            await dispatcher.shutdown(wait=False)
 
         # Assert
         self.assertTrue(result.succeeded, result.exceptions)
@@ -514,7 +514,7 @@ class TestInnerRunsInheritTheDispatcher(unittest.IsolatedAsyncioTestCase):
         try:
             result = await t.run(RunRequest())
         finally:
-            dispatcher.shutdown(wait=False)
+            await dispatcher.shutdown(wait=False)
 
         # Assert: the leaves ran on pool threads, and their lineage says so.
         self.assertTrue(result.succeeded, result.exceptions)
@@ -544,7 +544,7 @@ class TestInnerRunsInheritTheDispatcher(unittest.IsolatedAsyncioTestCase):
         try:
             result = await asyncio.wait_for(t.run(RunRequest()), timeout=30)
         finally:
-            dispatcher.shutdown(wait=False)
+            await dispatcher.shutdown(wait=False)
 
         # Assert
         self.assertTrue(result.succeeded, result.exceptions)
@@ -567,7 +567,7 @@ class TestInnerRunsInheritTheDispatcher(unittest.IsolatedAsyncioTestCase):
         try:
             result = await t.run(RunRequest())
         finally:
-            dispatcher.shutdown(wait=False)
+            await dispatcher.shutdown(wait=False)
         self.assertTrue(result.succeeded, result.exceptions)
         (inner,) = await history.children_of(result.run_id)
         self.assertEqual(inner.dispatcher, "LocalDispatcher")
@@ -591,7 +591,7 @@ class TestInnerRunsInheritTheDispatcher(unittest.IsolatedAsyncioTestCase):
         try:
             result = await t.run(RunRequest())
         finally:
-            dispatcher.shutdown(wait=False)
+            await dispatcher.shutdown(wait=False)
         self.assertTrue(result.succeeded, result.exceptions)
         (leaf_row,) = await history.query_lineage_by_knot_id("turn0-leaf0")
         self.assertEqual(leaf_row.dispatcher, "LocalDispatcher")

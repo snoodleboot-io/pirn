@@ -10,6 +10,13 @@ Pydantic treats stores as opaque (see
 :class:`pirn.core.pirn_opaque_value.PirnOpaqueValue`); the default
 identity-keyed serialiser keeps content-addressing cache stable
 without descending into vendor SDKs.
+
+Replay identity: a store hashes by its per-instance identity token, so a
+retrieval or RAG capability bound to it never replays in another process,
+until the operator declares the corpus it holds with
+:meth:`~pirn.core.declarable_resource.DeclarableResource.declare_identity`
+(``store.declare_identity("kb/handbook@2026-12")``, PIR-851). Declare a new
+identity whenever the indexed content changes.
 """
 
 from __future__ import annotations
@@ -18,10 +25,10 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pirn.backends.base.value_retention import ValueRetention
-from pirn.core.pirn_opaque_value import PirnOpaqueValue
+from pirn.core.declarable_resource import DeclarableResource
 
 
-class MemoryStore(PirnOpaqueValue):
+class MemoryStore(DeclarableResource):
     """Interface every async memory store must satisfy."""
 
     @property

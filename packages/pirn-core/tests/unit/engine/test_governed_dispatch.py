@@ -69,6 +69,22 @@ class _Sleeps:
         self.delays.append(delay)
 
 
+class _BlockingBackoff:
+    """A real backoff sleep that reports when it has begun.
+
+    A test waits on ``started`` before cancelling, so the cancellation lands
+    mid-backoff rather than after a guessed interval that a loaded runner can
+    outlast before the first attempt has even run.
+    """
+
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+
+    async def __call__(self, delay: float) -> None:
+        self.started.set()
+        await asyncio.sleep(delay)
+
+
 class _FakeGate(Admission):
     """Records release/admit calls in order; always admits, never blocks."""
 
@@ -234,8 +250,11 @@ async def test_a_cancellation_during_backoff_propagates() -> None:
     # Arrange: the sleep is a real one long enough to be cancelled mid-way.
     dispatcher = _Scripted([_err(), Ok(value=1)])
     policy = KnotRetryPolicy(max_attempts=2, base_delay=10.0, jitter=False)
-    task = asyncio.create_task(GovernedDispatch(dispatcher).dispatch(_knot(retry=policy), {}))
-    await asyncio.sleep(0.01)
+    backoff = _BlockingBackoff()
+    task = asyncio.create_task(
+        GovernedDispatch(dispatcher, sleep=backoff).dispatch(_knot(retry=policy), {})
+    )
+    await asyncio.wait_for(backoff.started.wait(), timeout=20)
 
     # Act
     task.cancel()
