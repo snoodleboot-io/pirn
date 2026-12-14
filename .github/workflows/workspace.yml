@@ -185,7 +185,7 @@ jobs:
           retention-days: 3
 
   # ===========================================================================
-  # Lint + type-check the affected packages. Ruff is static; pyright runs strict with
+  # Lint + type-check + install-isolation for the affected packages. Ruff is static; pyright runs strict with
   # every import-resolution rule on (no reportMissingImports / reportMissingModuleSource /
   # reportAttributeAccessIssue overrides), against the per-package image that bakes the
   # package with all its non-heavy extras — so an optional backend a module imports under
@@ -262,11 +262,38 @@ jobs:
           ruff format --check tests
       - name: Pyright (package's own config)
         run: cd packages/${{ matrix.package }} && pyright
+      # Clean-env install-isolation (SCD-25). Install ONLY the package's wheel from
+      # the wheelhouse into a fresh venv (no system site-packages, so nothing this
+      # image pre-bakes leaks in), assert the resolved pirn-* tree equals the
+      # declared closure, then import EVERY submodule of the package: each must
+      # import without any extra, and no optional backend outside the package's
+      # hard-dependency closure may end up imported
+      # (scripts/check_install_isolation.py, every package). This was its own
+      # per-package job until the CI cost cut; it ran on the same py3.12 and the
+      # same wheelhouse, so it now shares this job's container and checkout.
+      - name: Install isolation — clean-env install + dependency-tree closure gate
+        run: |
+          set -euo pipefail
+          p='${{ matrix.package }}'
+          uv venv /tmp/iso
+          # This build's wheels for the package and its pirn closure, by path: by
+          # name, uv resolved the published release from the index (0.10.0 over the
+          # wheelhouse's 0.9.0) and the gate checked that instead of the PR.
+          wheels=$(python3 scripts/workspace_packages.py closure-wheels "$p" --dist dist)
+          uv pip install --python /tmp/iso/bin/python --find-links dist/ $wheels
+          /tmp/iso/bin/python scripts/check_install_isolation.py --package "$p" \
+            --expect-version "$(python3 scripts/workspace_packages.py version "$p")"
 
   # ===========================================================================
-  # Per-package test matrix × Python 3.11–3.14. Editable-install the package with
-  # its extras (heavy ML extras dropped for core) + cross-deps from the wheelhouse,
-  # then run its own tests under its own config. `cross_domain` tests skip here.
+  # Per-package test matrix. Editable-install the package with its extras (heavy ML
+  # extras dropped for core) + cross-deps from the wheelhouse, then run its own
+  # tests under its own config. `cross_domain` tests skip here.
+  #
+  # CI cost cut: a pull request runs only the supported floor and ceiling, Python
+  # 3.11 and 3.14. Push to main, the weekly re-verify and every other event run all
+  # four, so a 3.12/3.13-only break still turns main red within one merge. The
+  # three largest suites (core, agents, signal) run under pytest-xdist, one worker
+  # per runner CPU.
   # ===========================================================================
   test:
     name: Test ${{ matrix.package }} (py${{ matrix.python-version }})
@@ -280,7 +307,7 @@ jobs:
       fail-fast: false
       matrix:
         package: ${{ fromJSON(needs.changes.outputs.packages) }}
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11", "3.14"]' || '["3.11", "3.12", "3.13", "3.14"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v7.0.0 (match upload-artifact v7; v8 digest-verify mismatched v7 uploads -> stale wheelhouse)
@@ -310,6 +337,12 @@ jobs:
             *)           cte="" ;;
           esac
           echo "cte=$cte" >> "$GITHUB_OUTPUT"
+          # The suites big enough to pay back xdist's worker start-up.
+          case "${{ matrix.package }}" in
+            pirn-core|pirn-agents|pirn-signal) xd="-n auto" ;;
+            *)                                 xd="" ;;
+          esac
+          echo "xd=$xd" >> "$GITHUB_OUTPUT"
       - name: Install editable (deps pre-baked) + refresh cross-deps + test tooling
         run: |
           set -euo pipefail
@@ -318,14 +351,15 @@ jobs:
           uv pip install --system --find-links dist/ ${{ steps.spec.outputs.xr }} \
             ${{ steps.spec.outputs.deps }} \
             -e "${{ steps.spec.outputs.spec }}" ${{ steps.spec.outputs.cte }} \
-            pytest pytest-asyncio pytest-cov pytest-timeout anyio
+            pytest pytest-asyncio pytest-cov pytest-timeout pytest-xdist anyio
       - name: Run tests (own config) + per-package coverage
         run: |
           cd packages/${{ matrix.package }}
-          python -m pytest tests --timeout=60 -q \
+          python -m pytest tests --timeout=60 -q ${{ steps.spec.outputs.xd }} \
             --cov=${{ steps.spec.outputs.imp }} --cov-report=xml:coverage.xml
       - name: Upload coverage to Codecov
-        if: matrix.python-version == '3.12'
+        # 3.14 runs on every event (3.12 no longer runs on pull requests).
+        if: matrix.python-version == '3.14'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
         with:
           files: packages/${{ matrix.package }}/coverage.xml
@@ -408,45 +442,10 @@ jobs:
           python3 -c "import sys, xml.etree.ElementTree as E; r=E.parse('slow-results.xml').getroot(); s=sum(int(x.get('skipped', 0)) for x in r.iter('testsuite')); print(f'skipped slow tests: {s}'); sys.exit(1 if s else 0)"
 
   # ===========================================================================
-  # Clean-env install-isolation (SCD-25). Install ONLY the package's wheel from
-  # the wheelhouse, assert the resolved pirn-* tree equals the declared closure,
-  # then import EVERY submodule of the package: each must import without any
-  # extra, and no optional backend outside the package's hard-dependency closure
-  # may end up imported (scripts/check_install_isolation.py, every package).
-  # ===========================================================================
-  install-isolation:
-    name: Install isolation (${{ matrix.package }})
-    needs: [changes, build-wheelhouse]
-    if: needs.changes.outputs.any == 'true'
-    runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/${{ github.repository_owner }}/pirn-ci-base:py3.12
-    strategy:
-      fail-fast: false
-      matrix:
-        package: ${{ fromJSON(needs.changes.outputs.packages) }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v7.0.0 (match upload-artifact v7; v8 digest-verify mismatched v7 uploads -> stale wheelhouse)
-        with: { name: wheelhouse, path: dist/ }
-      - name: Clean-env install + dependency-tree closure gate
-        run: |
-          set -euo pipefail
-          p='${{ matrix.package }}'
-          uv venv /tmp/iso
-          # This build's wheels for the package and its pirn closure, by path: by
-          # name, uv resolved the published release from the index (0.10.0 over the
-          # wheelhouse's 0.9.0) and the gate checked that instead of the PR.
-          wheels=$(python3 scripts/workspace_packages.py closure-wheels "$p" --dist dist)
-          uv pip install --python /tmp/iso/bin/python --find-links dist/ $wheels
-          /tmp/iso/bin/python scripts/check_install_isolation.py --package "$p" \
-            --expect-version "$(python3 scripts/workspace_packages.py version "$p")"
-
-  # ===========================================================================
   # Per-extra clean-venv install+import (PIR-137). For each pirn-agents extra
   # bundle, create a CLEAN venv, install ONLY `pirn-agents[<extra>]` from the
   # wheelhouse, then import the package and confirm the extra's backends are now
-  # available. Complements `install-isolation` (which proves the BASE install
+  # available. Complements the install-isolation step of `lint` (which proves the BASE install
   # stays backend-free) by proving each extra actually pulls its backends in.
   # ===========================================================================
   agents-extras-install:
@@ -678,8 +677,8 @@ jobs:
   #      upstream `needs:` job skipped), so it FAILS this aggregator. Before this, a
   #      skipped job counted as "not a failure" and a PR touching only examples/ or
   #      docs/ went green with zero checks having run.
-  #   2. PER-PACKAGE matrices — lint, test, slow-tests, install-isolation,
-  #      agents-extras-install, unified. These are gated on
+  #   2. PER-PACKAGE matrices — lint (which carries install-isolation), test,
+  #      slow-tests, agents-extras-install, unified. These are gated on
   #      needs.changes.outputs.any and are LEGITIMATELY skipped when the diff affects
   #      no package (the `workspace-only` scope), so a skip there passes. Their
   #      failure/cancellation is still caught by the first step.
@@ -689,7 +688,7 @@ jobs:
   # ===========================================================================
   ci-status:
     name: CI status (all green)
-    needs: [changes, build-wheelhouse, lint, test, slow-tests, install-isolation, agents-extras-install, unified, import-graph, import-forwarding, version-lockstep, workspace-gates]
+    needs: [changes, build-wheelhouse, lint, test, slow-tests, agents-extras-install, unified, import-graph, import-forwarding, version-lockstep, workspace-gates]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -729,13 +728,12 @@ jobs:
           lint: ${{ needs.lint.result }}
           test: ${{ needs.test.result }}
           slow_tests: ${{ needs.slow-tests.result }}
-          install_isolation: ${{ needs.install-isolation.result }}
           agents_extras_install: ${{ needs.agents-extras-install.result }}
           unified: ${{ needs.unified.result }}
         run: |
           set -euo pipefail
           echo "change scope: ${scope} -> ${packages}"
-          for job in lint test slow_tests install_isolation agents_extras_install unified; do
+          for job in lint test slow_tests agents_extras_install unified; do
             echo "per-package job ${job}: ${!job}"
           done
       - name: All green

@@ -300,11 +300,38 @@ class TestWorkflowWiring:
             "lint",
             "test",
             "slow-tests",
-            "install-isolation",
             "agents-extras-install",
             "unified",
         ):
             assert any("needs.changes.outputs.any == 'true'" in line for line in blocks[job]), job
+
+    def test_install_isolation_runs_inside_lint_in_a_fresh_venv(self) -> None:
+        # CI cost cut: the gate moved from its own job into `lint`. It must still run
+        # for every affected package, from a venv that cannot see the image's packages.
+        block = self._job_blocks()["lint"]
+        assert "install-isolation" not in self._job_blocks()
+        assert any("uv venv /tmp/iso" in line for line in block)
+        assert any(
+            "/tmp/iso/bin/python scripts/check_install_isolation.py" in line for line in block
+        )
+
+    def test_pull_requests_test_the_floor_and_ceiling_and_main_tests_all_four(self) -> None:
+        block = "\n".join(self._job_blocks()["test"])
+        assert (
+            "github.event_name == 'pull_request' && '[\"3.11\", \"3.14\"]' "
+            '|| \'["3.11", "3.12", "3.13", "3.14"]\''
+        ) in block
+        # Coverage is uploaded from a version that runs on every event.
+        assert "if: matrix.python-version == '3.14'" in block
+
+    def test_testpypi_publish_is_opt_in_by_label(self) -> None:
+        text = (_REPO / ".github/workflows/publish.yml").read_text(encoding="utf-8")
+        gate = (
+            "if: needs.build.outputs.should_publish_testpypi == 'true' "
+            "&& contains(github.event.pull_request.labels.*.name, 'testpypi')"
+        )
+        # Both the upload and the from-index verify carry the label gate.
+        assert text.count(gate) == 2
 
     def test_ci_status_fails_on_a_skipped_always_run_gate(self) -> None:
         block = "\n".join(self._job_blocks()["ci-status"])
