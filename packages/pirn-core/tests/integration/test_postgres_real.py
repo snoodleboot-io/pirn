@@ -322,6 +322,7 @@ async def test_postgres_store_background_register_failure_raises_from_close(pg_p
     assert raised.value.knot_ids == ["lost"]
     assert isinstance(raised.value.__cause__, asyncpg.UndefinedTableError)
 
+
 # ------------------------------------------------------------- PIR-888
 
 
