@@ -9,9 +9,11 @@ from pirn.core.knot_lineage import KnotLineage
 from pirn.core.ok import Ok
 from pirn.core.result import Result
 from pirn.core.skipped import Skipped
+from pirn.engine.run_value_hashes import RunValueHashes
 from pirn.managers.exception_record import ExceptionRecord
 from pirn.recording.invocation_identity import InvocationIdentity
 from pirn.recording.replay_mismatch_error import ReplayMismatchError
+from pirn.recording.replay_recompute import ReplayRecompute
 from pirn.recording.replay_value_unavailable_error import ReplayValueUnavailableError
 
 if TYPE_CHECKING:
@@ -32,7 +34,8 @@ class ReplaySession:
 
     There is no matching *record* posture because core already records
     unconditionally: every run writes a ``KnotLineage`` row per knot and puts
-    every ``Ok`` value into the ``DataStore`` under its content hash.  The
+    every ``Ok`` value into the ``DataStore`` under its content hash — except
+    the values it is told not to keep, below.  The
     three-way record/replay/passthrough posture that hand-rolled cassettes
     need collapses, in core, to "replay or not".  What is not automatic is
     *durability*: the default ``InMemoryDataStore`` discards the recording
@@ -62,6 +65,21 @@ class ReplaySession:
     usual and their output hash is checked against the recording, so a
     changed parameter fails loudly at the parameter itself rather than
     corrupting everything downstream of it.
+
+    Values the recording did not store
+    ----------------------------------
+    A knot configured ``ValueRetentionMode.RECOMPUTE``, or whose value its
+    store declined as larger than ``max_value_bytes``, records its output hash
+    with ``value_stored=False`` and no value (PIR-885).  When such a value is
+    not in the ``DataStore`` at replay time, :meth:`resolve` answers
+    ``ReplayRecompute`` and the engine re-executes the knot on its replayed
+    inputs; :meth:`verify_recomputed` then serves the new output only if it
+    hashes to the recorded ``output_hash``.  A different hash means the knot
+    is nondeterministic and raises ``ReplayMismatchError`` — recomputing is
+    sound only for a knot that gives the same output for the same inputs, and
+    the hash check is what enforces it.  A value that *was* stored and is now
+    gone is never recomputed: the knot was not declared safe to re-run, so
+    that still raises ``ReplayValueUnavailableError``.
 
     Attributes:
         source_run_id: The ``run_id`` this session serves from.
@@ -157,6 +175,74 @@ class ReplaySession:
                 ),
             )
 
+    def verify_recomputed(
+        self, *, knot_id: str, result: Result[Any], output_hash: str | None
+    ) -> None:
+        """Check a knot replay re-executed because its value was not stored.
+
+        Args:
+            knot_id: The knot that :meth:`resolve` answered ``ReplayRecompute``
+                for and the engine re-executed.
+            result: What the re-execution produced.
+            output_hash: Content hash of ``result``'s value when it is ``Ok``,
+                else ``None``.
+
+        Raises:
+            ReplayMismatchError: If the re-execution did not succeed, or its
+                output hashes differently from the recording — the knot is
+                nondeterministic and its value cannot be recomputed.
+        """
+        row = self._require_row(knot_id)
+        recorded = row.output_hash
+        remedy = (
+            "Recomputing a value is only sound for a deterministic knot; keep this "
+            "knot's value instead (`KnotConfig(value_retention=ValueRetentionMode.STORE)`, "
+            "and a DataStore whose max_value_bytes admits it)."
+        )
+        if not isinstance(result, Ok):
+            outcome = "failed" if isinstance(result, Err) else "was skipped"
+            detail = (
+                f": {result.record.exc_type}: {result.record.message}"
+                if isinstance(result, Err)
+                else ""
+            )
+            raise ReplayMismatchError(
+                knot_id=knot_id,
+                source_run_id=self._source_run_id,
+                reason=(
+                    "the recording did not store this knot's value, so replay re-executed "
+                    f"it to recompute output hash {recorded!r}, but the re-execution "
+                    f"{outcome}{detail}"
+                ),
+                remedy=remedy,
+            )
+        if recorded is not None and not RunValueHashes.is_reproducible(recorded):
+            raise ReplayMismatchError(
+                knot_id=knot_id,
+                source_run_id=self._source_run_id,
+                reason=(
+                    "the recording did not store this knot's value, and its recorded output "
+                    f"hash {recorded!r} is an identity token rather than a content hash — the "
+                    "value has no canonical form, so a recomputed value cannot be verified"
+                ),
+                remedy=(
+                    "Give the output type a `__pirn_canonical__`, or use a DataStore whose "
+                    "max_value_bytes admits the value."
+                ),
+            )
+        if output_hash != recorded:
+            raise ReplayMismatchError(
+                knot_id=knot_id,
+                source_run_id=self._source_run_id,
+                reason=(
+                    "the recording did not store this knot's value, so replay re-executed "
+                    f"it on its replayed inputs, and it produced output hash {output_hash!r} "
+                    f"where the recording has {recorded!r} — knot {knot_id!r} is "
+                    "nondeterministic: the same inputs gave a different output"
+                ),
+                remedy=remedy,
+            )
+
     async def resolve(
         self,
         *,
@@ -164,7 +250,7 @@ class ReplaySession:
         knot_config_hash: str,
         parent_input_hashes: dict[str, str],
         data_store: DataStore,
-    ) -> Result[Any]:
+    ) -> Result[Any] | ReplayRecompute:
         """Return the recorded outcome for *knot* without executing it.
 
         Args:
@@ -178,14 +264,18 @@ class ReplaySession:
         Returns:
             ``Ok`` carrying the recorded value, ``Skipped`` carrying the
             recorded reason, or ``Err`` carrying a rebindable copy of the
-            recorded exception.
+            recorded exception — or ``ReplayRecompute`` when the recording
+            deliberately did not store the value and the store does not have
+            it, telling the engine to re-execute the knot and pass the result
+            to :meth:`verify_recomputed`.
 
         Raises:
             ReplayMismatchError: If the recording does not describe this
                 invocation.
             ReplayValueUnavailableError: If it does, but the value is no
                 longer in *data_store* — scrubbed past its TTL, or evicted by
-                a store whose ``retention`` declares a ceiling.
+                a store whose ``retention`` declares a ceiling — and the row
+                does not mark it as recomputable.
         """
         knot_id = knot.knot_id
         row = self._require_row(knot_id)
@@ -224,6 +314,10 @@ class ReplaySession:
         try:
             value = await data_store.get(output_hash)
         except KeyError as absent:
+            if not row.value_stored:
+                # Never stored on purpose (PIR-885): rebuild it from the
+                # replayed inputs and verify it, rather than report it gone.
+                return ReplayRecompute(knot_id=knot_id, output_hash=output_hash)
             raise ReplayValueUnavailableError(
                 knot_id=knot_id,
                 source_run_id=self._source_run_id,

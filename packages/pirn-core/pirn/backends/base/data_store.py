@@ -38,17 +38,28 @@ class DataStore(PirnOpaqueValue):
 
         This exists so the engine never has to ask what *class* a store is,
         mirroring :attr:`pirn.backends.base.run_history.RunHistory.retention`
-        on the lineage plane.  See PIR-839.
+        on the lineage plane.  See PIR-839.  A store with a per-value size
+        limit declares it here too, as ``max_value_bytes`` (PIR-885).
         """
         return ValueRetention()
 
-    async def put(self, content_hash: str, value: Any) -> None:
-        """Persist a value under its content hash.
+    async def put(self, content_hash: str, value: Any) -> bool:
+        """Persist a value under its content hash, unless it is too large.
+
+        A store that declares ``retention.max_value_bytes`` measures the
+        value as it serialises it and declines one over the limit.  Declining
+        is not an error: the engine records the lineage row as "value not
+        stored", and a replay recomputes the value and verifies it by hash
+        (PIR-885).
 
         Args:
             content_hash: SHA-256 hex digest (with or without ``sha256:`` prefix)
                 that uniquely identifies the serialized value.
             value: Arbitrary Python object to store.
+
+        Returns:
+            ``True`` if the value was written, ``False`` if the store declined
+            it as larger than its ``max_value_bytes``.
         """
         raise NotImplementedError(f"{type(self).__name__} must implement put()")
 

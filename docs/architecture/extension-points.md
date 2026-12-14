@@ -190,10 +190,11 @@ class BucketDataStore(DataStore):
         self._bucket = bucket
         self._prefix = prefix
 
-    async def put(self, content_hash: str, value: Any) -> None:
+    async def put(self, content_hash: str, value: Any) -> bool:
         blob_name = self._prefix + content_hash
         data = pickle.dumps(value)
         await self._gcs.upload_blob(self._bucket, blob_name, data)
+        return True  # False declines the value; replay then recomputes it (PIR-885)
 
     async def get(self, content_hash: str) -> Any:
         blob_name = self._prefix + content_hash

@@ -138,7 +138,10 @@ Every backend declares what it keeps through `DataStore.retention`, so a consume
 ```python
 t.data_store.retention.is_bounded   # True for InMemoryDataStore
 t.data_store.retention.max_values   # 10_000 by default; None means durable
+t.data_store.retention.max_value_bytes  # None unless a per-value size limit is set
 ```
+
+Every built-in store also takes `max_value_bytes=N`. A value whose serialized size exceeds `N` is not written: `put` returns `False`, the lineage row is marked `value_stored=False`, and a replay recomputes the value and verifies it by hash. A knot can opt out of storage on its own with `KnotConfig(value_retention=ValueRetentionMode.RECOMPUTE)`. See [Deployment sizing](../deployment-sizing.md#datastore-large-intermediate-values) for when to use each (PIR-885).
 
 An evicted value is gone the same way a scrubbed one is: `has()` returns `False` and `get()` raises. It raises `ValueEvictedError` (a `KeyError` subclass) rather than a bare `KeyError`, so "this store let it go" is distinguishable from "this was never here". A read never returns `None` in place of a value.
 

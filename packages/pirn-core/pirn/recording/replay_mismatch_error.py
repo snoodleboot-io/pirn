@@ -18,17 +18,39 @@ class ReplayMismatchError(ReplayError):
     its wiring had moved on since the recording; the served value would simply
     be stale and wrong, with a plausible-looking lineage row to match.
 
+    It is also raised when a knot whose value the recording did not store
+    (PIR-885) is recomputed on replay and produces a different output hash:
+    the knot is nondeterministic, so recomputing cannot stand in for storing.
+
     Attributes:
         knot_id: The knot whose invocation could not be matched.
         source_run_id: The run the replay is reading from.
         reason: Which component of the invocation identity disagreed.
     """
 
-    def __init__(self, *, knot_id: str, source_run_id: str, reason: str) -> None:
+    def __init__(
+        self, *, knot_id: str, source_run_id: str, reason: str, remedy: str | None = None
+    ) -> None:
+        """Describe the mismatch.
+
+        Args:
+            knot_id: The knot whose invocation could not be matched.
+            source_run_id: The run being replayed.
+            reason: What disagreed with the recording.
+            remedy: What the caller can do about it.  Defaults to the advice
+                for a recording that does not describe this computation: run
+                without ``replay=``.
+        """
+        advice = (
+            remedy
+            if remedy is not None
+            else (
+                "Replay refuses to execute the knot instead — re-run without "
+                "`replay=` if live execution is what you want."
+            )
+        )
         super().__init__(
-            f"replay of knot {knot_id!r} against run {source_run_id!r}: {reason}. "
-            "Replay refuses to execute the knot instead — re-run without "
-            "`replay=` if live execution is what you want."
+            f"replay of knot {knot_id!r} against run {source_run_id!r}: {reason}. {advice}"
         )
         self._knot_id = knot_id
         self._source_run_id = source_run_id

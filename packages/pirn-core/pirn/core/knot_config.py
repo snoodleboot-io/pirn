@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pirn.core.concurrency.concurrency_limits import ConcurrencyLimits
 from pirn.core.error_policy import ErrorPolicy
 from pirn.core.knot_retry_policy import KnotRetryPolicy
+from pirn.core.value_retention_mode import ValueRetentionMode
 
 if TYPE_CHECKING:
     pass
@@ -153,4 +154,21 @@ class KnotConfig(BaseModel):
 
     Excluded from ``model_dump``: a retry policy carries callables and, like
     ``timeout``, describes resilience rather than computation.
+    """
+    value_retention: ValueRetentionMode = Field(default=ValueRetentionMode.STORE, exclude=True)
+    """Whether the engine keeps this knot's output in the ``DataStore`` (PIR-885).
+
+    ``STORE`` (the default) puts every successful output into the store, as
+    pirn always has.  ``RECOMPUTE`` skips the write; lineage still records the
+    output hash and marks the value as not stored, and a replay re-executes the
+    knot on its replayed inputs and verifies the new output against that hash.
+    See :class:`~pirn.core.value_retention_mode.ValueRetentionMode`.
+
+    Excluded from ``model_dump``, so it never reaches ``knot_config_hash``.
+    Where a value is kept says nothing about what the knot computes: the same
+    knot on the same inputs yields the same output under either mode.  Hashing
+    it would also make the setting impossible to change on a recorded
+    pipeline — flipping a knot to ``RECOMPUTE`` to save space would stop every
+    earlier recording of it from replaying, and adding the field at all would
+    have changed the hash of every knot and invalidated every recording.
     """

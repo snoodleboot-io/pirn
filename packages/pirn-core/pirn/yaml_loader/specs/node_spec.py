@@ -13,3 +13,5 @@ class NodeSpec(BaseModel):
     tags: list[str] = Field(default_factory=list)
     error_policy: str = "skip_if_parent_failed"
     validate_io: bool = True
+    # "store" or "recompute": KnotConfig.value_retention (PIR-885).
+    value_retention: str = "store"

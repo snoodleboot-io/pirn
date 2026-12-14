@@ -48,6 +48,7 @@ class S3DataStore(CloudObjectStore):
         session: Any = None,
         signer: Signer | None = None,
         allow_unsigned: bool = False,
+        max_value_bytes: int | None = None,
     ) -> None:
         """Initialise the store.
 
@@ -66,11 +67,19 @@ class S3DataStore(CloudObjectStore):
                 ``allow_unsigned=True`` is set.
             allow_unsigned: If ``True``, the store operates without signing.
                 Requires ``PIRN_ALLOW_UNSIGNED=1`` in the environment.
+            max_value_bytes: Largest serialized value, in bytes, the store
+                writes; a larger one is declined and recomputed on replay
+                instead (PIR-885).  ``None`` (the default) for no limit.
 
         Raises:
             ValueError: If signing is not configured correctly.
         """
-        super().__init__(signer=signer, allow_unsigned=allow_unsigned, prefix=prefix)
+        super().__init__(
+            signer=signer,
+            allow_unsigned=allow_unsigned,
+            prefix=prefix,
+            max_value_bytes=max_value_bytes,
+        )
         self._bucket = bucket
         self._region = region
         self._endpoint_url = endpoint_url

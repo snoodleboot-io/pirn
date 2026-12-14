@@ -108,6 +108,17 @@ class RunValueHashes:
             return f"sha256:identity:{uuid.uuid4().hex}"
 
     @staticmethod
+    def is_reproducible(digest: str) -> bool:
+        """True if *digest* would be computed again for an equal value.
+
+        False only for the per-value identity token minted for a value with no
+        content hash at all: recomputing that value can never reproduce its
+        hash, so the engine stores it even when its knot asks to recompute
+        (PIR-885).
+        """
+        return not digest.startswith("sha256:identity:")
+
+    @staticmethod
     def _is_payload(value: object) -> TypeGuard[Payload[Any, Any]]:
         """Narrow to ``Payload[Any, Any]``: any payload type may be emitted."""
         return isinstance(value, Payload)
