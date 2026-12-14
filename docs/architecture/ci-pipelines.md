@@ -20,7 +20,7 @@ flowchart TD
     WR["workspace-resolve<br/>single uv.lock"]:::ind
 
     CH -->|"any == true"| LINT["lint · matrix: affected pkgs<br/>ruff + pyright + install isolation (py3.12)<br/>clean venv → dep-tree closure + no-backend import"]:::job
-    LINT --> TEST["test · matrix: pkg × py3.11, 3.14 on PRs<br/>(all of 3.11–3.14 on main)<br/>pytest (xdist: core, agents, signal) + coverage → Codecov"]:::job
+    LINT --> TEST["test · matrix: pkg × py3.11, 3.14 on PRs<br/>(all of 3.11–3.14 on main)<br/>pytest (xdist: core, agents) + coverage → Codecov"]:::job
     LINT --> SLOW["slow-tests · matrix: affected pkgs<br/>pytest -m slow (py3.12), fails on any skip"]:::job
     CH --> EXT["agents-extras-install · matrix: extras<br/>clean venv → each extra pulls its backends"]:::job
     CH --> UNI["unified<br/>all pkgs installed → -m cross_domain<br/>registry parity / extras isolation"]:::job
@@ -88,9 +88,9 @@ To keep pull requests quick, a few checks run in full only after a merge:
 - **Python versions.** A pull request tests 3.11 and 3.14, the oldest and newest
   supported versions. Pushes to `main`, the weekly re-verify and manual runs test all
   four. A break that shows only on 3.12 or 3.13 turns `main` red on the next merge.
-- **Parallel tests.** `pirn-core`, `pirn-agents` and `pirn-signal` run under
-  `pytest-xdist` with one worker per CPU. The smaller suites run serially, where worker
-  start-up would cost more than it saves.
+- **Parallel tests.** `pirn-core` and `pirn-agents` run under `pytest-xdist` with one
+  worker per CPU. The other suites run serially. `pirn-signal` is excluded because its
+  workers crashed inside librosa's numba code when run in parallel.
 - **TestPyPI.** The TestPyPI dry-run is opt-in. Add the `testpypi` label to a pull
   request that changes packaging, metadata or the publish workflow.
 

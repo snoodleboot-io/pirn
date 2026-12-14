@@ -292,8 +292,8 @@ jobs:
   # CI cost cut: a pull request runs only the supported floor and ceiling, Python
   # 3.11 and 3.14. Push to main, the weekly re-verify and every other event run all
   # four, so a 3.12/3.13-only break still turns main red within one merge. The
-  # three largest suites (core, agents, signal) run under pytest-xdist, one worker
-  # per runner CPU.
+  # two largest suites (core, agents) run under pytest-xdist, one worker per
+  # runner CPU.
   # ===========================================================================
   test:
     name: Test ${{ matrix.package }} (py${{ matrix.python-version }})
@@ -337,10 +337,14 @@ jobs:
             *)           cte="" ;;
           esac
           echo "cte=$cte" >> "$GITHUB_OUTPUT"
-          # The suites big enough to pay back xdist's worker start-up.
+          # The two suites that set the critical path. pirn-signal stays serial:
+          # under xdist its workers segfaulted inside librosa's numba gufuncs
+          # (PR #414, py3.11), most likely several worker processes reading and
+          # writing librosa's on-disk numba cache at once; it is a minute or two
+          # serially, so not worth the risk.
           case "${{ matrix.package }}" in
-            pirn-core|pirn-agents|pirn-signal) xd="-n auto" ;;
-            *)                                 xd="" ;;
+            pirn-core|pirn-agents) xd="-n auto" ;;
+            *)                     xd="" ;;
           esac
           echo "xd=$xd" >> "$GITHUB_OUTPUT"
       - name: Install editable (deps pre-baked) + refresh cross-deps + test tooling
