@@ -56,6 +56,7 @@ from pirn.core.skipped import Skipped
 from pirn.core.transport.data_transport import DataTransport
 from pirn.core.transport.inline_transport import InlineTransport
 from pirn.core.transport.transport_handle import TransportHandle
+from pirn.core.vcs_commit_resolver import VcsCommitResolver
 from pirn.emitters.emitter import Emitter
 from pirn.emitters.emitter_error_policy import EmitterErrorPolicy
 from pirn.engine.admission.admission import Admission
@@ -146,6 +147,9 @@ class Engine:
             actor=actor,
             trigger=request.trigger,
             nesting=nesting,
+            # Off the event loop: git runs at most once per process (and
+            # working directory), on a worker thread.
+            vcs_commit=await VcsCommitResolver.resolve(),
         )
 
         # Wire emitters' on_status to the StatusManager.  Async emitters

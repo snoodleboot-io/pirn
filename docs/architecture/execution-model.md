@@ -47,6 +47,11 @@ The Shed is ephemeral — built fresh for each run, discarded when the run compl
 - `StatusManager` — state machine tracking each knot through PENDING → RUNNING → SUCCEEDED/FAILED/SKIPPED.
 - `ExceptionManager` — registry of `ExceptionRecord`s captured during the run.
 - Lineage accumulator — list of `KnotLineage` records built during execution.
+- `runtime_info` — Python, pirn and cloudpickle versions, platform, and `vcs_commit`, the
+  calling project's git commit. The engine resolves the commit with
+  `VcsCommitResolver.resolve()` before building the context: `git rev-parse` runs on a
+  worker thread, never on the event loop, and only once per process and working
+  directory; later runs reuse the cached answer.
 
 ### Step 5: Emitters subscribed
 
