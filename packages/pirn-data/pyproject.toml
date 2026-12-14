@@ -178,12 +178,16 @@ tests_dir = "tests/"
 runner = ".venv/bin/python -m pytest tests -x -q --no-header"
 
 [tool.pyright]
-# Pin type resolution to the workspace venv (PIR-814). Without venvPath/venv,
-# pyright resolves whichever interpreter the shell happens to hand it -- an
-# active VIRTUAL_ENV, else the bare system python -- so the same source yields
-# different diagnostics depending on where you invoked it from. Pointing it at
-# the workspace root venv makes `cd packages/<pkg> && pyright` reproducible.
-venvPath = "../.."
+# Pin type resolution to this package's own venv (PIR-814, PIR-847). Without
+# venvPath/venv, pyright resolves whichever interpreter the shell happens to hand
+# it -- an active VIRTUAL_ENV, else the bare system python -- so the same source
+# yields different diagnostics depending on where you invoked it from. It used to
+# be the workspace root venv, which no script kept in step with CI: one missing
+# extra there and pyright passes an import it cannot resolve. `packages/<pkg>/.venv`
+# is what `scripts/sync_dev_env.py` builds to match the CI image and
+# `scripts/check_dev_env.py` verifies. In CI no such venv exists and pyright uses
+# the image's interpreter, exactly as it did with the old setting.
+venvPath = "."
 venv = ".venv"
 include = ["pirn_data"]
 # Every module in the package is type-checked in strict mode (PIR-872).

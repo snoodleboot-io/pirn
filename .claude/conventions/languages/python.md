@@ -4,7 +4,7 @@
 Language:             Python 3.11+ (CI matrix runs 3.11-3.14 per package; see .github/workflows/workspace.yml)
 Runtime:              CPython (no PyPy in the test matrix)
 Package Manager:      uv (per-package pyproject.toml; no shared workspace lockfile — see docs/architecture/ci-pipelines.md)
-Linter:               Ruff 0.15.22 (pinned in .pre-commit-config.yaml and workspace.yml; do not bump without updating both)
+Linter:               Ruff 0.15.22 (pinned once, with pyright, in scripts/workspace_packages.py `_ci_requirements`; CI and scripts/sync_dev_env.py install from it)
 Formatter:           Ruff 0.15.22 (ruff format; same pin as the linter)
 Abstract Class Style: interface (NotImplementedError-raising base classes; no abc.ABC, no typing.Protocol for framework interfaces)
 

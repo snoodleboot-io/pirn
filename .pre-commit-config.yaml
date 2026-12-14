@@ -1,10 +1,12 @@
-# Version note (PIR-750): ruff is pinned to v0.15.22 to match the CI pin in
-# .github/workflows/workspace.yml. Staying on 0.15.x is deliberate — 0.16.0 formats
-# markdown code blocks, a ~571-file workspace-wide reformat we have not adopted. The
-# `ruff`/`ruff-format`/`pyright` hooks below run out of `.venv/bin/` (see PIR-856
-# layout note) rather than a pinned separate hook environment, so keeping `.venv`'s
-# ruff/pyright versions aligned with the CI pins is what keeps local and CI in
-# lockstep now — there is no `rev:` to bump here anymore.
+# Version note (PIR-750, PIR-847): ruff and pyright are pinned once, in
+# scripts/workspace_packages.py (`ci-requirements lint`), which CI installs from.
+# Staying on ruff 0.15.x is deliberate — 0.16.0 formats markdown code blocks, a
+# ~571-file workspace-wide reformat we have not adopted. The `ruff`/`ruff-format`/
+# `pyright` hooks below run out of each package's own `packages/<pkg>/.venv/bin/`
+# (see PIR-856 layout note) rather than a pinned separate hook environment. That
+# venv is built by `scripts/sync_dev_env.py <pkg>` from the same declaration CI
+# installs from, and the `dev-env-parity` hook fails the commit when it has drifted
+# — there is no `rev:` to bump here anymore.
 #
 # Layout note (PIR-856): this is a monorepo of `packages/<dist>/<import_pkg>/…`
 # packages, each with its OWN `pyproject.toml` config — there is no shared root
@@ -32,6 +34,16 @@
 repos:
   - repo: local
     hooks:
+      - id: dev-env-parity
+        name: local venv matches what CI installs
+        # PIR-847: a venv missing an extra hides type errors, not just tests — pyright
+        # cannot check an import it cannot resolve. Checks only the packages the commit
+        # touches; offline and under a second each. Fix with
+        # `python3 scripts/sync_dev_env.py <pkg>`.
+        entry: python scripts/check_dev_env.py --paths
+        language: system
+        files: ^packages/[^/]+/
+
       - id: ruff
         name: ruff (per-package config)
         entry: python scripts/precommit_ruff.py check

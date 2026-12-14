@@ -28,6 +28,27 @@ A changed-file list maps to exactly one scope, and no scope ever means "run noth
     scope was an empty affected list and ``any=false``, which skipped every gate job in
     ``.github/workflows/workspace.yml`` — and a skipped job is not a failure, so the
     aggregator went green with zero checks having run.
+
+What a package's CI environment holds (PIR-847)
+-----------------------------------------------
+This class is also the one declaration of what CI installs for a package, read by
+``Dockerfile.ci``, the ``lint``/``test``/``slow-tests`` jobs of
+``.github/workflows/workspace.yml`` and the local ``scripts/sync_dev_env.py`` /
+``scripts/check_dev_env.py`` pair, so a local virtualenv can be held to the same set:
+
+* :meth:`image_extras` — what ``Dockerfile.ci`` bakes into ``pirn-ci-<pkg>``: every
+  extra but the heavy ML ones. The ``lint`` job type-checks in exactly that image.
+* :meth:`test_extras` — the subset the ``test`` job re-installs editable.
+* :meth:`companion_requirements` — the pirn-core connector extras a domain's test
+  suite exercises (the domain image bakes only the domain's own extras).
+* :meth:`ci_requirements` — the pinned linters (``lint``) and the pytest plugins
+  (``test``) the jobs add on top.
+
+Before PIR-847 the heavy-extra set was repeated in ``Dockerfile.ci``, the linter pins
+in four workflow steps and the companion extras in two ``case`` statements, and
+nothing compared a developer's virtualenv with any of them: a local venv without
+``pillow-heif`` let pyright pass code CI rejected, because an unresolved import
+cannot be type-checked.
 """
 
 from __future__ import annotations
@@ -53,6 +74,28 @@ class WorkspacePackages:
     _scope_all: ClassVar[str] = "all-packages"
     _scope_affected: ClassVar[str] = "affected-packages"
     _scope_workspace: ClassVar[str] = "workspace-only"
+    # What the CI jobs install on top of the per-package image (module docstring).
+    # Linters are pinned (PIR-750): an unpinned install silently rolled ruff to 0.16.0,
+    # whose markdown code-block formatting reddened `format --check` with no source
+    # change, and a new pyright release can add checks that redden an unrelated PR.
+    # The pytest plugins are deliberately unpinned, as they always were in CI.
+    _ci_requirements: ClassVar[dict[str, tuple[str, ...]]] = {
+        "lint": ("ruff==0.15.22", "pyright==1.1.411"),
+        "test": (
+            "pytest",
+            "pytest-asyncio",
+            "pytest-cov",
+            "pytest-timeout",
+            "pytest-xdist",
+            "anyio",
+        ),
+    }
+    # pirn-core connector extras some domain test suites exercise: the per-package image
+    # bakes only that domain's own extras, not core's.
+    _companion_requirements: ClassVar[dict[str, tuple[str, ...]]] = {
+        "pirn-data": ("pirn-core[sqlite]",),
+        "pirn-agents": ("pirn-core[http]",),
+    }
 
     def __init__(self, repo_root: Path) -> None:
         self._projects: dict[str, dict[str, object]] = {}
@@ -77,9 +120,7 @@ class WorkspacePackages:
 
     def pirn_dependencies(self, package: str) -> list[str]:
         """Direct hard dependencies of ``package`` that are workspace packages."""
-        requirements = self._require(package).get("dependencies", [])
-        assert isinstance(requirements, list)
-        names = (self._requirement_name(str(r)) for r in requirements)
+        names = (self._requirement_name(r) for r in self.dependencies(package))
         return sorted(name for name in names if name in self._projects)
 
     def closure(self, package: str, *, include_self: bool = True) -> list[str]:
@@ -98,17 +139,87 @@ class WorkspacePackages:
     def version(self, package: str) -> str:
         return str(self._require(package)["version"])
 
-    def test_extras(self, package: str) -> list[str]:
+    def _optional(self, package: str) -> dict[str, list[str]]:
         optional = self._require(package).get("optional-dependencies", {})
         assert isinstance(optional, dict)
-        extras: list[str] = []
-        for extra, requirements in optional.items():
-            if extra in self._heavy_extras:
-                continue
-            if any(self._requirement_name(str(r)) in self._projects for r in requirements):
-                continue
-            extras.append(str(extra))
-        return extras
+        return {str(extra): [str(r) for r in reqs] for extra, reqs in optional.items()}
+
+    def dependencies(self, package: str) -> list[str]:
+        """``package``'s hard requirements, verbatim from its ``pyproject.toml``."""
+        requirements = self._require(package).get("dependencies", [])
+        assert isinstance(requirements, list)
+        return [str(r) for r in requirements]
+
+    def extra_requirements(self, package: str, extra: str) -> list[str]:
+        """The requirements ``package[extra]`` adds, verbatim from its ``pyproject.toml``."""
+        optional = self._optional(package)
+        if extra not in optional:
+            raise KeyError(f"{package} declares no extra {extra!r}; known: {sorted(optional)}")
+        return optional[extra]
+
+    def image_extras(self, package: str) -> list[str]:
+        """The extras ``Dockerfile.ci`` bakes into ``pirn-ci-<package>``: all but heavy ML."""
+        return [extra for extra in self._optional(package) if extra not in self._heavy_extras]
+
+    def test_extras(self, package: str) -> list[str]:
+        """:meth:`image_extras` minus any extra that pulls another pirn distribution.
+
+        The ``test`` job installs these editable; a pirn-pulling extra (core's
+        ``all-domains``) would resolve that distribution from the index, not this build.
+        """
+        return [
+            extra
+            for extra in self.image_extras(package)
+            if not self.extra_pirn_distributions(package, extra)
+        ]
+
+    def extra_pirn_distributions(self, package: str, extra: str) -> list[str]:
+        """The workspace distributions ``package[extra]`` names directly."""
+        names = (self._requirement_name(r) for r in self.extra_requirements(package, extra))
+        return sorted({name for name in names if name in self._projects})
+
+    def companion_requirements(self, package: str) -> list[str]:
+        """Other packages' extras the ``test`` job installs next to ``package``."""
+        self._require(package)
+        return list(self._companion_requirements.get(package, ()))
+
+    def ci_requirements(self, kind: str) -> list[str]:
+        """The tool requirements a CI job of ``kind`` (``lint`` or ``test``) installs."""
+        if kind not in self._ci_requirements:
+            raise KeyError(
+                f"unknown CI requirement set {kind!r}; known: {sorted(self._ci_requirements)}"
+            )
+        return list(self._ci_requirements[kind])
+
+    def ci_requirement_kinds(self) -> list[str]:
+        return sorted(self._ci_requirements)
+
+    def environment_distributions(self, package: str) -> list[str]:
+        """Every workspace distribution installed in ``package``'s CI environment.
+
+        Its own dependency closure, plus whatever its image extras and companion
+        requirements pull (pirn-core's image bakes ``all-domains``, so every domain is
+        installed next to it), each with its own closure.
+        """
+        roots = [package]
+        for extra in self.image_extras(package):
+            roots.extend(self.extra_pirn_distributions(package, extra))
+        roots.extend(self._requirement_name(r) for r in self.companion_requirements(package))
+        found: set[str] = set()
+        for root in roots:
+            found.update(self.closure(root))
+        return sorted(found)
+
+    def wheel(self, package: str, dist: Path) -> Path:
+        """This build's one wheel for ``package`` in ``dist``."""
+        stem = package.replace("-", "_")
+        version = self.version(package)
+        found = sorted(dist.glob(f"{stem}-{version}-*.whl"))
+        if len(found) != 1:
+            raise FileNotFoundError(
+                f"expected exactly one {stem}-{version}-*.whl in {dist}, found {found}"
+            )
+        return found[0]
 
     @classmethod
     def touched_packages(cls, changed: Iterable[str]) -> set[str]:
@@ -162,17 +273,7 @@ class WorkspacePackages:
         }
 
     def closure_wheels(self, package: str, dist: Path, *, include_self: bool = True) -> list[Path]:
-        wheels: list[Path] = []
-        for name in self.closure(package, include_self=include_self):
-            stem = name.replace("-", "_")
-            version = self.version(name)
-            found = sorted(dist.glob(f"{stem}-{version}-*.whl"))
-            if len(found) != 1:
-                raise FileNotFoundError(
-                    f"expected exactly one {stem}-{version}-*.whl in {dist}, found {found}"
-                )
-            wheels.extend(found)
-        return wheels
+        return [self.wheel(name, dist) for name in self.closure(package, include_self=include_self)]
 
 
 if __name__ == "__main__":

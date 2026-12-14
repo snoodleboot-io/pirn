@@ -31,9 +31,15 @@ from gatekit.package_root_locator import PackageRootLocator
 class PrecommitPyright:
     """Run ``pyright`` from inside every workspace package the staged files touch."""
 
-    _pyright_path: ClassVar[Path] = (
-        Path(__file__).resolve().parents[1] / ".venv" / "bin" / "pyright"
-    )
+    # Each package's pyright resolves imports against `packages/<pkg>/.venv` (its
+    # `[tool.pyright]` venv, PIR-847), and that venv carries CI's pinned pyright.
+    _venv_tool: ClassVar[Path] = Path(".venv") / "bin" / "pyright"
+
+    @staticmethod
+    def pyright_for(root: Path) -> str:
+        """The package venv's pyright when it exists, else whichever is on ``PATH``."""
+        executable = root / PrecommitPyright._venv_tool
+        return str(executable) if executable.exists() else "pyright"
 
     @staticmethod
     def unique_package_roots(files: list[str]) -> tuple[list[Path], list[str]]:
@@ -64,11 +70,9 @@ class PrecommitPyright:
                 file=sys.stderr,
             )
 
-        executable = PrecommitPyright._pyright_path
-        pyright = str(executable) if executable.exists() else "pyright"
         exit_code = 0
         for root in sorted(roots):
-            result = subprocess.run([pyright], cwd=root)
+            result = subprocess.run([PrecommitPyright.pyright_for(root)], cwd=root)
             exit_code = exit_code or result.returncode
 
         return exit_code
