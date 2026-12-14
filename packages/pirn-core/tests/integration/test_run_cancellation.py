@@ -38,6 +38,32 @@ from pirn.tapestry import Tapestry
 pytestmark = pytest.mark.timeout(60)
 
 
+class _KnotLog(dict[str, list[str]]):
+    """What the blocking knots started, were cancelled in and finished.
+
+    A dict keyed by event, so assertions read ``log["started"]``.  Every
+    :meth:`record` also wakes :meth:`wait_started`, so a test cancels once the
+    run has reached its knot rather than after a guessed interval: under load
+    a fixed ``asyncio.sleep`` could expire first and the test then cancelled a
+    run that had not started (PIR-883).
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._changed = asyncio.Event()
+
+    def record(self, event: str, knot_id: str) -> None:
+        self.setdefault(event, []).append(knot_id)
+        self._changed.set()
+
+    async def wait_started(self, count: int = 1, timeout: float = 20.0) -> None:
+        """Return once ``count`` knots have started; fail after ``timeout`` seconds."""
+        async with asyncio.timeout(timeout):
+            while len(self.get("started", [])) < count:
+                self._changed.clear()
+                await self._changed.wait()
+
+
 class _Blocking(Knot):
     """Blocks until cancelled, logging what it started, cancelled and finished.
 
@@ -46,40 +72,40 @@ class _Blocking(Knot):
     its cleanup ran" from "the knot is still sitting on the loop".
     """
 
-    def __init__(self, *, log: dict[str, list[str]], **kwargs: Any) -> None:
+    def __init__(self, *, log: _KnotLog, **kwargs: Any) -> None:
         self._log = log
         super().__init__(**kwargs)
 
     async def process(self, x: int, **_: Any) -> int:
-        self._log.setdefault("started", []).append(self.knot_id)
+        self._log.record("started", self.knot_id)
         try:
             await asyncio.sleep(30)
         except asyncio.CancelledError:
-            self._log.setdefault("cancelled", []).append(self.knot_id)
+            self._log.record("cancelled", self.knot_id)
             raise
-        self._log.setdefault("finished", []).append(self.knot_id)
+        self._log.record("finished", self.knot_id)
         return x
 
 
 class _BlockingSource(Source):
     """``_Blocking`` with no inputs, for a loop iteration's inner tapestry."""
 
-    def __init__(self, *, log: dict[str, list[str]], **kwargs: Any) -> None:
+    def __init__(self, *, log: _KnotLog, **kwargs: Any) -> None:
         self._log = log
         super().__init__(**kwargs)
 
     async def process(self, **_: Any) -> int:
-        self._log.setdefault("started", []).append(self.knot_id)
+        self._log.record("started", self.knot_id)
         try:
             await asyncio.sleep(30)
         except asyncio.CancelledError:
-            self._log.setdefault("cancelled", []).append(self.knot_id)
+            self._log.record("cancelled", self.knot_id)
             raise
-        self._log.setdefault("finished", []).append(self.knot_id)
+        self._log.record("finished", self.knot_id)
         return 1
 
 
-def _blocking_run(log: dict[str, list[str]], *, history: InMemoryHistory | None = None) -> Tapestry:
+def _blocking_run(log: _KnotLog, *, history: InMemoryHistory | None = None) -> Tapestry:
     tapestry = Tapestry(history=history) if history is not None else Tapestry()
     with tapestry:
         upstream = Parameter("x", int, default=1, _config=KnotConfig(id="up"))
@@ -90,13 +116,17 @@ def _blocking_run(log: dict[str, list[str]], *, history: InMemoryHistory | None 
 async def test_an_outer_wait_for_around_a_blocked_run_raises_timeout_error() -> None:
     # Arrange: the ticket's acceptance test.  A swallowed cancellation makes
     # the blocked knot "finish" with an Err, so wait_for returns a failed
-    # RunResult and never raises.
-    log: dict[str, list[str]] = {}
+    # RunResult and never raises.  The run starts first and the deadline is
+    # put around it once the knot is blocked: a deadline that also had to
+    # cover reaching the knot could expire before it on a loaded runner.
+    log = _KnotLog()
     tapestry = _blocking_run(log)
+    run = asyncio.create_task(tapestry.run())
+    await log.wait_started()
 
     # Act / Assert
     with pytest.raises(TimeoutError):
-        await asyncio.wait_for(tapestry.run(), timeout=0.1)
+        await asyncio.wait_for(run, timeout=0.1)
     assert log["started"] == ["blocked"]
     assert log["cancelled"] == ["blocked"]
     assert "finished" not in log
@@ -104,10 +134,10 @@ async def test_an_outer_wait_for_around_a_blocked_run_raises_timeout_error() -> 
 
 async def test_cancelling_the_task_running_a_run_propagates_to_the_awaiter() -> None:
     # Arrange
-    log: dict[str, list[str]] = {}
+    log = _KnotLog()
     tapestry = _blocking_run(log)
     task = asyncio.create_task(tapestry.run())
-    await asyncio.sleep(0.05)
+    await log.wait_started()
 
     # Act
     task.cancel()
@@ -123,11 +153,11 @@ async def test_a_cancelled_run_records_no_err_for_the_knot() -> None:
     # Arrange: a cancelled run never completes, so it persists nothing -- no
     # RunResult, no lineage row, and in particular no Err that would read like
     # the knot failed on its own.
-    log: dict[str, list[str]] = {}
+    log = _KnotLog()
     history = InMemoryHistory()
     tapestry = _blocking_run(log, history=history)
     task = asyncio.create_task(tapestry.run())
-    await asyncio.sleep(0.05)
+    await log.wait_started()
 
     # Act
     task.cancel()
@@ -140,7 +170,7 @@ async def test_a_cancelled_run_records_no_err_for_the_knot() -> None:
 
 
 class _BlockingSub(SubTapestry):
-    def __init__(self, *, log: dict[str, list[str]], **kwargs: Any) -> None:
+    def __init__(self, *, log: _KnotLog, **kwargs: Any) -> None:
         self._log = log
         super().__init__(**kwargs)
 
@@ -151,12 +181,12 @@ class _BlockingSub(SubTapestry):
 
 async def test_cancellation_through_a_sub_tapestry_winds_the_inner_run_down() -> None:
     # Arrange
-    log: dict[str, list[str]] = {}
+    log = _KnotLog()
     with Tapestry() as tapestry:
         upstream = Parameter("x", int, default=1, _config=KnotConfig(id="up"))
         _BlockingSub(x=upstream, log=log, _config=KnotConfig(id="sub"))
     task = asyncio.create_task(tapestry.run())
-    await asyncio.sleep(0.1)
+    await log.wait_started()
     assert log["started"] == ["inner_blocked"]
 
     # Act
@@ -178,7 +208,7 @@ async def test_a_sub_tapestry_timeout_is_recorded_as_a_knot_timeout_error() -> N
     # ``TimeoutError``, and the run records the inner deadlock as
     # ``Err(CancelledError)`` -- a knot that reported its own cancellation --
     # instead of the timeout that actually happened.
-    log: dict[str, list[str]] = {}
+    log = _KnotLog()
     with Tapestry() as tapestry:
         upstream = Parameter("x", int, default=1, _config=KnotConfig(id="up"))
         _BlockingSub(x=upstream, log=log, _config=KnotConfig(id="sub", timeout=0.1))
@@ -196,7 +226,7 @@ async def test_a_sub_tapestry_timeout_is_recorded_as_a_knot_timeout_error() -> N
 class _BlockingLoop(LoopSubTapestry[int]):
     """A loop whose every iteration blocks forever."""
 
-    def __init__(self, *, log: dict[str, list[str]], **kwargs: Any) -> None:
+    def __init__(self, *, log: _KnotLog, **kwargs: Any) -> None:
         self._log = log
         super().__init__(**kwargs)
 
@@ -213,12 +243,12 @@ class _BlockingLoop(LoopSubTapestry[int]):
 
 async def test_cancellation_through_a_loop_sub_tapestry_iteration_propagates() -> None:
     # Arrange
-    log: dict[str, list[str]] = {}
+    log = _KnotLog()
     with Tapestry() as tapestry:
         upstream = Parameter("state", int, default=0, _config=KnotConfig(id="seed"))
         _BlockingLoop(state=upstream, log=log, _config=KnotConfig(id="loop"))
     task = asyncio.create_task(tapestry.run())
-    await asyncio.sleep(0.1)
+    await log.wait_started()
     assert log["started"] == ["iter_0"]
 
     # Act
@@ -232,14 +262,14 @@ async def test_cancellation_through_a_loop_sub_tapestry_iteration_propagates() -
 
 
 class _CountingBlocking(Knot):
-    """Counts its attempts, then blocks until cancelled."""
+    """Logs each attempt as ``started``, then blocks until cancelled."""
 
-    def __init__(self, *, attempts: list[str], **kwargs: Any) -> None:
-        self._attempts = attempts
+    def __init__(self, *, log: _KnotLog, **kwargs: Any) -> None:
+        self._log = log
         super().__init__(**kwargs)
 
     async def process(self, x: int, **_: Any) -> int:
-        self._attempts.append(self.knot_id)
+        self._log.record("started", self.knot_id)
         await asyncio.sleep(30)
         return x
 
@@ -248,36 +278,34 @@ async def test_retry_does_not_reattempt_after_a_cancellation() -> None:
     # Arrange: a retry policy re-dispatches an Err.  A cancellation recorded as
     # an Err would be retried -- up to max_attempts fresh attempts of a knot
     # whose run is already being torn down.
-    attempts: list[str] = []
+    log = _KnotLog()
     policy = KnotRetryPolicy(max_attempts=5, base_delay=0.0, max_delay=0.0, jitter=False)
     with Tapestry() as tapestry:
         upstream = Parameter("x", int, default=1, _config=KnotConfig(id="up"))
-        _CountingBlocking(
-            x=upstream, attempts=attempts, _config=KnotConfig(id="flaky", retry=policy)
-        )
+        _CountingBlocking(x=upstream, log=log, _config=KnotConfig(id="flaky", retry=policy))
     task = asyncio.create_task(tapestry.run())
-    await asyncio.sleep(0.05)
+    await log.wait_started()
 
     # Act
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
 
-    # Assert
+    # Assert: a short grace period in which a wrongful re-attempt would land.
     await asyncio.sleep(0.1)
-    assert attempts == ["flaky"]
+    assert log["started"] == ["flaky"]
 
 
 async def test_a_cancelled_fan_out_winds_every_element_down() -> None:
     # Arrange: asyncio.wait does not cancel what it waits on when the waiter is
     # cancelled, so every element used to be left orphaned on the loop, still
     # running its process() after the run had already raised.
-    log: dict[str, list[str]] = {}
+    log = _KnotLog()
     with Tapestry() as tapestry:
         upstream = Parameter("x", list, default=[1, 2, 3], _config=KnotConfig(id="up"))
         _Blocking(x=Map(upstream), log=log, _config=KnotConfig(id="elements"))
     task = asyncio.create_task(tapestry.run())
-    await asyncio.sleep(0.05)
+    await log.wait_started(3)
     assert log["started"] == ["elements"] * 3
 
     # Act

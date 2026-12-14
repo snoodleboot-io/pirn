@@ -168,6 +168,15 @@ async def tally_replay(iterations: int) -> dict[str, int]:
 
 def main(scenario: str, iterations: int) -> dict[str, int]:
     """Dispatch ``scenario`` and return its tally."""
+    # Every loop body runs a full ``gc.collect()``. Unfrozen, each one walks
+    # the whole import-time heap (pirn, pydantic, ...: ~64k tracked objects),
+    # about 0.1 s under CI-like load, which made a 200-iteration loop take
+    # 22-36 s and pushed the slowest past the parent's timeout. Freezing
+    # moves that heap to the permanent generation, so a collection visits
+    # only what the loop itself allocated. Allocation, and so address reuse,
+    # is unaffected: the reuse rate stays ~99%, and every loop finishes in
+    # well under a second (PIR-883).
+    gc.freeze()
     if scenario == "tool_replay":
         return asyncio.run(tally_replay(iterations))
     steps: dict[str, Callable[[], tuple[bool, bool]]] = {

@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from pirn.backends.base.knot_registration_notice import KnotRegistrationNotice
+from pirn.backends.base.pending_registrations import PendingRegistrations
 from pirn.backends.base.subscribable_store import SubscribableStore
 from pirn.backends.base.tapestry_snapshot import TapestrySnapshot
 from pirn.backends.base.tapestry_store import TapestryStore
@@ -53,7 +54,7 @@ class ValKeyStore(TapestryStore, SubscribableStore):
         """
         self._client = LazyClient(client=client, config=config)
         self._live: dict[str, Knot] = {}
-        self._pending_register_tasks: list[Any] = []
+        self._pending_registrations = PendingRegistrations("ValKeyStore")
         self._subscribers: dict[int, Callable[[Any], None]] = {}
         self._next_token: int = 0
         self._listener_task: asyncio.Task[None] | None = None
@@ -105,7 +106,9 @@ class ValKeyStore(TapestryStore, SubscribableStore):
         If no event loop is running the registration is executed synchronously
         via ``asyncio.run``.  If a loop is already running the in-process dict
         is updated immediately and the ValKey write is scheduled as a
-        background task.
+        background task.  The store holds that task until :meth:`close`,
+        which raises if the write failed; the failure is also logged as soon
+        as it happens.
 
         Args:
             knot: The knot to register.
@@ -125,7 +128,7 @@ class ValKeyStore(TapestryStore, SubscribableStore):
         except RuntimeError:
             asyncio.run(self.aregister(knot))
             return
-        self._pending_register_tasks.append(asyncio.ensure_future(self.aregister(knot)))
+        self._pending_registrations.schedule(knot.knot_id, self.aregister(knot))
 
     def get(self, knot_id: str) -> Knot | None:
         """Return the in-process ``Knot`` for ``knot_id``, or ``None``.
@@ -265,16 +268,32 @@ class ValKeyStore(TapestryStore, SubscribableStore):
             # own.
             await sub_client.close()
 
-    async def close(self) -> None:
-        """Drain pending register tasks, cancel the listener, and close the client."""
-        if self._pending_register_tasks:
-            await asyncio.gather(*self._pending_register_tasks, return_exceptions=True)
-            self._pending_register_tasks.clear()
-        if self._listener_task is not None and not self._listener_task.done():
-            self._listener_task.cancel()
-            try:
-                await self._listener_task
-            except asyncio.CancelledError:
-                pass
-            self._listener_task = None
-        await self._client.close()
+    async def close(self, *, drain_timeout: float | None = 30.0) -> None:
+        """Finish pending registrations, cancel the listener, and close the client.
+
+        Background registrations scheduled by :meth:`register` are awaited
+        first, for at most ``drain_timeout`` seconds; any still running then
+        are cancelled and reported.  The listener and client are released whether
+        or not one of them failed, and also if this is cancelled, in which
+        case the writes keep running and a later ``close()`` reports them.
+
+        Args:
+            drain_timeout: Seconds to wait for pending registrations, or
+                ``None`` to wait as long as they take.
+
+        Raises:
+            KnotRegistrationError: If a background registration failed, did
+                not finish within ``drain_timeout``, or was scheduled on
+                another event loop and had not finished.
+        """
+        try:
+            await self._pending_registrations.drain(drain_timeout)
+        finally:
+            if self._listener_task is not None and not self._listener_task.done():
+                self._listener_task.cancel()
+                try:
+                    await self._listener_task
+                except asyncio.CancelledError:
+                    pass
+                self._listener_task = None
+            await self._client.close()

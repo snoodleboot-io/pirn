@@ -275,3 +275,49 @@ async def test_postgres_store_register_raises_on_id_conflict_different_instance(
     # Registering p2 (different instance, same id) must raise.
     with pytest.raises(ValueError, match="conflict"):
         await store3.aregister(p2)
+
+
+async def test_postgres_store_register_in_a_running_loop_persists_by_close(pg_pool):
+    """``register()`` inside a running loop writes in the background.
+
+    ``close()`` waits for that write, so the row exists once it returns.
+    """
+    from pirn.backends.postgres.postgres_store import PostgresStore
+
+    # Arrange
+    store = PostgresStore(pool=pg_pool)
+    store.register(Parameter("x", int, _config=KnotConfig(id="bg")))
+
+    # Act
+    await store.close()
+
+    # Assert
+    async with pg_pool.acquire() as conn:
+        row = await conn.fetchrow("SELECT knot_id FROM knots WHERE knot_id = 'bg'")
+    assert row is not None
+
+
+async def test_postgres_store_background_register_failure_raises_from_close(pg_pool):
+    """A background write the server rejects surfaces from ``close()``.
+
+    It used to be a fire-and-forget task whose exception nobody read.
+    """
+    import asyncpg
+
+    from pirn.backends.postgres.postgres_store import PostgresStore
+    from pirn.exceptions.knot_registration_error import KnotRegistrationError
+
+    # Arrange: the table the write targets is gone, so the server rejects it.
+    store = PostgresStore(pool=pg_pool)
+    await store._ensure_init()
+    async with pg_pool.acquire() as conn:
+        await conn.execute("DROP TABLE knots")
+    store.register(Parameter("x", int, _config=KnotConfig(id="lost")))
+
+    # Act
+    with pytest.raises(KnotRegistrationError) as raised:
+        await store.close()
+
+    # Assert
+    assert raised.value.knot_ids == ["lost"]
+    assert isinstance(raised.value.__cause__, asyncpg.UndefinedTableError)
