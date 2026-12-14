@@ -228,11 +228,12 @@ jobs:
           # with no source change. pyright is pinned for the same determinism reason —
           # a new release can add checks and redden an unrelated PR. Staying on ruff
           # 0.15.x is deliberate: adopting 0.16.0's markdown formatting is a ~571-file
-          # workspace-wide reformat of questionable value, not bundled here. Keep these
-          # aligned with .pre-commit-config.yaml.
+          # workspace-wide reformat of questionable value, not bundled here. The pins
+          # are declared once, in scripts/workspace_packages.py (PIR-847), which the
+          # local scripts/sync_dev_env.py installs from too.
           uv pip install --system --find-links dist/ ${{ steps.pkg.outputs.xr }} \
             ${{ steps.pkg.outputs.deps }} \
-            -e "packages/${{ matrix.package }}" 'ruff==0.15.22' 'pyright==1.1.411'
+            -e "packages/${{ matrix.package }}" $(python3 scripts/workspace_packages.py ci-requirements lint)
       - name: Ruff lint + format (package's own config)
         # Run from INSIDE the package, like the pyright step below (PIR-760).
         # Ruff infers first-party packages from the working directory: invoked
@@ -330,13 +331,9 @@ jobs:
           echo "deps=$deps" >> "$GITHUB_OUTPUT"
           echo "xr=$xr" >> "$GITHUB_OUTPUT"
           # Core connector extras some domain test suites exercise (the per-package
-          # image bakes only that domain's own extras, not core's).
-          case "${{ matrix.package }}" in
-            pirn-data)   cte="pirn-core[sqlite]" ;;
-            pirn-agents) cte="pirn-core[http]" ;;
-            *)           cte="" ;;
-          esac
-          echo "cte=$cte" >> "$GITHUB_OUTPUT"
+          # image bakes only that domain's own extras, not core's). Declared in
+          # scripts/workspace_packages.py (PIR-847).
+          echo "cte=$(python3 scripts/workspace_packages.py companion-requirements "$p")" >> "$GITHUB_OUTPUT"
           # The two suites that set the critical path. pirn-signal stays serial:
           # under xdist its workers segfaulted inside librosa's numba gufuncs
           # (PR #414, py3.11), most likely several worker processes reading and
@@ -355,7 +352,7 @@ jobs:
           uv pip install --system --find-links dist/ ${{ steps.spec.outputs.xr }} \
             ${{ steps.spec.outputs.deps }} \
             -e "${{ steps.spec.outputs.spec }}" ${{ steps.spec.outputs.cte }} \
-            pytest pytest-asyncio pytest-cov pytest-timeout pytest-xdist anyio
+            $(python3 scripts/workspace_packages.py ci-requirements test)
       - name: Run tests (own config) + per-package coverage
         run: |
           cd packages/${{ matrix.package }}
@@ -407,12 +404,7 @@ jobs:
           xr=""; for d in $(python3 scripts/workspace_packages.py closure "$p" --exclude-self); do xr="$xr --reinstall-package $d"; done
           echo "deps=$deps" >> "$GITHUB_OUTPUT"
           echo "xr=$xr" >> "$GITHUB_OUTPUT"
-          case "$p" in
-            pirn-data)   cte="pirn-core[sqlite]" ;;
-            pirn-agents) cte="pirn-core[http]" ;;
-            *)           cte="" ;;
-          esac
-          echo "cte=$cte" >> "$GITHUB_OUTPUT"
+          echo "cte=$(python3 scripts/workspace_packages.py companion-requirements "$p")" >> "$GITHUB_OUTPUT"
       - name: Install a JVM for the Spark slow tests
         # pirn-data's slow suite boots a local SparkSession (the `spark` extra);
         # pyspark needs a Java runtime the base image does not carry.
@@ -430,7 +422,7 @@ jobs:
           uv pip install --system --find-links dist/ ${{ steps.spec.outputs.xr }} \
             ${{ steps.spec.outputs.deps }} \
             -e "${{ steps.spec.outputs.spec }}" ${{ steps.spec.outputs.cte }} \
-            pytest pytest-asyncio pytest-timeout anyio
+            $(python3 scripts/workspace_packages.py ci-requirements test)
       - name: Run slow tests (fail on any failure or skip)
         run: |
           # GitHub runs bash with -e; turn it off so exit code 5 (nothing collected) is inspected.
@@ -581,7 +573,7 @@ jobs:
         # error rather than a pass — so without them the gate exits 2 and the job
         # fails for the wrong reason. Same pins as the lint job, for the same
         # determinism: an unpinned linter reddens unrelated pull requests.
-        run: python -m pip install --no-cache-dir 'ruff==0.15.22' 'pyright==1.1.411'
+        run: python -m pip install --no-cache-dir $(python3 scripts/workspace_packages.py ci-requirements lint)
       - name: House-convention AST gate (PIR-856)
         # Source-only (packages/*/pirn*/**/*.py; tests/ excluded). No baseline:
         # any finding of any rule fails. Needs the linters installed above.
@@ -645,12 +637,12 @@ jobs:
         run: >
           python scripts/check_doc_imports.py
           AGENTIC_USE.md AGENTIC_USE_SPEC.md README.md docs examples/README.md packages
-      - name: Install ruff (pinned, same version as the lint job)
+      - name: Install the pinned linters (same versions as the lint job)
         # Same pin and same reason as the `lint` job (PIR-750): an unpinned install
         # silently rolled ruff to 0.16.0, whose new markdown code-block formatting
-        # reddened `format --check` with no source change. Keep aligned with the lint
-        # job and .pre-commit-config.yaml.
-        run: uv pip install --system 'ruff==0.15.22'
+        # reddened `format --check` with no source change. The pin is declared once,
+        # in scripts/workspace_packages.py (PIR-847).
+        run: uv pip install --system $(python3 scripts/workspace_packages.py ci-requirements lint)
       - name: Ruff lint + format (scripts/)
         # Run from INSIDE the tree, like the per-package lint job (PIR-760): ruff infers
         # first-party packages from the working directory and this repo has no root

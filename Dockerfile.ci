@@ -61,15 +61,19 @@ ENV UV_PYTHON_PREFERENCE=only-system
 #     the system environment. The matching lint/test job (pirn-ci-<x>) then
 #     re-installs the package editable in milliseconds — every third-party and
 #     cross-package dep is already present and compiled.
+#   * Which extras that is comes from `scripts/workspace_packages.py image-extras`,
+#     the one declaration CI and the local `scripts/sync_dev_env.py` share (PIR-847);
+#     it used to be an inline copy of the heavy-extra list here.
 ARG PACKAGE=""
 COPY packages/ /opt/src/packages/
+COPY scripts/workspace_packages.py scripts/workspace_packages_cli.py /opt/src/scripts/
 WORKDIR /opt/src
 RUN set -eux; \
     if [ -n "${PACKAGE}" ]; then \
       for p in pirn-core pirn-signal pirn-data pirn-ml pirn-agents pirn-health pirn-oilgas; do \
         uv build "packages/$p" -o /tmp/wh; \
       done; \
-      extras=$(python3 -c "import tomllib;d=tomllib.load(open('packages/${PACKAGE}/pyproject.toml','rb'));print(','.join(k for k in d.get('project',{}).get('optional-dependencies',{}) if k not in {'pytorch','tensorflow','tflite'}))"); \
+      extras=$(python3 scripts/workspace_packages.py image-extras "${PACKAGE}"); \
       spec="${PACKAGE}"; [ -n "${extras}" ] && spec="${PACKAGE}[${extras}]"; \
       uv pip install --system --find-links /tmp/wh "${spec}"; \
     fi; \

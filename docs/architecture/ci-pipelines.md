@@ -62,6 +62,18 @@ import/code-block gate (`scripts/check_doc_imports.py`) and `ruff check` +
 `ruff format --check` over `scripts/` and `examples/`, each run from inside its own
 directory against its own `ruff.toml`. Neither had ever run in CI.
 
+### What each package's environment holds, and the local copy
+
+`scripts/workspace_packages.py` is the one declaration of what CI installs for a
+package (PIR-847). `Dockerfile.ci` bakes `image-extras` (every extra but the heavy ML
+ones) into `pirn-ci-<pkg>`. The `lint` job adds `ci-requirements lint` (the pinned
+ruff and pyright). The `test` and `slow-tests` jobs add `test-extras`,
+`companion-requirements` and `ci-requirements test` (the pytest plugins).
+`scripts/sync_dev_env.py <pkg>` builds `packages/<pkg>/.venv` from the same
+declaration, and `scripts/check_dev_env.py <pkg>` fails when a venv has drifted from
+it. Each package's `[tool.pyright]` reads that venv, so a local pyright run resolves
+the same imports CI's does. See [The local gate](../contributing/local-gate.md).
+
 ```mermaid
 flowchart LR
     subgraph diff["a changed file..."]

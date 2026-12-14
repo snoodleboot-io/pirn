@@ -43,7 +43,8 @@ class PrecommitRuff:
     """Run ``ruff`` once per workspace package the staged files belong to."""
 
     _repo_root: ClassVar[Path] = Path(__file__).resolve().parents[1]
-    _ruff_path: ClassVar[Path] = Path(__file__).resolve().parents[1] / ".venv" / "bin" / "ruff"
+    # The package's own venv carries CI's pinned ruff (scripts/sync_dev_env.py, PIR-847).
+    _venv_tool: ClassVar[Path] = Path(".venv") / "bin" / "ruff"
     _modes: ClassVar[tuple[str, ...]] = ("check", "format")
 
     @staticmethod
@@ -58,6 +59,12 @@ class PrecommitRuff:
             else:
                 groups.setdefault(root, []).append(name)
         return groups, unmatched
+
+    @staticmethod
+    def ruff_for(root: Path) -> str:
+        """The package venv's ruff when it exists, else whichever is on ``PATH``."""
+        executable = root / PrecommitRuff._venv_tool
+        return str(executable) if executable.exists() else "ruff"
 
     @staticmethod
     def main(argv: list[str]) -> int:
@@ -75,7 +82,6 @@ class PrecommitRuff:
                 file=sys.stderr,
             )
 
-        ruff = str(PrecommitRuff._ruff_path) if PrecommitRuff._ruff_path.exists() else "ruff"
         exit_code = 0
         for pkg_root, pkg_files in sorted(groups.items()):
             config = pkg_root / "pyproject.toml"
@@ -86,7 +92,7 @@ class PrecommitRuff:
                 )
                 exit_code = 2
                 continue
-            cmd = [ruff, mode, "--config", str(config)]
+            cmd = [PrecommitRuff.ruff_for(pkg_root), mode, "--config", str(config)]
             if mode == "check":
                 cmd.append("--fix")
             cmd.extend(pkg_files)
