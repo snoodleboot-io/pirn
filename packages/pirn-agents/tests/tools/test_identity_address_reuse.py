@@ -44,8 +44,11 @@ def test_freed_provider_hash_never_reappears_for_a_new_provider_at_its_address()
 def test_replay_never_serves_a_tool_built_after_the_recorded_one_was_freed() -> None:
     # Arrange — record a ToolInvocation with tool A, free it, replay with tool B.
 
-    # Act
-    tally = IdentityReuseSubprocess.run("tool_replay", 100)
+    # Act — 50 iterations: each is three tapestry runs (record, replay, and
+    # the tool's own sub-run), and reuse lands on ~99% of them, so the loop
+    # still sees ~50 chances to serve A's result to B; the regression it
+    # guards does so on every reuse.
+    tally = IdentityReuseSubprocess.run("tool_replay", 50)
 
     # Assert — a collision here means replay SERVED A's recorded result to B.
     assert tally["reuses"] > 0, f"no address was reused; the loop tested nothing: {tally}"

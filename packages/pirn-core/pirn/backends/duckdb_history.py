@@ -20,6 +20,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from pirn.backends.base.run_history import RunHistory
+from pirn.backends.base.run_record_json import RunRecordJson
 from pirn.core.knot_lineage import KnotLineage
 from pirn.core.knot_source_record import KnotSourceRecord
 from pirn.core.optional_dependency import OptionalDependency
@@ -120,6 +121,7 @@ CREATE TABLE IF NOT EXISTS knot_sources (
         import json
 
         self._ensure_init()
+        run_json, *lineage_json = await RunRecordJson.dumps_off_loop([result, *result.lineage])
         self._conn.execute(
             """INSERT OR REPLACE INTO runs
                (run_id, succeeded, started_at, finished_at, dispatcher,
@@ -138,10 +140,10 @@ CREATE TABLE IF NOT EXISTS knot_sources (
                 json.dumps(result.runtime_info),
                 result.parent_run_id,
                 result.parent_knot_id,
-                result.model_dump_json(),
+                run_json,
             ),
         )
-        for rec in result.lineage:
+        for rec, rec_json in zip(result.lineage, lineage_json, strict=True):
             self._conn.execute(
                 "INSERT OR REPLACE INTO lineage VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
@@ -156,7 +158,7 @@ CREATE TABLE IF NOT EXISTS knot_sources (
                     rec.dispatcher,
                     rec.started_at,
                     rec.finished_at,
-                    rec.model_dump_json(),
+                    rec_json,
                 ),
             )
             for input_name, input_hash in rec.parent_input_hashes.items():

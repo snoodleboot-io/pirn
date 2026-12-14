@@ -23,16 +23,44 @@ name: Workspace (independent packages)  # SCD-24..27, standalone
 # Runs on every PR to main (change-detection fans out to only the affected
 # packages) and on push to main (full matrix). Per-package images are built by
 # build-ci-image.yml (main push on dep/Dockerfile change + weekly).
+#
+# RE-VERIFICATION OF main (PIR-846). A green run on main only proves the code
+# against the dependencies and images that existed THEN. On 2026-09-07 the CI base
+# images were rebuilt with no code change and picked up pillow-heif 1.7.0 and
+# sqlglot 30.18.0, which broke every PR touching core or data; main itself was
+# never red, it was stale, because nothing re-ran it. Two more triggers close that:
+#
+#   * workflow_run — when "Build CI Base Images" completes successfully, run the
+#     FULL matrix on main against the images that were just built.
+#   * schedule — a weekly full run, for a dependency release that lands without an
+#     image rebuild. Thursday 08:17 UTC: the images rebuild Monday 06:00 (and that
+#     rebuild now triggers its own run), so Thursday splits the week into ~3-4 day
+#     gaps; it lands in working hours so a red result is read the same day; the
+#     odd minute keeps it off the top-of-hour scheduler queue, which delays and
+#     occasionally drops runs.
+#
+# Both bypass affected-package detection: the `changes` job treats every event
+# other than pull_request as "all seven packages" and then ASSERTS it, so the
+# bypass cannot silently degrade into a partial run.
 on:
   pull_request:
     branches: [main]
   push:
     branches: [main]
+  workflow_run:
+    workflows: ["Build CI Base Images"]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: '17 8 * * 4'   # weekly Thu 08:17 UTC — full re-verify of main (PIR-846)
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # The event is part of the group so a full re-verification of main and an
+  # ordinary push to main never cancel each other: a cancelled re-verification
+  # is exactly the silent non-result this workflow change exists to remove.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_run' && github.event_name != 'schedule' }}
 
 permissions:
   contents: read
@@ -74,6 +102,10 @@ jobs:
   changes:
     name: Detect affected packages
     runs-on: ubuntu-latest
+    # A workflow_run fires for ANY completion of the image build; only a successful
+    # build on main is worth re-verifying against (a failed build left the old
+    # images in place, and has its own red run).
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     outputs:
       packages: ${{ steps.compute.outputs.packages }}
       any: ${{ steps.compute.outputs.any }}
@@ -94,11 +126,29 @@ jobs:
             merge_base="$(git merge-base "$base" "$head")"
             git diff --name-only "$merge_base" "$head" > "$RUNNER_TEMP/changed.txt"
           else
-            # push to main / dispatch: an empty list selects every package.
+            # push to main / dispatch / workflow_run / schedule: an empty list
+            # selects every package (WorkspacePackages.affected, unit-tested).
             : > "$RUNNER_TEMP/changed.txt"
           fi
           python3 scripts/workspace_packages.py affected \
             --changed-file "$RUNNER_TEMP/changed.txt" --github-output "$GITHUB_OUTPUT"
+      - name: Assert the full-matrix bypass took effect (PIR-846)
+        # Re-verification is only worth anything if it really runs all seven. Do not
+        # trust the empty-list convention: compare the computed set to ALL_PACKAGES
+        # and fail loudly, so a future change to affected() cannot turn the weekly
+        # and post-image-rebuild runs back into partial ones unnoticed.
+        if: github.event_name != 'pull_request'
+        env:
+          COMPUTED: ${{ steps.compute.outputs.packages }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os
+          computed = sorted(json.loads(os.environ["COMPUTED"]))
+          expected = sorted(json.loads(os.environ["ALL_PACKAGES"]))
+          if computed != expected:
+              raise SystemExit(f"full-matrix bypass failed: {computed} != {expected}")
+          PY
 
   # ===========================================================================
   # Build every package's wheel into one wheelhouse artifact. Each package builds
@@ -135,7 +185,7 @@ jobs:
           retention-days: 3
 
   # ===========================================================================
-  # Lint + type-check the affected packages. Ruff is static; pyright runs strict with
+  # Lint + type-check + install-isolation for the affected packages. Ruff is static; pyright runs strict with
   # every import-resolution rule on (no reportMissingImports / reportMissingModuleSource /
   # reportAttributeAccessIssue overrides), against the per-package image that bakes the
   # package with all its non-heavy extras — so an optional backend a module imports under
@@ -155,7 +205,7 @@ jobs:
         package: ${{ fromJSON(needs.changes.outputs.packages) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v7.0.0 (match upload-artifact v7; v8 digest-verify mismatched v7 uploads -> stale wheelhouse)
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v7.0.0 (match upload-artifact v7; v8 digest-verify mismatched v7 uploads -> stale wheelhouse)
         with: { name: wheelhouse, path: dist/ }
       - name: Resolve import dir
         id: pkg
@@ -212,11 +262,38 @@ jobs:
           ruff format --check tests
       - name: Pyright (package's own config)
         run: cd packages/${{ matrix.package }} && pyright
+      # Clean-env install-isolation (SCD-25). Install ONLY the package's wheel from
+      # the wheelhouse into a fresh venv (no system site-packages, so nothing this
+      # image pre-bakes leaks in), assert the resolved pirn-* tree equals the
+      # declared closure, then import EVERY submodule of the package: each must
+      # import without any extra, and no optional backend outside the package's
+      # hard-dependency closure may end up imported
+      # (scripts/check_install_isolation.py, every package). This was its own
+      # per-package job until the CI cost cut; it ran on the same py3.12 and the
+      # same wheelhouse, so it now shares this job's container and checkout.
+      - name: Install isolation — clean-env install + dependency-tree closure gate
+        run: |
+          set -euo pipefail
+          p='${{ matrix.package }}'
+          uv venv /tmp/iso
+          # This build's wheels for the package and its pirn closure, by path: by
+          # name, uv resolved the published release from the index (0.10.0 over the
+          # wheelhouse's 0.9.0) and the gate checked that instead of the PR.
+          wheels=$(python3 scripts/workspace_packages.py closure-wheels "$p" --dist dist)
+          uv pip install --python /tmp/iso/bin/python --find-links dist/ $wheels
+          /tmp/iso/bin/python scripts/check_install_isolation.py --package "$p" \
+            --expect-version "$(python3 scripts/workspace_packages.py version "$p")"
 
   # ===========================================================================
-  # Per-package test matrix × Python 3.11–3.14. Editable-install the package with
-  # its extras (heavy ML extras dropped for core) + cross-deps from the wheelhouse,
-  # then run its own tests under its own config. `cross_domain` tests skip here.
+  # Per-package test matrix. Editable-install the package with its extras (heavy ML
+  # extras dropped for core) + cross-deps from the wheelhouse, then run its own
+  # tests under its own config. `cross_domain` tests skip here.
+  #
+  # CI cost cut: a pull request runs only the supported floor and ceiling, Python
+  # 3.11 and 3.14. Push to main, the weekly re-verify and every other event run all
+  # four, so a 3.12/3.13-only break still turns main red within one merge. The
+  # two largest suites (core, agents) run under pytest-xdist, one worker per
+  # runner CPU.
   # ===========================================================================
   test:
     name: Test ${{ matrix.package }} (py${{ matrix.python-version }})
@@ -230,10 +307,10 @@ jobs:
       fail-fast: false
       matrix:
         package: ${{ fromJSON(needs.changes.outputs.packages) }}
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11", "3.14"]' || '["3.11", "3.12", "3.13", "3.14"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v7.0.0 (match upload-artifact v7; v8 digest-verify mismatched v7 uploads -> stale wheelhouse)
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v7.0.0 (match upload-artifact v7; v8 digest-verify mismatched v7 uploads -> stale wheelhouse)
         with: { name: wheelhouse, path: dist/ }
       - name: Compute install spec (extras minus heavy ML) + cross-dep refresh
         id: spec
@@ -260,6 +337,16 @@ jobs:
             *)           cte="" ;;
           esac
           echo "cte=$cte" >> "$GITHUB_OUTPUT"
+          # The two suites that set the critical path. pirn-signal stays serial:
+          # under xdist its workers segfaulted inside librosa's numba gufuncs
+          # (PR #414, py3.11), most likely several worker processes reading and
+          # writing librosa's on-disk numba cache at once; it is a minute or two
+          # serially, so not worth the risk.
+          case "${{ matrix.package }}" in
+            pirn-core|pirn-agents) xd="-n auto" ;;
+            *)                     xd="" ;;
+          esac
+          echo "xd=$xd" >> "$GITHUB_OUTPUT"
       - name: Install editable (deps pre-baked) + refresh cross-deps + test tooling
         run: |
           set -euo pipefail
@@ -268,15 +355,16 @@ jobs:
           uv pip install --system --find-links dist/ ${{ steps.spec.outputs.xr }} \
             ${{ steps.spec.outputs.deps }} \
             -e "${{ steps.spec.outputs.spec }}" ${{ steps.spec.outputs.cte }} \
-            pytest pytest-asyncio pytest-cov pytest-timeout anyio
+            pytest pytest-asyncio pytest-cov pytest-timeout pytest-xdist anyio
       - name: Run tests (own config) + per-package coverage
         run: |
           cd packages/${{ matrix.package }}
-          python -m pytest tests --timeout=60 -q \
+          python -m pytest tests --timeout=60 -q ${{ steps.spec.outputs.xd }} \
             --cov=${{ steps.spec.outputs.imp }} --cov-report=xml:coverage.xml
       - name: Upload coverage to Codecov
-        if: matrix.python-version == '3.12'
-        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f  # v7.0.0
+        # 3.14 runs on every event (3.12 no longer runs on pull requests).
+        if: matrix.python-version == '3.14'
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
         with:
           files: packages/${{ matrix.package }}/coverage.xml
           flags: ${{ matrix.package }}
@@ -303,7 +391,7 @@ jobs:
         package: ${{ fromJSON(needs.changes.outputs.packages) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v7.0.0 (match upload-artifact v7; v8 digest-verify mismatched v7 uploads -> stale wheelhouse)
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v7.0.0 (match upload-artifact v7; v8 digest-verify mismatched v7 uploads -> stale wheelhouse)
         with: { name: wheelhouse, path: dist/ }
       - name: Compute install spec (extras minus heavy ML) + cross-dep refresh
         id: spec
@@ -358,45 +446,10 @@ jobs:
           python3 -c "import sys, xml.etree.ElementTree as E; r=E.parse('slow-results.xml').getroot(); s=sum(int(x.get('skipped', 0)) for x in r.iter('testsuite')); print(f'skipped slow tests: {s}'); sys.exit(1 if s else 0)"
 
   # ===========================================================================
-  # Clean-env install-isolation (SCD-25). Install ONLY the package's wheel from
-  # the wheelhouse, assert the resolved pirn-* tree equals the declared closure,
-  # then import EVERY submodule of the package: each must import without any
-  # extra, and no optional backend outside the package's hard-dependency closure
-  # may end up imported (scripts/check_install_isolation.py, every package).
-  # ===========================================================================
-  install-isolation:
-    name: Install isolation (${{ matrix.package }})
-    needs: [changes, build-wheelhouse]
-    if: needs.changes.outputs.any == 'true'
-    runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/${{ github.repository_owner }}/pirn-ci-base:py3.12
-    strategy:
-      fail-fast: false
-      matrix:
-        package: ${{ fromJSON(needs.changes.outputs.packages) }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v7.0.0 (match upload-artifact v7; v8 digest-verify mismatched v7 uploads -> stale wheelhouse)
-        with: { name: wheelhouse, path: dist/ }
-      - name: Clean-env install + dependency-tree closure gate
-        run: |
-          set -euo pipefail
-          p='${{ matrix.package }}'
-          uv venv /tmp/iso
-          # This build's wheels for the package and its pirn closure, by path: by
-          # name, uv resolved the published release from the index (0.10.0 over the
-          # wheelhouse's 0.9.0) and the gate checked that instead of the PR.
-          wheels=$(python3 scripts/workspace_packages.py closure-wheels "$p" --dist dist)
-          uv pip install --python /tmp/iso/bin/python --find-links dist/ $wheels
-          /tmp/iso/bin/python scripts/check_install_isolation.py --package "$p" \
-            --expect-version "$(python3 scripts/workspace_packages.py version "$p")"
-
-  # ===========================================================================
   # Per-extra clean-venv install+import (PIR-137). For each pirn-agents extra
   # bundle, create a CLEAN venv, install ONLY `pirn-agents[<extra>]` from the
   # wheelhouse, then import the package and confirm the extra's backends are now
-  # available. Complements `install-isolation` (which proves the BASE install
+  # available. Complements the install-isolation step of `lint` (which proves the BASE install
   # stays backend-free) by proving each extra actually pulls its backends in.
   # ===========================================================================
   agents-extras-install:
@@ -412,7 +465,7 @@ jobs:
         extra: [llm, vector, web, mcp, all]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v7.0.0 (match upload-artifact v7; v8 digest-verify mismatched v7 uploads -> stale wheelhouse)
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v7.0.0 (match upload-artifact v7; v8 digest-verify mismatched v7 uploads -> stale wheelhouse)
         with: { name: wheelhouse, path: dist/ }
       - name: Clean-env install of pirn-agents[${{ matrix.extra }}] + import probe
         run: |
@@ -443,7 +496,7 @@ jobs:
       image: ghcr.io/${{ github.repository_owner }}/pirn-ci-base:py3.12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v7.0.0 (match upload-artifact v7; v8 digest-verify mismatched v7 uploads -> stale wheelhouse)
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v7.0.0 (match upload-artifact v7; v8 digest-verify mismatched v7 uploads -> stale wheelhouse)
         with: { name: wheelhouse, path: dist/ }
       - name: Install all packages (from wheelhouse) + test tooling
         run: |
@@ -482,7 +535,7 @@ jobs:
       image: ghcr.io/${{ github.repository_owner }}/pirn-ci-base:py3.12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v7.0.0 (match upload-artifact v7; v8 digest-verify mismatched v7 uploads -> stale wheelhouse)
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v7.0.0 (match upload-artifact v7; v8 digest-verify mismatched v7 uploads -> stale wheelhouse)
         with: { name: wheelhouse, path: dist/ }
       - name: Install bare pirn-core (this build's wheel, by path)
         run: |
@@ -628,8 +681,8 @@ jobs:
   #      upstream `needs:` job skipped), so it FAILS this aggregator. Before this, a
   #      skipped job counted as "not a failure" and a PR touching only examples/ or
   #      docs/ went green with zero checks having run.
-  #   2. PER-PACKAGE matrices — lint, test, slow-tests, install-isolation,
-  #      agents-extras-install, unified. These are gated on
+  #   2. PER-PACKAGE matrices — lint (which carries install-isolation), test,
+  #      slow-tests, agents-extras-install, unified. These are gated on
   #      needs.changes.outputs.any and are LEGITIMATELY skipped when the diff affects
   #      no package (the `workspace-only` scope), so a skip there passes. Their
   #      failure/cancellation is still caught by the first step.
@@ -639,7 +692,7 @@ jobs:
   # ===========================================================================
   ci-status:
     name: CI status (all green)
-    needs: [changes, build-wheelhouse, lint, test, slow-tests, install-isolation, agents-extras-install, unified, import-graph, import-forwarding, version-lockstep, workspace-gates]
+    needs: [changes, build-wheelhouse, lint, test, slow-tests, agents-extras-install, unified, import-graph, import-forwarding, version-lockstep, workspace-gates]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -679,14 +732,74 @@ jobs:
           lint: ${{ needs.lint.result }}
           test: ${{ needs.test.result }}
           slow_tests: ${{ needs.slow-tests.result }}
-          install_isolation: ${{ needs.install-isolation.result }}
           agents_extras_install: ${{ needs.agents-extras-install.result }}
           unified: ${{ needs.unified.result }}
         run: |
           set -euo pipefail
           echo "change scope: ${scope} -> ${packages}"
-          for job in lint test slow_tests install_isolation agents_extras_install unified; do
+          for job in lint test slow_tests agents_extras_install unified; do
             echo "per-package job ${job}: ${!job}"
           done
       - name: All green
         run: echo "every always-run gate succeeded; per-package matrices succeeded or had no affected package"
+
+  # ===========================================================================
+  # Alert on a red main (PIR-846). The repo had no alerting channel at all (no
+  # Slack, no issue automation), so the channel is a GitHub issue — the one place
+  # the maintainer already reads. It is NOT a required check and nothing needs it:
+  # it only reads ci-status's result, so it can never block a merge.
+  #
+  # Idempotent: one open issue labelled `ci-main-red` is reused. A repeated
+  # failure adds a comment to it instead of opening a new issue, and the next
+  # green run on main closes it. The job-level concurrency group serialises two
+  # runs finishing together, so they cannot both see "no open issue" and each
+  # create one.
+  # ===========================================================================
+  alert-main:
+    name: Alert on red main
+    # `changes` is needed so a skipped run (workflow_run after a failed image build)
+    # is not mistaken for a green one and used to close an open issue.
+    needs: [changes, ci-status]
+    # push, workflow_run and schedule all execute on main; PRs never alert.
+    # `failure` only — a run cancelled by a newer push is not a verdict.
+    if: >-
+      always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      && needs.changes.result == 'success'
+      && (needs.ci-status.result == 'failure' || needs.ci-status.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    concurrency:
+      group: ci-main-alert
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      LABEL: ci-main-red
+    steps:
+      - name: Open or update the red-main issue (failure)
+        if: needs.ci-status.result == 'failure'
+        run: |
+          set -euo pipefail
+          gh label create "$LABEL" --color B60205 \
+            --description "Workspace CI is red on main (PIR-846)" 2>/dev/null || true
+          body="Workspace CI failed on main.
+
+          - Trigger: \`${{ github.event_name }}\`
+          - Commit: ${{ github.sha }}
+          - Run: $RUN_URL"
+          existing="$(gh issue list --label "$LABEL" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "Still failing. $body"
+          else
+            gh issue create --label "$LABEL" \
+              --title "CI is red on main (Workspace)" --body "$body"
+          fi
+      - name: Close the red-main issue (recovered)
+        if: needs.ci-status.result == 'success'
+        run: |
+          set -euo pipefail
+          for n in $(gh issue list --label "$LABEL" --state open --json number --jq '.[].number'); do
+            gh issue close "$n" --comment "Workspace CI is green on main again: $RUN_URL"
+          done

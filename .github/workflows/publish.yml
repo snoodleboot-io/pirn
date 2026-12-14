@@ -2,32 +2,53 @@ name: Publish workspace (N wheels)  # SCD-28
 
 # Lockstep build + publish of every workspace package (split-core-and-domains,
 # Phase 5 / SCD-28, ADR-6). One version is derived, stamped across all packages
-# (SCD-27), built into N wheels, published to TestPyPI on PR / PyPI on main via
-# PyPI Trusted Publishing (OIDC), and then VERIFIED by installing each wheel
-# *from the index* (not the local build) and asserting it imports and that
-# `tapestry-check` runs — the registry-parity-from-PyPI proof.
+# (SCD-27), built into N wheels, published to TestPyPI on PR / PyPI on an
+# explicit release via PyPI Trusted Publishing (OIDC), and on PRs VERIFIED by
+# installing each wheel *from the index* (not the local build) and asserting it
+# imports and that `tapestry-check` runs — the registry-parity-from-PyPI proof.
 #
-# LIVE: PR → TestPyPI dry-run, merge to main → PyPI release. All 7 `pirn-*`
-# projects exist on TestPyPI + PyPI with Trusted Publishers (this repo + this
-# workflow + the `testpypi`/`pypi` Environments).
+# LIVE: PR → build only, plus a TestPyPI dry-run when the PR carries the
+# `testpypi` label · push to main → build only · "Run workflow" on
+# main → PyPI release. All 7 `pirn-*` projects exist on TestPyPI + PyPI with
+# Trusted Publishers (this repo + this workflow + the `testpypi`/`pypi`
+# Environments).
 #
 # ⚠ P5-B (irreversible, outward-facing): every real PyPI push is human-gated by
 #   the `pypi` Environment (required reviewer, protected-branches only) — the
 #   deployment pauses for approval before any upload.
+#
+# To release: Actions → this workflow → Run workflow → branch `main`, then
+# approve the seven `pypi` deployments. calculate_version.py derives the next
+# version from pirn-core's PyPI history and stamps all packages in lockstep.
 on:
-  # TestPyPI dry-run on every PR to main (OIDC trusted publishing).
+  # Every PR to main builds the wheels. The TestPyPI dry-run (OIDC trusted
+  # publishing, 7 uploads + 7 index verifies) is opt-in: add the `testpypi` label
+  # to a PR that touches packaging, metadata or the publish path. CI cost cut —
+  # it ran on every push to every PR, and an outage at the signing service
+  # (sigstore) reddened PRs that had not touched packaging at all. `labeled` is
+  # listed so adding the label starts a run without a new push.
   pull_request:
     branches: [main]
-  # Real PyPI release on merge to main — each package publishes via OIDC and is
-  # human-gated by the `pypi` Environment (required reviewer, protected-branches
-  # only). calculate_version.py derives the next version from pirn-core's PyPI
-  # history and stamps all packages in lockstep.
+    types: [opened, synchronize, reopened, labeled]
+  # Build-only on merge to main (PIR-877): stamp + build the release-shaped
+  # version and stop, so main's run goes green or red on whether it still builds.
+  # It used to request a PyPI release, which parked seven `pypi` deployments per
+  # push on an approval nobody gave; 271 of 275 completed push runs ended
+  # `cancelled` and none reported on the build.
   push:
     branches: [main]
+  # The release trigger: a human choosing to release, on main. See
+  # .github/scripts/calculate_version.py for why this is a dispatch, not a tag.
   workflow_dispatch:
 
 concurrency:
-  group: publish-${{ github.ref }}
+  # Keyed by event as well as ref: a release dispatch and main's push builds both
+  # run on `refs/heads/main`. In one group, a release sitting at its `pypi`
+  # approval would hold every later push build pending (and each newer push
+  # would cancel the pending one) — the PIR-877 failure again, by another route.
+  # Releases still serialise with each other; no run here is ever cancelled
+  # mid-upload.
+  group: publish-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: false
 
 permissions:
@@ -46,7 +67,12 @@ jobs:
   # ---------------------------------------------------------------------------
   build:
     name: Stamp + build N wheels
+    # Adding some other label to a PR is not a reason to rebuild.
+    if: github.event.action != 'labeled' || github.event.label.name == 'testpypi'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read   # release gate below reads the commit's "CI status (all green)"
     outputs:
       version: ${{ steps.version.outputs.version }}
       should_publish_testpypi: ${{ steps.version.outputs.should_publish_testpypi }}
@@ -54,7 +80,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install uv
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           # Pinned (PIR-816). The action ref is immutable but `version:` is not
           # defaulted, so uv otherwise resolves to whatever is latest at run time —
@@ -81,12 +107,40 @@ jobs:
           version: "0.12.4"
           enable-cache: true
           python-version: "3.12"
+      # A release rebuilds whatever main's HEAD is when someone presses the
+      # button. Refuse unless workspace.yml's aggregate gate passed on that exact
+      # commit — missing, still running or red all mean "not known good". Runs
+      # first, so a refused release costs seconds and touches nothing.
+      - name: Release gate — CI green on ${{ github.sha }}
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_NAME: CI status (all green)
+        run: |
+          set -euo pipefail
+          result=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs" \
+            -f check_name="$CHECK_NAME" -f filter=latest \
+            --jq '[.check_runs[] | "\(.status)/\(.conclusion)"] | first // "missing"')
+          echo "\"$CHECK_NAME\" on ${GITHUB_SHA}: $result"
+          if [ "$result" != "completed/success" ]; then
+            echo "::error::Refusing to release ${GITHUB_SHA}: \"$CHECK_NAME\" is $result, not completed/success. Wait for main's CI to pass, then run this workflow again."
+            exit 1
+          fi
       - name: Derive lockstep version (from the anchor's PyPI history)
         id: version
         run: python .github/scripts/calculate_version.py
         env:
           PACKAGE_NAME: ${{ env.ANCHOR_PACKAGE }}
           MAJOR_VERSION: ${{ env.MAJOR_VERSION }}
+      - name: Summarise what this run builds and where it goes
+        run: |
+          {
+            echo "### pirn ${{ steps.version.outputs.version }}"
+            echo ""
+            echo "| commit | event | TestPyPI | PyPI |"
+            echo "|---|---|---|---|"
+            echo "| \`${GITHUB_SHA}\` | ${GITHUB_EVENT_NAME} | ${{ steps.version.outputs.should_publish_testpypi }} | ${{ steps.version.outputs.should_publish_pypi }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Stamp the lockstep version across all packages (SCD-27)
         run: |
           python scripts/stamp_workspace_version.py --version "${{ steps.version.outputs.version }}"
@@ -114,7 +168,7 @@ jobs:
   publish-testpypi:
     name: Publish ${{ matrix.package }} → TestPyPI
     needs: build
-    if: needs.build.outputs.should_publish_testpypi == 'true'
+    if: needs.build.outputs.should_publish_testpypi == 'true' && contains(github.event.pull_request.labels.*.name, 'testpypi')
     runs-on: ubuntu-latest
     environment:
       name: testpypi
@@ -126,7 +180,7 @@ jobs:
         package: [pirn-core, pirn-signal, pirn-data, pirn-ml, pirn-agents, pirn-health, pirn-oilgas]
     steps:
       - name: Download wheelhouse
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v7.0.0 (match upload-artifact v7; v8 digest-verify mismatched v7 uploads -> stale wheelhouse)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v7.0.0 (match upload-artifact v7; v8 digest-verify mismatched v7 uploads -> stale wheelhouse)
         with:
           name: wheelhouse-${{ needs.build.outputs.version }}
           path: dist/
@@ -144,17 +198,27 @@ jobs:
           packages-dir: pkgdist
 
   # ---------------------------------------------------------------------------
-  # Publish to PyPI (main) — ONE job per package (project-scoped tokens, as
-  # above), gated on the `pypi` Environment which MUST require a human reviewer
-  # (P5-B). Irreversible.
+  # Publish to PyPI (release dispatch on main) — ONE job per package
+  # (project-scoped tokens, as above), gated on the `pypi` Environment which MUST
+  # require a human reviewer (P5-B). Irreversible.
+  #
+  # The event/ref test repeats calculate_version.py's rule on purpose (PIR-877):
+  # the release trigger is then readable here, and no change to the script alone
+  # can make a push or a PR start asking for PyPI approvals again.
   # ---------------------------------------------------------------------------
   publish-pypi:
-    name: Publish ${{ matrix.package }} → PyPI (human-gated)
+    # The version is in the name and the environment URL so whoever approves the
+    # `pypi` deployment sees exactly what they are releasing.
+    name: Publish ${{ matrix.package }} ${{ needs.build.outputs.version }} → PyPI (human-gated)
     needs: build
-    if: needs.build.outputs.should_publish_pypi == 'true'
+    if: >-
+      needs.build.outputs.should_publish_pypi == 'true'
+      && github.event_name == 'workflow_dispatch'
+      && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: pypi
+      url: https://pypi.org/project/${{ matrix.package }}/${{ needs.build.outputs.version }}/
     permissions:
       id-token: write
     strategy:
@@ -163,7 +227,7 @@ jobs:
         package: [pirn-core, pirn-signal, pirn-data, pirn-ml, pirn-agents, pirn-health, pirn-oilgas]
     steps:
       - name: Download wheelhouse
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v7.0.0 (match upload-artifact v7; v8 digest-verify mismatched v7 uploads -> stale wheelhouse)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v7.0.0 (match upload-artifact v7; v8 digest-verify mismatched v7 uploads -> stale wheelhouse)
         with:
           name: wheelhouse-${{ needs.build.outputs.version }}
           path: dist/
@@ -186,7 +250,7 @@ jobs:
   verify:
     name: Verify ${{ matrix.package }} from index
     needs: [build, publish-testpypi]
-    if: needs.build.outputs.should_publish_testpypi == 'true'
+    if: needs.build.outputs.should_publish_testpypi == 'true' && contains(github.event.pull_request.labels.*.name, 'testpypi')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -195,7 +259,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install uv
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           # No `enable-cache` on purpose: this job installs one already-published
           # wheel from an index to prove it is installable, so a cache buys it

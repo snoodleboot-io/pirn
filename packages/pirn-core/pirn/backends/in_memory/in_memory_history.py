@@ -4,6 +4,7 @@ from threading import Lock
 from typing import TYPE_CHECKING, ClassVar, TypeVar
 
 from pirn.backends.base.run_history import RunHistory
+from pirn.backends.base.run_record_json import RunRecordJson
 from pirn.backends.base.run_retention import RunRetention
 
 if TYPE_CHECKING:
@@ -31,22 +32,45 @@ class InMemoryHistory(RunHistory):
 
     The default ceiling is high enough that ordinary pipelines never reach it;
     it is a guard against unbounded growth, not a working-set limit.
+
+    **Round trip.**  By default a recorded ``RunResult`` is kept as the very
+    object the engine produced, so ``get_run(...).outputs`` hands back the
+    knots' live, typed values.  No persistent backend can do that: SQLite,
+    DuckDB and Postgres store :class:`~pirn.backends.base.run_record_json.RunRecordJson`
+    and read it back with ``model_validate_json``, so their ``outputs`` is an
+    audit view, and typed values come from ``DataStore.get(lineage.output_hash)``.
+    Code that only ever ran against this backend could silently depend on the
+    typed form.  ``round_trip=True`` makes this store behave exactly like a
+    persistent one: each run is encoded and parsed back before it is stored.
+    It is off by default, so production pays nothing; the test suites turn it
+    on everywhere through :attr:`default_round_trip` (PIR-878).
     """
 
     #: Default retained-run ceiling.  Sized so normal use never evicts.
     default_max_runs: ClassVar[int] = 10_000
+    #: Whether a store built without an explicit ``round_trip`` round-trips its
+    #: runs.  ``False`` in production; the test suites' conftest sets it so
+    #: every in-memory history reads back what a persistent backend would.
+    default_round_trip: ClassVar[bool] = False
 
-    def __init__(self, *, max_runs: int | None = None) -> None:
+    def __init__(self, *, max_runs: int | None = None, round_trip: bool | None = None) -> None:
         """Initialise the store.
 
         Args:
             max_runs: Retained-run ceiling.  Defaults to
                 :attr:`default_max_runs`.  Pass an explicit value to tighten it
                 for a long-running session.
+            round_trip: Store each run as its ``RunRecordJson`` form read back
+                through ``RunResult.model_validate_json``, as a persistent
+                backend does, instead of the live object.  Defaults to
+                :attr:`default_round_trip`.
         """
         if max_runs is not None and max_runs <= 0:
             raise ValueError(f"InMemoryHistory: max_runs must be positive, got {max_runs!r}")
         self._max_runs: int = InMemoryHistory.default_max_runs if max_runs is None else max_runs
+        self._round_trip: bool = (
+            InMemoryHistory.default_round_trip if round_trip is None else bool(round_trip)
+        )
         self._runs: dict[str, RunResult] = {}
         self._lineage_by_output: dict[str, list[KnotLineage]] = {}
         self._lineage_by_input: dict[str, list[KnotLineage]] = {}
@@ -65,10 +89,16 @@ class InMemoryHistory(RunHistory):
         """Persist a run result and index its lineage records.
 
         Evicts the oldest run once the retained count exceeds ``max_runs``.
+        With ``round_trip`` on, what is stored and indexed is ``result`` encoded
+        and parsed back, exactly what a persistent backend would return.
 
         Args:
             result: A ``RunResult`` instance to persist.
         """
+        if self._round_trip:
+            from pirn.core.run_result import RunResult
+
+            result = RunResult.model_validate_json(RunRecordJson.dumps(result))
         with self._lock:
             self._runs[result.run_id] = result
             if result.actor is not None:

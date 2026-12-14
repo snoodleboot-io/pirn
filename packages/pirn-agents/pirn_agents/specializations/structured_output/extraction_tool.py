@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from pirn_agents.tools.definition_reference import DefinitionReference
 from pirn_agents.tools.tool_factory import ToolFactory
 
 
@@ -44,6 +45,18 @@ class ExtractionTool(ToolFactory):
             knot_class, name=name, description=description, parameters=dict(parameters_schema)
         )
         self._packs_arguments = True
+
+    def _content_form(self) -> dict[str, Any] | None:
+        """Content-identify the tool by its declaration alone (PIR-840).
+
+        ``process`` echoes its arguments, so the name, description and schema
+        (all in the declared form) are the tool's whole configuration.  The
+        generated knot class is unnamed, so this class is the definition.
+        """
+        reference = DefinitionReference.of(ExtractionTool)
+        if reference is None:
+            return None
+        return self._declared_form(reference)
 
     @staticmethod
     async def _echo(**kwargs: Any) -> Any:

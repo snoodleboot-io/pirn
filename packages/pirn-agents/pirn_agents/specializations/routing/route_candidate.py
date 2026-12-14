@@ -36,3 +36,17 @@ class RouteCandidate(PirnOpaqueValue):
             "tool": self.tool.name,
             "min_confidence": self.min_confidence,
         }
+
+    def __pirn_canonical__(self) -> dict[str, Any]:
+        """Return the content-hash form, carrying the capability itself rather than its name.
+
+        The audit form reduces the tool to ``tool.name``, which is not an
+        identity; the capability's own canonical form decides whether two
+        candidates route to the same tool (PIR-840).
+        """
+        return {
+            "__pirn_type__": "route_candidate",
+            "name": self.name,
+            "tool": self.tool,
+            "min_confidence": self.min_confidence,
+        }

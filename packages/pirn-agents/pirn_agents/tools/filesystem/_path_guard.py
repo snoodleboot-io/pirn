@@ -18,7 +18,9 @@ the resolved root for a tool's own in-root path arithmetic.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from pirn.security.security_guard import SecurityGuard
 
@@ -36,6 +38,36 @@ class PathGuard(SecurityGuard):
             ValueError: If ``root`` does not exist or is not a directory.
         """
         self._root: Path = self._resolve_root(root)
+
+    @staticmethod
+    def bound_identity(bound: Mapping[str, Any]) -> Mapping[str, Any] | None:
+        """Return a filesystem tool's bound inputs with ``root`` strictly resolved.
+
+        The content-identity form of a root-scoped tool (PIR-840): a relative
+        or symlinked root names whatever directory it resolves to when the
+        call runs, so the hash takes that absolute path.  The same checkout
+        replays across processes; a different root, or the same relative root
+        from another working directory, is a different tool and refuses.
+
+        Args:
+            bound: The tool's bound inputs, by input name.
+
+        Returns:
+            ``bound`` with ``root`` replaced by its resolved absolute path, or
+            ``None`` (stay identity-keyed) when ``root`` is bound but does not
+            resolve to an existing directory.
+        """
+        identity = dict(bound)
+        if "root" not in identity:
+            return identity
+        root = identity["root"]
+        if not isinstance(root, (str, Path)):
+            return None
+        try:
+            identity["root"] = str(PathGuard._resolve_root(str(root)))
+        except ValueError:
+            return None
+        return identity
 
     @property
     def root(self) -> Path:

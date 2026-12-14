@@ -11,6 +11,28 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+#### A `Payload` hashes by its data as well as its frame; the engine hashes each value once per run (PIR-884, PIR-886)
+
+`ContentHasher.hash(payload)` used to see only the payload's audit view — the frame — so two payloads with equal frames and different data hashed equal. The engine keys its `DataStore` by that hash and replay serves by it, so a replay (or any read by hash) could hand a knot another knot's array.
+
+- **Breaking: recordings made before this change do not replay against it.** Every payload hash changes, as do the hashes of arrays, dataframes, `Ok` values and ints wider than 2000 bits. A `ReplaySession` over an older run raises `ReplayMismatchError` at the first such value; re-record. Payloads pickled by an older pirn still load and hash.
+- **Hash identity is separate from the audit view.** `Payload.__pirn_canonical__` returns the payload type, the metadata and `ContentHasher.content_digest(data)`. `_pirn_audit_dict` is unchanged and still the frame alone, so persisted run history (PIR-878) stays small.
+- **`ContentHasher.content_digest(value)`** (new) identifies a value by content: a `__pirn_canonical__` hook first, dataclasses and pydantic models field by field (not by audit view; a dataclass with state outside its fields, an unset `init=False` field, or a model with private attributes is digested from its pickle instead), a leaf with no canonical form by its pickle (protocol 5, buffers hashed in place), `UnhashableValueError` if it does not pickle either. A payload whose data has no content form falls back to its per-instance identity token, so it never hashes equal to another payload. A type whose `__getstate__`/`__reduce__` drops state digests equal to an instance differing only in that state: give it a `__pirn_canonical__`.
+- **Arrays and dataframes have a canonical form** (`pirn.core.columnar_canonicaliser.ColumnarCanonicaliser`): numpy arrays and scalars by dtype, shape and a SHA-256 tree digest of their C-order bytes (`pirn.core.array_digester.ArrayDigester`: fixed 8 MiB leaves hashed on a small thread pool, so the layout of the array and the number of cores never change the digest); pandas, polars and Arrow frames, series and arrays column by column (a pandas nullable or Arrow-backed numeric column as values plus null mask, never through a float cast; a categorical by codes plus categories and order). The value's type is part of the form, so `np.matrix` and an ndarray, a numpy scalar and a 0-d array, an Arrow `Table` and a `RecordBatch` hash differently. `DataFrame.attrs` is not part of it. Before, each hashed to the `sha256:unhashable:<type>` sentinel, so every raw array output of a run shared one `DataStore` key. Nothing is imported: a value can only be a numpy array if numpy is already loaded.
+- **Huge ints hash.** An `int` wider than 2000 bits is encoded `{"__bigint__": "<hex>"}`; `ContentHasher.hash(10**5000)` used to raise `ValueError` from `json.dumps` (CPython's decimal digit limit). Ints up to 2000 bits keep their hash.
+- **`Ok.__pirn_canonical__`** hashes the wrapped value by content (`{"__ok__": <value hash>}`), so a `RECEIVE_ERRORS` child's input hash tells two payloads apart.
+- **Each value is hashed once per emission.** `pirn.engine.run_value_hashes.RunValueHashes` is an identity-keyed cache that lives for one run and holds a strong reference to every value it hashed (the values `results` already keeps), so an `id()` cannot be reused within the run (PIR-852). A knot's output is always hashed fresh (`hash_output`, which also resets an emitted payload's cached digest), because a knot may mutate an input and return it; the lineage row and every child's input hash — including a `RECEIVE_ERRORS` child's `Ok` and a skipped child's recomputed parent hashes — then come from the cache. A knot that returns its input unchanged therefore costs one re-hash. A value with no canonical form is never keyed by the shared `sha256:unhashable:<type>` sentinel: the engine falls back to `content_digest`, then to a token unique to the value. Input hashes are taken before transport materialization, so a non-inline transport's read-back copy is not re-hashed. `LineageRecorder.record_lineage` takes a required `value_hashes=`.
+- **A payload caches its data digest** on first hash. A payload is immutable after construction: mutating `data` in place after it was hashed leaves a stale identity (documented on `Payload`). `copy`, `deepcopy` and `pickle` drop the cached digest, so a copy recomputes its own.
+
+#### Every history backend records any output as an audit view; resume reads typed values from the `DataStore` (PIR-878)
+
+A run whose outputs had no JSON form failed `record_run` after all its work was done, losing its lineage: `ConversationPayload` on SQLite (`TypeError`) and DuckDB (`PydanticSerializationError`), a numpy array on all three backends, non-UTF-8 bytes on DuckDB and Postgres. Replay was never the problem — it serves values from `DataStore.get(lineage.output_hash)` — but `RunState.from_chain` read `turn.outputs` from history and silently dropped every `SessionMessage` after a persistent round trip.
+
+- `pirn/backends/base/run_record_json.py` — `RunRecordJson.dumps(record)`: the one JSON form SQLite, DuckDB and Postgres write for a `RunResult` and its `KnotLineage` rows. A record whose values all have a JSON form is written byte for byte as `model_dump_json()` writes it (`exclude`, aliases, serialisers and computed fields honoured; `Z` datetimes, `PT5S` durations, compact separators) — DuckDB and Postgres already wrote that; SQLite's rows change from `json.dumps` spacing and `+00:00` to it. Only values in open fields (`Any`/`object`/dataclass-typed, e.g. `RunResult.outputs`, `KnotLineage.extra`) are rewritten first: an opaque value becomes `{"__pirn_audit__": "<module.qualname>", "view": <_pirn_audit_dict()>}`, bytes `{"__bytes_b64__": ...}`, a numpy scalar its `.item()`, an int too wide to read back and anything else without a JSON form `{"__pirn_value__": "<module.qualname>"}` (plus `shape`/`dtype`) — never the value. A NUL is written as the literal text `\u0000` (Postgres `JSONB` rejected it), a lone surrogate backslash-escaped (it used to record and then make `get_run` raise). It never raises; a record pydantic cannot write takes a field-by-field walk with the same rules. The async backends encode in a worker thread. A read-back `RunResult.outputs` from a persistent backend is an audit view; typed values come from `DataStore.get(lineage.output_hash)`.
+- `InMemoryHistory(round_trip=True)` (default `InMemoryHistory.default_round_trip`, `False`) stores each run as its `RunRecordJson` form read back, exactly like a persistent backend. The pirn-core and pirn-agents test suites turn it on for every in-memory history.
+- `RunState.from_chain` is `async` and takes `data_store=`; it reads each turn's typed values by lineage `output_hash` and raises the new `pirn_agents.sessions.turn_value_unavailable_error.TurnValueUnavailableError` (a `PirnError`, `LookupError`) when the store no longer holds one. `RunResumer` takes a `data_store` input.
+- Removed: `SQLiteHistory._json_default` / `SQLiteHistory._model_to_json` (replacement: `RunRecordJson.dumps`). DuckDB and Postgres no longer call `model_dump_json()`; bytes they used to write as a UTF-8 string are now `{"__bytes_b64__": ...}` like SQLite's.
+
 #### Every value a knot hands back is a `Payload[Frame, Data]` (PIR-874)
 
 ADR agents-speaks-core WS6b, enforced by `tests/types/test_types_are_payload_or_frame.py`: a value crossing a knot boundary carries a frame describing its lineage, not just its data. The ratchet found 32 `pirn_agents` types returned bare by 47 knots. Eight are not values and are now recognised by shape — a vended collaborator (a `PirnOpaqueValue` with an `async` method: `LLMProvider`, `MemoryStore`, `EmbeddingProvider`, `SqlConnector`, `SearchBackend`) and a loop's state (the `S` of a `LoopSubTapestry[S]`, read off the loops' own generic parameters). The other 24 are converted, following the PIR-868 pattern: run-level facts in a `<Name>Frame`, the produced value as `data`, constructors keeping their named fields, fields read back as `metadata.<field>` / `.data`.
@@ -19,6 +41,34 @@ ADR agents-speaks-core WS6b, enforced by `tests/types/test_types_are_payload_or_
 - **Message windows**: `MessageParser`, `ConversationBuffer`, `SessionSummarizer`, `WorkingMemoryWindowWriter`, `ConversationMemoryPruner`, `GraphContextBuilder`, `InputMessageScrubber` and `ReActStepAccumulator` return the existing `ConversationPayload` instead of a bare tuple. The ReAct chain threads it end to end — `ContextBuilder`, `ReActStepAccumulator` and `ReActResponseExtractor` take it as input and `derive` from it, so the frame travels the unrolled loop instead of being rebuilt empty each step.
 - **Records that stay records, wrapped by their producer** (`ToolCall`, `ToolResult`, `GraphNode`, `GraphNeighbor`, `Subgraph`, `RouteCandidate`, `ContextItem`, `RunState`, and the pydantic decode model now named `ExtractedGraph`): `RoutedToolCall` (`ToolRouter` → `ToolExecutor`), `ValidatedToolCall`, `ToolCallBatch` / `ToolResultBatch` (the ReWoo chain: `ReWooPlanner` → `ParallelToolExecutor` → `ReWooSynthesizer`), `WorkerInvocation` returns the existing `WorkerTaskResult`, `CandidateRouting` (`CandidateRouter` → `FallbackChain`), `SeedLookup` / `NodeExpansion` / `TraversalResult` (graph traversal; `HybridGraphRetriever` takes the result), `ExtractionResult(Payload[ExtractionFrame, ExtractedGraph])`, `ThreadContext`, `ResumedRun` (`RunResumer` never returns `None` now — absence is `data is None`).
 - Consumers of every converted type read `.metadata.<field>` / `.data`; no property re-exposes an old field. A knot input is `Knot | X` at construction, so none of this is visible to pyright — the cost shows only when a run resolves a parent.
+
+### Security
+
+#### History backends no longer write `CredentialRef` secrets in plaintext (PIR-878, PIR-888)
+
+`CredentialRef` is an opaque frozen dataclass whose audit view is redacted, but pydantic's inference for an `Any`-typed field (`RunResult.outputs`, `KnotLineage.extra`, a user model's `Any` field) expands a dataclass field by field — so DuckDB and Postgres (`model_dump_json()`) and SQLite (`dataclasses.asdict`) wrote the raw `secret` into the `runs`/`lineage` `payload_json` of every run whose outputs held one, as `{"secret": "<raw>"}`. `RunRecordJson` writes the opaque value's audit view instead, wherever it sits (directly, in a model, in a dataclass, in a container). This stops new writes; databases recorded before it still hold the secrets (see the next entry to scrub them).
+
+#### Emitters no longer send any opaque value's hidden fields; `pirn-scrub-history` removes `CredentialRef` secrets from existing databases (PIR-888)
+
+- **Not only credentials.** The pre-#401 bug, and the emitter bug below, wrote every opaque value (`PirnOpaqueValue`) that is a dataclass or pydantic model field by field, so whatever its audit view deliberately leaves out was written too: a `CredentialRef`'s `secret`, and pirn-health's `ClinicalRecord` / `GenomicsRecord` / `ClinicalTrialRecord` `patient_id`. The history fix (#401) and the emitter fixes here cover every opaque type. The scrub tool recognises only the `CredentialRef` shape: **a clean scan does NOT mean a history holds no PHI** — its report says so on every run. A type-aware scrub is PIR-889.
+- **Emitters.** `LogEmitter(with_payload=True)` (`pirn_payload`), `KafkaEmitter`, `ValKeyEmitter` and `WebhookEmitter` serialised every status event, lineage record and run result with `model_dump_json()`, so the hidden fields went to the log, the topic, the channel or the HTTP body; `LogEmitter` also put a status event's live `extra` values on the log record. All four now send the `RunRecordJson` form (byte-identical to before for ordinary values), and `pirn_extra` is `RunRecordJson.encode`-d. `OpenTelemetryEmitter` wrote a non-primitive status `extra` value as `str(value)` — redacted for a `CredentialRef`, but every field of any other opaque dataclass — and now writes the JSON of its `RunRecordJson.encode` form. Audited and not affected: the tapestry stores' `config_json` (`KnotConfig` has no open serialised field; literal config values are only hashed) and fields typed with the opaque class. The `pirn-explore` HTML re-renders lineage `extra` from a SQLite history: it is clean once the history is scrubbed, but `pirn_explorer.html` files written before that keep the secrets — delete or regenerate them.
+- **Affected:** builds of `main` from `c6d6bc21` (2026-07-08, when `CredentialRef` was added) to `f00b724b` for SQLite, DuckDB and Postgres history; every build before this change for the emitters. No PyPI release: the newest published `pirn-core`/`pirn-agents` (0.10.0, 2026-07-05) predates `CredentialRef`. TestPyPI, though, has public PR dev builds across the affected range (`0.11.<PR>.devN`, up to `0.11.405.dev717`).
+- **Detect:** `pirn-scrub-history {sqlite,duckdb,postgres} TARGET` — a read-only dry run (SQLite `mode=ro`, DuckDB `read_only=True`, Postgres a `READ ONLY` transaction, no row locks) listing every row and JSON path that holds a leaked credential, with counts. Exit `1` means leaks found and nothing else; `2` means the target could not be scrubbed (not a history, locked, or a driver error), with no DSN or password in the message. SQL recipes for each backend are in `docs/guides/credential-history-scrub.md`.
+- **Scrub:** the same command with `--apply` (or `SQLiteHistorySecretScrubber` / `DuckDBHistorySecretScrubber` / `PostgresHistorySecretScrubber` in `pirn.security.history_scrub`, each with `run(apply=...)`). It replaces each JSON object whose only key is `"secret"` with a string value — the shape every backend wrote — by the audit view `RunRecordJson` writes today, in one transaction per database, rewriting only matched rows; it is idempotent. SQLite: `locking_mode=EXCLUSIVE` (refused while any other connection has the file open), then `VACUUM` and a checked `wal_checkpoint(TRUNCATE)` — an incomplete checkpoint is an error. DuckDB: the symlink target is resolved, a hard-linked file is refused, and the database is copied into a fresh file (mode, owner and group kept; `fsync`-ed with its directory) that replaces the original. Postgres: run `VACUUM (FULL) runs, lineage` afterwards. This removes the old bytes from the **database file**; the replaced DuckDB file's unlinked inode, filesystem and SSD remanence, backups, WAL archives and emitter sinks are out of scope — rotate any credential that passed through a recorded run.
+
+### Fixed
+
+#### `PostgresStore` and `ValKeyStore` keep and report their background registrations (PIR-872)
+
+`register()` called inside a running event loop writes the knot in a background task. `PostgresStore` dropped that task (`asyncio.ensure_future` with nothing holding it), so it could be garbage-collected mid-write, `close()` did not wait for it, and a failed write was lost. `ValKeyStore` held its tasks but `close()` discarded their exceptions (`gather(..., return_exceptions=True)`).
+
+- `pirn/backends/base/pending_registrations.py` — `PendingRegistrations` holds each task until it settles. It logs a failure at ERROR when it happens, and `drain()` raises it. It logs a cancelled write at WARNING, with the knot id: when `asyncio.run` shuts the loop down, the knot stays registered in-process but is never persisted. Both stores use it.
+- `close(*, drain_timeout=30.0)` on either store waits for pending registrations, including any registered while it waits. It raises the new `pirn.exceptions.knot_registration_error.KnotRegistrationError` (a `PirnError`) if any did not persist:
+  - `knot_ids` / `failures` list the writes that raised, and `__cause__` is the first failure;
+  - `unfinished_knot_ids` lists writes still running at the timeout (these are cancelled) or running on another event loop.
+
+  The listener and pool/client are released either way. Cancelling `close()` itself, for example with `wait_for(store.close(), 5)`, leaves the writes running and held, so a later `close()` still reports them.
+- `PostgresStore.register()` raises `DuplicateKnotError` for a different instance under a used id from inside a running loop too. It used to overwrite the first knot silently.
 
 ### Added
 
@@ -111,6 +161,36 @@ All 159 unit test files that exercise optional-dependency code now wrap imports 
 - `pyproject.toml`: `lance` optional extra corrected from `pylance>=0.18` (VS Code extension) to `lance>=1.0` (LanceDB library).
 
 ### Changed
+
+#### A cancelled fan-out, and a cancelled listener, wind down instead of running on (PIR-849)
+
+A cancellation of the task running a knot already propagates out of
+`Knot.__call__`, the `Map`/`ZipMap`/`DictMap` fan-out and
+`SubTapestry.__call__` rather than being recorded as an `Err` (PIR-849). Two
+places still swallowed or outran it:
+
+- **The fan-out's join.** `asyncio.wait` does not cancel what it was waiting
+  on when the waiter is cancelled, so a cancelled fan-out re-raised at once
+  and left every element it had started orphaned on the loop, running
+  `process()` to completion after the run had already raised. `Knot` now
+  cancels the elements and awaits them before the cancellation leaves the
+  knot, the same contract the engine's abort path keeps for the knots it has
+  in flight. The join itself is now one done-callback per element
+  (`Knot._join_fan_out`) rather than `asyncio.wait(…, FIRST_EXCEPTION)`, which
+  counts a failure only for a future that is *not* cancelled and so ignored an
+  element whose own `process()` raised `CancelledError` until every sibling had
+  run to the end. Such an element is now the fan-out's failure immediately,
+  recorded as `Err(CancelledError)` exactly as a lone knot's self-raise is, and
+  its siblings are cancelled. A callback per element also keeps the join a
+  single pass: re-entering `asyncio.wait` per completion re-registers a callback
+  on everything still pending, O(n²) churn on the event-loop thread (0.37 s of
+  CPU for 2000 elements finishing one per tick, against 0.07 s).
+- **The pub/sub listeners.** `PostgresStore._listen` and
+  `ValKeyStore._listen_loop` caught their own `CancelledError` and returned
+  normally, so a cancelled listener task completed as if it had finished its
+  work. The cleanup still runs in `finally`; the cancellation now reaches the
+  task. `ValKeyStore.close`, which cancels the task itself, is the one place
+  that still absorbs it.
 
 #### No production code falls back to a test stub (PIR-873)
 

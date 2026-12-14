@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import MagicMock
 
 from pirn.emitters.log_emitter import LogEmitter
+from tests.unit.emitters.emitter_records import EmitterRecords
 
 
 def _make_status_event(
@@ -20,33 +21,6 @@ def _make_status_event(
     event.detail = {}
     event.extra = {} if extra is None else extra
     return event
-
-
-def _make_lineage_record() -> MagicMock:
-    record = MagicMock()
-    record.run_id = "r1"
-    record.knot_id = "k1"
-    record.outcome = "ok"
-    record.output_hash = "abc123"
-    record.duration_ms = 42.0
-    record.error_record_id = None
-    record.skip_reason = None
-    record.started_at = MagicMock()
-    record.finished_at = MagicMock()
-    record.model_dump_json = MagicMock(return_value='{"run_id":"r1"}')
-    return record
-
-
-def _make_run_result(succeeded: bool = True) -> MagicMock:
-    result = MagicMock()
-    result.run_id = "r1"
-    result.succeeded = succeeded
-    result.dispatcher = "local"
-    result.duration_seconds = 0.5
-    result.started_at = MagicMock()
-    result.finished_at = MagicMock()
-    result.model_dump_json = MagicMock(return_value='{"run_id":"r1"}')
-    return result
 
 
 class TestLogEmitterConstruction(unittest.TestCase):
@@ -88,13 +62,13 @@ class TestLogEmitterEvents(unittest.IsolatedAsyncioTestCase):
     async def test_on_lineage_logs_info(self) -> None:
         logger = MagicMock(spec=logging.Logger)
         emitter = LogEmitter(logger=logger)
-        await emitter.on_lineage(_make_lineage_record())
+        await emitter.on_lineage(EmitterRecords.lineage())
         logger.info.assert_called_once()
 
     async def test_on_run_result_success_logs_info(self) -> None:
         logger = MagicMock(spec=logging.Logger)
         emitter = LogEmitter(logger=logger)
-        await emitter.on_run_result(_make_run_result(succeeded=True))
+        await emitter.on_run_result(EmitterRecords.run_result(succeeded=True))
         logger.log.assert_called_once()
         args = logger.log.call_args[0]
         self.assertEqual(args[0], logging.INFO)
@@ -102,14 +76,14 @@ class TestLogEmitterEvents(unittest.IsolatedAsyncioTestCase):
     async def test_on_run_result_failure_logs_error(self) -> None:
         logger = MagicMock(spec=logging.Logger)
         emitter = LogEmitter(logger=logger)
-        await emitter.on_run_result(_make_run_result(succeeded=False))
+        await emitter.on_run_result(EmitterRecords.run_result(succeeded=False))
         args = logger.log.call_args[0]
         self.assertEqual(args[0], logging.ERROR)
 
     async def test_on_lineage_includes_payload_when_requested(self) -> None:
         logger = MagicMock(spec=logging.Logger)
         emitter = LogEmitter(logger=logger, with_payload=True)
-        record = _make_lineage_record()
+        record = EmitterRecords.lineage()
         await emitter.on_lineage(record)
         _, kwargs = logger.info.call_args
-        self.assertIn("pirn_payload", kwargs.get("extra", {}))
+        self.assertEqual(kwargs["extra"]["pirn_payload"], record.model_dump_json())

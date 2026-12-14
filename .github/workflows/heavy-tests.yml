@@ -57,20 +57,35 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - name: Build wheelhouse + install core & ml (+ heavy ML deps)
+      - name: Build wheelhouse + install core (+ heavy ML deps)
         run: |
           set -euo pipefail
-          for p in pirn-core pirn-data pirn-ml; do uv build "packages/$p" -o dist/; done
+          uv build packages/pirn-core -o dist/
           uv venv .venv
-          uv pip install --find-links dist/ -e packages/pirn-core -e packages/pirn-data -e packages/pirn-ml \
-            torch tensorflow pytest pytest-timeout anyio || \
-          uv pip install --find-links dist/ -e packages/pirn-core -e packages/pirn-data -e packages/pirn-ml \
-            torch pytest pytest-timeout anyio
+          # Test tooling comes from the tested package's own `dev` group, never a
+          # hand-written list: the list this replaced omitted pytest-asyncio, so
+          # --strict-markers rejected `@pytest.mark.asyncio` and the first nightly
+          # that ever ran died in collection on every Python (PIR-881).
+          # torch/tensorflow are what the `heavy` tests exist for: core's PyTorch,
+          # TF SavedModel and TFLite file-format round trips. tensorflow publishes
+          # no wheel for the newest CPython for a while after its release, so its
+          # absence falls back to torch alone and the TF tests skip there.
+          uv pip install --find-links dist/ -e packages/pirn-core \
+            --group packages/pirn-core/pyproject.toml:dev torch tensorflow || \
+          uv pip install --find-links dist/ -e packages/pirn-core \
+            --group packages/pirn-core/pyproject.toml:dev torch
 
-      - name: Run heavy tests (core + ml, marked heavy)
+      - name: Run heavy tests (marked heavy)
         run: |
+          set -euo pipefail
           mkdir -p test-results
-          for pkg in pirn-core pirn-ml; do
+          # Only packages that HAVE `heavy`-marked tests belong here. pirn-ml was
+          # listed but has none (and no torch/tensorflow code), so its run selected
+          # 0 tests and pytest exited 5 every night (PIR-881). Exit 5 is left to fail
+          # on purpose: a package here that selects nothing must turn the nightly
+          # red, never pass it by running nothing. Add a package back when it gains
+          # heavy tests.
+          for pkg in pirn-core; do
             uv run --no-sync python -m pytest "packages/$pkg/tests" \
               -c "packages/$pkg/pyproject.toml" --rootdir "packages/$pkg" \
               -m heavy \
@@ -83,7 +98,7 @@ jobs:
         if: always()
         with:
           name: test-results-heavy-${{ matrix.python-version }}
-          path: test-results/heavy-${{ matrix.python-version }}.xml
+          path: test-results/heavy-*-${{ matrix.python-version }}.xml
           retention-days: 30
 
   # A failing nightly used to be visible only to whoever opened the Actions tab,
