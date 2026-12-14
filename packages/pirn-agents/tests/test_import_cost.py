@@ -100,7 +100,12 @@ _MAX_SPECIALIZATION_MODULES = 430
 # Combined (1405 + 2 + 9 + 3): measured 1419.
 # PIR-851: net +1, core's ``DeclarableResource`` (the operator-declared replay
 # identity every live resource base inherits). Measured 1420.
-_MAX_REGISTRY_ENTRIES = 1420
+# Core batch (PIR-853/854/885 and the run-context leftover): net +10, all in core.
+# PIR-885 adds seven (``ValueRetentionMode``, ``ValuePersistence``, ``ValueCodec``,
+# ``ReplayRecompute`` and the Arrow, polars and pandas frame serialisers); PIR-853
+# adds ``HookedValueCollector`` and ``IdentityFieldPlan``; the run's commit moves
+# to ``VcsCommitResolver``. Combined measured 1430.
+_MAX_REGISTRY_ENTRIES = 1430
 
 # Linear in the entry ceiling, not quadratic. sweet_tea >= 0.2.65 keys the
 # duplicate check off a set, so a bare import performs *zero* Entry comparisons;
