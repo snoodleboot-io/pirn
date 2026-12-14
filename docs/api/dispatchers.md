@@ -2,7 +2,24 @@
 
 The dispatcher protocol and all built-in implementations.
 
-All dispatchers implement the same two-method protocol. Switch between them at `Tapestry` construction time or per-run — no pipeline code changes required.
+Every dispatcher, in-process or distributed, subclasses `Dispatcher` and implements the same contract: `name`, `async dispatch(knot, inputs)`, `capacity`, `dispatcher_for_container(knot)` and `async shutdown()`. Switch between them at `Tapestry` construction time or per-run — no pipeline code changes required.
+
+## Capacity and concurrency limits
+
+`Dispatcher.capacity` is how many knots the dispatcher itself can run at once: an `int` it enforces, or `None` when it has no cap of its own or the number is decided by a remote cluster. It is a second ceiling under the run's `ConcurrencyLimits`; the effective one is the smaller.
+
+| Dispatcher | `capacity` | Where the number comes from |
+|---|---|---|
+| `LocalDispatcher` | `None` | No slots. Sync `@KnotFactory.knot`s are offloaded to the event loop's default executor, which caps them at `min(32, cpus + 4)` unless replaced. |
+| `ThreadDispatcher` | `max_workers` | Declared. `ThreadDispatcher()` resolves it to `ThreadDispatcher.default_max_workers()`, the size `ThreadPoolExecutor` would pick: `min(32, cpus + 4)`. |
+| `RayDispatcher` | `None` | The Ray cluster's resources and scheduler. |
+| `DaskDispatcher` | `None` | The Dask workers' threads, owned by the scheduler. |
+| `CeleryDispatcher` | `None` | The Celery workers' `--concurrency`. |
+
+!!! warning "Limits do not cross to remote workers"
+    `ConcurrencyLimits` are enforced by the admission gate in the driver process. It meters every knot the engine hands to `RayDispatcher`, `DaskDispatcher` or `CeleryDispatcher`, but it does not travel with a knot. A `SubTapestry` or `LoopSubTapestry` dispatched to one of them runs its inner run on the worker as a root run, unmetered by the enclosing `max_in_flight` and group caps; so does a leaf that calls `Tapestry.run` on a worker. See [Execution model](../architecture/execution-model.md) for the details and the designs that would close the gap.
+
+Call `await dispatcher.shutdown()` when you are done with a dispatcher you built: it releases the pool, client or runtime it owns, and is safe to call twice. A `Tapestry` never shuts down its dispatcher for you.
 
 ---
 
@@ -44,8 +61,13 @@ Offloads each knot to a global thread pool. Useful for CPU-bound or sync-heavy w
 from pirn.tapestry import Tapestry
 from pirn.engine.dispatchers.thread_dispatcher import ThreadDispatcher
 
-with Tapestry(dispatcher=ThreadDispatcher(max_workers=8)) as t:
+dispatcher = ThreadDispatcher(max_workers=8)
+assert dispatcher.capacity == 8
+
+with Tapestry(dispatcher=dispatcher) as t:
     ...
+
+await dispatcher.shutdown()
 ```
 
 ---

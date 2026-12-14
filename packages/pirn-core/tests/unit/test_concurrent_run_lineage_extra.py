@@ -229,7 +229,7 @@ class ThreadDispatcherLineageTests(unittest.IsolatedAsyncioTestCase):
                 *(t.run(r, terminals=sub, dispatcher=dispatcher) for r in requests)
             )
         finally:
-            dispatcher.shutdown()
+            await dispatcher.shutdown()
 
         assert all(r.succeeded for r in results)
         inner_ids = [_extra(r, "sub")["inner_run_id"] for r in results]

@@ -133,7 +133,7 @@ All subclass `Knot`. These are the graph-shape primitives.
 ### 3.5 Engine + Dispatchers + Shed — `engine/`
 | Type | Kind | Contract |
 |---|---|---|
-| `Dispatcher` (`dispatchers/dispatcher.py`) | interface-base | submits knot execution to a backend; `local`/`thread`/`ray`/`dask`/`celery` impls |
+| `Dispatcher` (`dispatchers/dispatcher.py`) | interface-base | submits knot execution to a backend; `local`/`thread`/`ray`/`dask`/`celery` impls, all subclasses. Contract: `name`, `capacity` (`int` cap or `None`), `async dispatch`, `dispatcher_for_container`, `async shutdown`. `ThreadDispatcher.capacity` is its declared `max_workers`; the distributed ones report `None`, and the run's `ConcurrencyLimits` do not reach inner runs started on their workers (PIR-850) |
 | `Engine` (`engine.py`) | engine | drives `Knot.__call__`, applies `ErrorPolicy`, subscribes emitters |
 | `GovernedDispatch` (`governed_dispatch.py`) | engine | the dispatch path between `Engine` and `Dispatcher`: applies `KnotConfig.timeout` (`asyncio.wait_for` → `Err(KnotTimeoutError)`) and `KnotConfig.retry` (re-dispatch after backoff on the loop; attempt count → `KnotLineage.extra["attempts"]`). Dispatchers stay one `dispatch()`; `Knot.__call__` stays one attempt |
 | `Shed` / `Edge` (`shed/`) | engine | the resolved execution graph the engine walks |

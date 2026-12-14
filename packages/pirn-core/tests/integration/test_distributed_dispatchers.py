@@ -223,7 +223,7 @@ async def test_ray_dispatcher_shutdown():
     d = RayDispatcher(ray_module=fake)
     knot = _build_knot()
     await d.dispatch(knot, {})
-    d.shutdown()
+    await d.shutdown()
     assert fake.shutdown_calls == 1
 
 
