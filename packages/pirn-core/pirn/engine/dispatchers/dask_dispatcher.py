@@ -17,27 +17,49 @@ arbitrary user values.  Dask uses cloudpickle by default which handles
 most cases.  If a particular knot fails to serialize, refactor it to
 hold only picklable references - or use ``LocalDispatcher`` /
 ``ThreadDispatcher`` for that knot.
+
+Capacity is ``None``: how many tasks run at once is the cluster's worker
+threads, owned by the Dask scheduler and liable to change mid-run
+(adaptive scaling, workers joining or leaving), so the dispatcher declares
+no number.
+
+**Concurrency limits do not cross to the worker** (PIR-850).  The run's
+``ConcurrencyLimits`` are enforced by the admission gate in the driver,
+which meters every knot handed to this dispatcher.  A knot that starts an
+inner run *on* a Dask worker -- a ``SubTapestry`` / ``LoopSubTapestry``
+container (dispatched here like any knot; it holds no admission slot) or a
+leaf that calls ``Tapestry.run`` itself -- does so with no
+``ExecutionPlane`` in its context: that inner run is a root run, bounded
+only by limits its own tapestry or request names, never by the enclosing
+run's ``max_in_flight`` or group caps.
 """
 
 from __future__ import annotations
 
 import asyncio
+import inspect
 from collections.abc import Mapping
 from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.optional_dependency import OptionalDependency
 from pirn.core.result import Result
+from pirn.engine.dispatchers.dispatcher import Dispatcher
 
 
-class DaskDispatcher:
-    """Run knots on a Dask cluster."""
+class DaskDispatcher(Dispatcher):
+    """Run knots on a Dask cluster.
+
+    See the module docstring for capacity and for why an inner run on a Dask
+    worker does not inherit the enclosing run's concurrency limits.
+    """
 
     def __init__(self, client: Any = None, scheduler: str | None = None) -> None:
         if client is None and scheduler is None:
             raise TypeError("provide either client= or scheduler=")
         self._client = client
         self._scheduler = scheduler
+        self._closed = False
 
     @classmethod
     def local(cls, **kwargs: Any) -> DaskDispatcher:
@@ -49,6 +71,11 @@ class DaskDispatcher:
     @property
     def name(self) -> str:
         return "DaskDispatcher"
+
+    @property
+    def capacity(self) -> int | None:
+        """``None``: the Dask scheduler decides how many tasks run at once."""
+        return None
 
     async def _ensure_client(self) -> Any:
         if self._client is None:
@@ -71,8 +98,17 @@ class DaskDispatcher:
         )
 
     async def shutdown(self) -> None:
-        if self._client is not None:
-            await self._client.close()
+        """Close the Dask client; idempotent.
+
+        Works for an asynchronous client (``close()`` returns an awaitable)
+        and a synchronous one (``close()`` blocks and returns ``None``).
+        """
+        if self._closed or self._client is None:
+            return
+        self._closed = True
+        closing = self._client.close()
+        if inspect.isawaitable(closing):
+            await closing
 
     @staticmethod
     def _dask_run_knot(knot: Knot, inputs: dict[str, Any]) -> Result[Any]:

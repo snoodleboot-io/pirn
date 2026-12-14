@@ -54,7 +54,12 @@ Algorithm:
 
     A process-boundary dispatcher (Ray, Dask, Celery) starts from an empty
     context, so an inner run executing on a remote worker inherits nothing
-    and behaves as a root run — the same honest answer as for emitters.
+    and behaves as a root run — the same honest answer as for emitters.  In
+    particular the gate does not cross: a container shipped to a remote
+    worker holds no slot, and its inner leaves run there unmetered by the
+    enclosing ``ConcurrencyLimits`` (PIR-850).  The gate is a live,
+    lock-guarded object in the driver; pickling it would hand the worker an
+    independent copy -- a second budget, not the shared one.
 """
 
 from __future__ import annotations

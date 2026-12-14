@@ -18,6 +18,22 @@ Construction:
   configured with the right serializer.
 * ``CeleryDispatcher(broker_url="...", backend_url="...")`` - build
   one lazily.
+
+Capacity is ``None``: how many tasks run at once is the sum of the
+workers' ``--concurrency`` settings, which live in other processes and
+change as workers start and stop, so the dispatcher declares no number.
+Each in-flight ``AsyncResult.get`` also parks one thread of the event
+loop's default executor.
+
+**Concurrency limits do not cross to the worker** (PIR-850).  The run's
+``ConcurrencyLimits`` are enforced by the admission gate in the driver,
+which meters every knot handed to this dispatcher.  A knot that starts an
+inner run *on* a Celery worker -- a ``SubTapestry`` / ``LoopSubTapestry``
+container (dispatched here like any knot; it holds no admission slot) or a
+leaf that calls ``Tapestry.run`` itself -- does so in a separate process
+with no ``ExecutionPlane``: that inner run is a root run, bounded only by
+limits its own tapestry or request names, never by the enclosing run's
+``max_in_flight`` or group caps.
 """
 
 from __future__ import annotations
@@ -29,13 +45,18 @@ from typing import TYPE_CHECKING, Any
 from pirn.core.knot import Knot
 from pirn.core.optional_dependency import OptionalDependency
 from pirn.core.result import Result
+from pirn.engine.dispatchers.dispatcher import Dispatcher
 
 if TYPE_CHECKING:
     from celery import Celery
 
 
-class CeleryDispatcher:
-    """Run knots on Celery workers."""
+class CeleryDispatcher(Dispatcher):
+    """Run knots on Celery workers.
+
+    See the module docstring for capacity and for why an inner run on a
+    Celery worker does not inherit the enclosing run's concurrency limits.
+    """
 
     _task_name = "pirn.run_knot"
 
@@ -51,10 +72,29 @@ class CeleryDispatcher:
         self._app: Celery | None = app
         self._broker_url = broker_url
         self._backend_url = backend_url
+        # Only an app this dispatcher built is its to close; an injected one
+        # belongs to the caller.
+        self._owns_app = False
 
     @property
     def name(self) -> str:
         return "CeleryDispatcher"
+
+    @property
+    def capacity(self) -> int | None:
+        """``None``: the Celery workers' own concurrency decides."""
+        return None
+
+    async def shutdown(self) -> None:
+        """Close the Celery app this dispatcher built; idempotent.
+
+        An app passed in as ``app=`` is left open: the caller owns it.
+        """
+        if self._owns_app and self._app is not None:
+            app = self._app
+            self._app = None
+            self._owns_app = False
+            await asyncio.to_thread(app.close)
 
     def _ensure_app(self) -> Celery:
         if self._app is None:
@@ -70,6 +110,7 @@ class CeleryDispatcher:
                 result_serializer="pickle",
             )
             self._app = app
+            self._owns_app = True
         return self._app
 
     async def dispatch(self, knot: Knot, inputs: Mapping[str, Any]) -> Result[Any]:

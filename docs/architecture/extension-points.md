@@ -306,6 +306,11 @@ class KubernetesJobDispatcher(Dispatcher):
     def name(self) -> str:
         return "KubernetesJobDispatcher"
 
+    @property
+    def capacity(self) -> int | None:
+        # The cluster scheduler decides; declare no number you cannot enforce.
+        return None
+
     async def dispatch(self, knot: Knot, inputs: Mapping) -> Result:
         job_spec = self._build_job_spec(knot, inputs)
         job_name = await self._k8s.create_job(job_spec)
@@ -314,6 +319,8 @@ class KubernetesJobDispatcher(Dispatcher):
     def _build_job_spec(self, knot: Knot, inputs: Mapping) -> dict:
         ...
 ```
+
+`name`, `capacity` and `dispatch` must be overridden (the base raises `NotImplementedError`). `capacity` is the number of knots the dispatcher itself can run at once, or `None` when it has no cap or a remote system decides. Override `shutdown()` (async, idempotent) if the dispatcher owns a pool, client or connection, and `dispatcher_for_container()` if a container knot should run somewhere cheaper than a leaf. A dispatcher that runs knots in another process should say in its docstring that the run's `ConcurrencyLimits` do not reach inner runs started there.
 
 Pass it to `Tapestry`:
 

@@ -225,4 +225,4 @@ async def test_a_timeout_on_a_worker_thread_is_recorded_without_stopping_the_thr
         # Assert
         assert [rec.exc_type for rec in result.exceptions] == ["KnotTimeoutError"]
     finally:
-        dispatcher.shutdown(wait=True)
+        await dispatcher.shutdown(wait=True)

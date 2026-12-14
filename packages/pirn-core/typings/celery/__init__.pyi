@@ -1,6 +1,6 @@
 # Local type stub for ``celery`` (ships no py.typed). Declares exactly the subset
-# pirn-core uses: building an app, updating its config, sending a task by name and
-# registering a worker task. Task arguments and results cross a pickle boundary,
+# pirn-core uses: building an app, updating its config, sending a task by name,
+# registering a worker task and closing the app. Task arguments and results cross a pickle boundary,
 # so a result's ``get`` returns whatever the worker returned. Extend when new API
 # is used.
 from collections.abc import Callable, Mapping, Sequence
@@ -37,3 +37,4 @@ class Celery:
         **options: object,
     ) -> AsyncResult: ...
     def task(self, *, name: str | None = None, **options: object) -> Callable[[_F], _F]: ...
+    def close(self) -> None: ...
