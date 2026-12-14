@@ -101,6 +101,14 @@ same configuration.
   re-declare it with that config included (and add a row to
   `tests/llm/test_llm_provider_identity_gate.py`), or it stays identity-keyed.
 - Proxy and TLS settings that `httpx` reads from the environment are not hashed.
+- **An operator-declared identity replaces all of this** (PIR-851).
+  `provider.declare_identity("chat/prod@v1")` makes the provider hash by its class
+  and that string only, so an identity-keyed configuration (an injected client, a
+  `base_url` with a query string) or a provider built directly on `LLMProvider` (a
+  local engine, a test double) replays across processes too. The operator owns the
+  claim: two providers declared alike match whatever their model. A declared
+  identity may not contain the provider's API key. See "Declaring a resource's
+  identity" in `pirn_agents/TOOLS.md`.
 
 ## Local / self-hosted validation (`--real`)
 

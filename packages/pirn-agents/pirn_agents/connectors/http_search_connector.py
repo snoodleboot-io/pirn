@@ -107,3 +107,14 @@ class HttpSearchConnector(SearchBackend):
     async def close(self) -> None:
         """Close the underlying pooled HTTP connector (lifecycle teardown)."""
         await self._http.close()
+
+    def _pirn_identity_secrets(self) -> tuple[str, ...]:
+        """Return the secrets a declared identity must not contain.
+
+        The pooled connector's credential, and every string extra query
+        parameter, since a search API key commonly travels as one (``?key=``).
+        """
+        extra = tuple(value for value in self._extra_params.values() if isinstance(value, str))
+        # The wrapped connector's own hook is the only path to its credential.
+        held = self._http._pirn_identity_secrets()  # pyright: ignore[reportPrivateUsage]  # a resource asks the connector it wraps which secrets a declaration must avoid; never exposed publicly
+        return (*held, *extra)

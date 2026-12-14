@@ -98,7 +98,9 @@ _MAX_SPECIALIZATION_MODULES = 430
 # ``ColumnarCanonicaliser`` give arrays and dataframes a content hash, and
 # ``RunValueHashes`` is the engine's per-run hash cache.
 # Combined (1405 + 2 + 9 + 3): measured 1419.
-_MAX_REGISTRY_ENTRIES = 1419
+# PIR-851: net +1, core's ``DeclarableResource`` (the operator-declared replay
+# identity every live resource base inherits). Measured 1420.
+_MAX_REGISTRY_ENTRIES = 1420
 
 # Linear in the entry ceiling, not quadratic. sweet_tea >= 0.2.65 keys the
 # duplicate check off a set, so a bare import performs *zero* Entry comparisons;

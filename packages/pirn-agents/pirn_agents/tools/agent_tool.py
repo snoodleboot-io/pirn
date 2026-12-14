@@ -15,11 +15,19 @@ whose knot class is ``AgentToolCall``: one call constructs
 literal inputs>, ...)``, whose inner sink is a fresh instance of the agent
 class.  ``name`` and ``description`` default from the agent but are
 overridable; ``parameters`` derive from the agent's ``input_json_schema()``.
+
+Replay identity (PIR-851): the capability hashes by its declaration, the
+agent's class and knot id, the agent's literal inputs, the pooled provider, the
+budget and the nesting cap.  The agent's collaborators are live resources (its
+``llm``, its tools' stores and connectors), each hashing by its per-instance
+token until the operator declares its identity, so an ``AgentTool`` replays in
+another process exactly when every resource its agent holds is declared.
 """
 
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 from collections.abc import Mapping
 from typing import Any, ClassVar
@@ -33,6 +41,7 @@ from pirn_agents.agent.agent_response_mapper import AgentResponseMapper
 from pirn_agents.llm.llm_provider import LLMProvider
 from pirn_agents.performance.run_budget import RunBudget
 from pirn_agents.tools.agent_tool_call import AgentToolCall
+from pirn_agents.tools.definition_reference import DefinitionReference
 from pirn_agents.tools.tool_call import ToolCall
 from pirn_agents.tools.tool_declaration import ToolDeclaration
 from pirn_agents.tools.tool_factory import ToolFactory
@@ -209,6 +218,49 @@ class AgentTool(ToolFactory):
     def _clear_credentials(self) -> None:
         """Drop the pooled provider reference held for nested reuse."""
         self._provider = None
+
+    def _content_form(self) -> dict[str, Any] | None:
+        """The call's content form plus everything about the agent a call runs, or ``None``.
+
+        A call constructs ``type(agent)`` from the agent's literal inputs, under
+        the agent's knot id, with the pooled provider, the budget and the
+        nesting cap, so each is part of the form.  The agent class must have a
+        process-independent name and a ``process()`` that captures nothing from
+        its defining scope, like any tool class.  Every literal input and the
+        provider must have a declared identity
+        (:meth:`ToolFactory._is_declared`); a live resource among them hashes by
+        its operator-declared identity, else by its per-instance token.  A
+        budget is named by its fields only when it is exactly a
+        :class:`RunBudget`; a subclass keeps the capability identity-keyed.
+        """
+        agent_type = type(self._agent)
+        agent_reference = DefinitionReference.of(agent_type)
+        call_reference = DefinitionReference.of(self.knot_class)
+        if agent_reference is None or call_reference is None:
+            return None
+        if ToolFactory._process_captures_scope(agent_type):
+            return None
+        budget = self._budget
+        if budget is not None and type(budget) is not RunBudget:
+            return None
+        form = self._declared_form(call_reference)
+        agent_bound = ToolFactory._declared_hashes(self._agent_bound)
+        policy = ToolFactory._declared_hashes(
+            {
+                "provider": self._provider,
+                "budget": None if budget is None else dataclasses.asdict(budget),
+                "max_depth": self._max_depth,
+            }
+        )
+        if form is None or agent_bound is None or policy is None:
+            return None
+        return {
+            **form,
+            "agent": agent_reference,
+            "agent_id": self._agent.knot_id,
+            "agent_bound": agent_bound,
+            **policy,
+        }
 
     def _pirn_audit_dict(self) -> dict[str, Any]:
         return {
