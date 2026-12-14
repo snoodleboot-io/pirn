@@ -40,3 +40,43 @@ class TestNumpySerializer(unittest.TestCase):
     def test_deserialise_corrupted_data_raises(self) -> None:
         with self.assertRaises(SerialiserError):
             self.ser.deserialise(b"not-numpy", "numpy.ndarray")
+
+
+class TestNumpySerializerFormat(unittest.TestCase):
+    """The single-copy writer and reader stay byte-compatible with ``.npy`` (PIR-885)."""
+
+    def setUp(self) -> None:
+        self.ser = NumpySerializer()
+        self.arrays = {
+            "c-order": np.arange(12, dtype=np.float64).reshape(3, 4),
+            "f-order": np.asfortranarray(np.arange(12, dtype=np.int16).reshape(3, 4)),
+            "strided-view": np.arange(20, dtype=np.int64)[::3],
+            "datetime": np.array(["2024-01-01", "NaT"], dtype="datetime64[s]"),
+            "structured": np.array([(1, 2.5)], dtype=[("a", "<i4"), ("b", "<f8")]),
+            "0-d": np.array(7, dtype=np.uint8),
+        }
+
+    def test_output_matches_numpy_save_byte_for_byte(self) -> None:
+        import io
+
+        for name, array in self.arrays.items():
+            with self.subTest(name=name):
+                expected = io.BytesIO()
+                np.save(expected, array, allow_pickle=False)
+                self.assertEqual(self.ser.serialise(array), expected.getvalue())
+
+    def test_reads_back_a_writable_equal_array_in_the_same_layout(self) -> None:
+        for name, array in self.arrays.items():
+            with self.subTest(name=name):
+                restored = self.ser.deserialise(self.ser.serialise(array), "numpy.ndarray")
+                np.testing.assert_array_equal(restored, array)
+                self.assertEqual(restored.dtype, array.dtype)
+                self.assertTrue(restored.flags.writeable)
+                self.assertEqual(
+                    restored.flags.f_contiguous and not restored.flags.c_contiguous,
+                    array.flags.f_contiguous and not array.flags.c_contiguous,
+                )
+
+    def test_object_arrays_and_subclasses_are_left_to_pickle(self) -> None:
+        self.assertFalse(self.ser.can_handle(np.array([1, None], dtype=object)))
+        self.assertFalse(self.ser.can_handle(np.ma.masked_array([1.0])))

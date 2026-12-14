@@ -90,6 +90,37 @@ async def test_postgres_history_record_run_and_get_round_trips(pg_pool):
     assert fetched.succeeded == result.succeeded
 
 
+async def test_postgres_history_records_the_value_not_stored_marker(pg_pool):
+    # PIR-885: a RECOMPUTE knot's row is marked on the loaded record and in the
+    # lineage table's own column; a STORE knot's is not.
+    from pirn.backends.postgres.postgres_history import PostgresHistory
+    from pirn.core.value_retention_mode import ValueRetentionMode
+
+    history = PostgresHistory(pool=pg_pool)
+    with Tapestry(history=history) as t:
+        p = Parameter("x", int, _config=KnotConfig(id="x"))
+        _double(x=p, _config=KnotConfig(id="kept"))
+        _double(
+            x=p, _config=KnotConfig(id="recomputed", value_retention=ValueRetentionMode.RECOMPUTE)
+        )
+    result = await t.run(RunRequest(parameters={"x": 3}))
+
+    fetched = await history.get_run(result.run_id)
+    assert fetched is not None
+    marker = {row.knot_id: row.value_stored for row in fetched.lineage}
+    assert marker["kept"] is True
+    assert marker["recomputed"] is False
+    async with pg_pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT knot_id, value_stored FROM lineage WHERE run_id = $1", result.run_id
+        )
+    assert {r["knot_id"]: r["value_stored"] for r in rows} == {
+        "x": True,
+        "kept": True,
+        "recomputed": False,
+    }
+
+
 async def test_postgres_history_get_run_returns_none_for_missing(pg_pool):
     from pirn.backends.postgres.postgres_history import PostgresHistory
 

@@ -48,6 +48,7 @@ class PostgresHistory(RunHistory):
             started_at TIMESTAMPTZ NOT NULL,
             finished_at TIMESTAMPTZ NOT NULL,
             payload_json JSONB NOT NULL,
+            value_stored BOOLEAN NOT NULL DEFAULT TRUE,
             PRIMARY KEY (run_id, knot_id)
         );
         CREATE INDEX IF NOT EXISTS idx_lineage_output_hash ON lineage(output_hash);
@@ -68,7 +69,7 @@ class PostgresHistory(RunHistory):
             pirn_version TEXT NOT NULL
         );
     """
-    _schema_version = 4
+    _schema_version = 5
 
     def __init__(self, *, pool: Any = None, dsn: str | None = None) -> None:
         """Initialise the history store.
@@ -120,6 +121,8 @@ class PostgresHistory(RunHistory):
                 await self.__migrate_v3(conn)
             elif v + 1 == 4:
                 await self.__migrate_v4(conn)
+            elif v + 1 == 5:
+                await self.__migrate_v5(conn)
         await conn.execute(
             """INSERT INTO pirn_schema_version (component, version)
                VALUES ($1, $2)
@@ -154,6 +157,13 @@ class PostgresHistory(RunHistory):
         await conn.execute("ALTER TABLE runs ADD COLUMN IF NOT EXISTS parent_run_id TEXT")
         await conn.execute("ALTER TABLE runs ADD COLUMN IF NOT EXISTS parent_knot_id TEXT")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_runs_parent ON runs(parent_run_id)")
+
+    @staticmethod
+    async def __migrate_v5(conn: Any) -> None:
+        """Add the lineage ``value_stored`` marker (PIR-885)."""
+        await conn.execute(
+            "ALTER TABLE lineage ADD COLUMN IF NOT EXISTS value_stored BOOLEAN NOT NULL DEFAULT TRUE"
+        )
 
     async def record_run(self, result: RunResult) -> None:
         """Persist a run result and all associated lineage records.
@@ -204,10 +214,14 @@ class PostgresHistory(RunHistory):
                 )
                 if result.lineage:
                     await conn.executemany(
-                        """INSERT INTO lineage VALUES
-                           ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb)
+                        """INSERT INTO lineage
+                           (run_id, knot_id, knot_class, knot_config_hash, output_hash,
+                            outcome, error_record_id, skip_reason, dispatcher,
+                            started_at, finished_at, value_stored, payload_json)
+                           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb)
                            ON CONFLICT (run_id, knot_id) DO UPDATE SET
                              output_hash = EXCLUDED.output_hash,
+                             value_stored = EXCLUDED.value_stored,
                              outcome = EXCLUDED.outcome,
                              error_record_id = EXCLUDED.error_record_id,
                              skip_reason = EXCLUDED.skip_reason,
@@ -225,6 +239,7 @@ class PostgresHistory(RunHistory):
                                 rec.dispatcher,
                                 rec.started_at,
                                 rec.finished_at,
+                                rec.value_stored,
                                 rec_json,
                             )
                             for rec, rec_json in zip(result.lineage, lineage_json, strict=True)

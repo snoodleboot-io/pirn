@@ -41,6 +41,7 @@ from pirn.core.knot_config import KnotConfig
 from pirn.core.knot_factory import KnotFactory
 from pirn.core.map import Map
 from pirn.core.parameter import Parameter
+from pirn.core.value_retention_mode import ValueRetentionMode
 from pirn.exceptions.pipeline_load_error import PipelineLoadError
 from pirn.nodes.aggregator import Aggregator
 from pirn.nodes.branch.branch import Branch
@@ -208,6 +209,7 @@ class PipelineLoader:
             error_policy=ErrorPolicy(node_spec.error_policy),
             description=node_spec.description,
             tags=tuple(node_spec.tags),
+            value_retention=ValueRetentionMode(node_spec.value_retention),
         )
 
         if isinstance(node_spec, YamlParameterSpec):

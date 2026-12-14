@@ -75,10 +75,12 @@ from pirn.engine.run_value_hashes import RunValueHashes
 from pirn.engine.scheduling.dependency_tracker import DependencyTracker
 from pirn.engine.scheduling.ready_queue import ReadyQueue
 from pirn.engine.shed.shed import Shed
+from pirn.engine.value_persistence import ValuePersistence
 from pirn.exceptions.required_parent_missing_error import RequiredParentMissingError
 from pirn.exceptions.unbound_parameter_error import UnboundParameterError
 from pirn.managers.knot_state import KnotState
 from pirn.managers.rebindable_error import RebindableError
+from pirn.recording.replay_recompute import ReplayRecompute
 from pirn.recording.replay_session import ReplaySession
 
 
@@ -436,13 +438,19 @@ class Engine:
                         ticket, self._outcome_name(result), ready.waiting_in(ticket.group)
                     )
 
+                    value_stored = True
                     if isinstance(result, Ok):
                         ctx.status.transition(kid, KnotState.SUCCEEDED)
                         # Persist value to data store keyed by hash.  Hashed
                         # fresh, never from the cache: the knot may have mutated
-                        # an input it received and returned it.
+                        # an input it received and returned it.  A RECOMPUTE
+                        # knot, or a value over the store's size limit, is not
+                        # stored; lineage marks it so replay recomputes it
+                        # (PIR-885).
                         out_hash = value_hashes.hash_output(result.value)
-                        await data_store.put(out_hash, result.value)
+                        value_stored = await ValuePersistence.persist(
+                            knot, out_hash, result.value, data_store
+                        )
                         # Write through transport.  Per-knot override takes
                         # priority; lazy begin_run for newly-seen transports.
                         knot_transport: DataTransport = knot.config.transport or active_transport
@@ -470,6 +478,7 @@ class Engine:
                         finished=finished_at,
                         replayed_from=replay.source_run_id if replayed and replay else None,
                         value_hashes=value_hashes,
+                        value_stored=value_stored,
                     )
                     # Stream the settled outcome to the emitters now, before
                     # any child is released: a consumer of a fan-out sees each
@@ -1088,6 +1097,15 @@ class Engine:
         its side effects — a network call, a counter, a write — do not happen.
         Failures to serve raise out of this coroutine and abort the run;
         replay never falls back to live execution.
+
+        The one exception is a value the recording deliberately did not store
+        — a ``RECOMPUTE`` knot, or one over the store's size limit — and that
+        is not in the store now (PIR-885).  The session answers with a
+        ``ReplayRecompute``; the knot is dispatched on its replayed inputs,
+        and its new output must hash to the recorded ``output_hash`` or the
+        run aborts with ``ReplayMismatchError``.  Topological dispatch means a
+        chain of such knots recomputes in order, each verified before its
+        children see it.
         """
         if replay is None:
             result, started_at = await self._dispatch_with_timing(knot, inputs, gate, ticket_holder)
@@ -1113,13 +1131,23 @@ class Engine:
             return result, input_hashes, started_at, False
 
         started_at = datetime.now(UTC)
-        result = await replay.resolve(
+        served = await replay.resolve(
             knot=knot,
             knot_config_hash=LineageRecorder.config_hash(knot),
             parent_input_hashes=input_hashes,
             data_store=data_store,
         )
-        return result, input_hashes, started_at, True
+        if isinstance(served, ReplayRecompute):
+            result, started_at = await self._dispatch_with_timing(knot, inputs, gate, ticket_holder)
+            replay.verify_recomputed(
+                knot_id=knot.knot_id,
+                result=result,
+                output_hash=(
+                    value_hashes.hash_output(result.value) if isinstance(result, Ok) else None
+                ),
+            )
+            return result, input_hashes, started_at, True
+        return served, input_hashes, started_at, True
 
     async def _dispatch_with_timing(
         self,
