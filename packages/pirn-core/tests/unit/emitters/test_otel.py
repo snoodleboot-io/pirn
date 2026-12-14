@@ -135,7 +135,7 @@ class TestOpenTelemetryEmitterEvents(unittest.IsolatedAsyncioTestCase):
         tracer.start_span = MagicMock(return_value=span)
         emitter = OpenTelemetryEmitter(tracer=tracer)
         await emitter.on_status(_status_event(extra={"kind": "tool", "payload": [1, 2]}))
-        span.set_attribute.assert_any_call("agents.payload", "[1, 2]")
+        span.set_attribute.assert_any_call("agents.payload", "[1,2]")
 
     async def test_err_outcome_sets_error_status(self) -> None:
         try:

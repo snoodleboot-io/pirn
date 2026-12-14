@@ -119,6 +119,12 @@ Every value that flows through a pipeline is identified by `sha256:<hex-digest>`
 | Set / frozenset | `{"__set__": [sorted element hashes]}` order-independent |
 | Primitives | JSON-native |
 | bytes | `{"__bytes__": hex_string}` |
+| `__pirn_canonical__()` hook | the hook's return value, canonicalised |
+| `Payload` | `{"__payload__": TypeName, "metadata": <frame>, "data": <content digest of data>}` |
+| `Ok` | `{"__ok__": <hash of value>}` |
+| int wider than 2000 bits | `{"__bigint__": hex_string}` |
+| numpy array / scalar | `{"__ndarray__": {"dtype", "shape", "sha256"}}` — SHA-256 tree digest of the C-order bytes |
+| pandas / polars / Arrow | column labels, dtypes and values (numeric columns through the numpy form) |
 | Opaque | `sha256:unhashable:<TypeName>` sentinel |
 
 **DataStore / Lineage split:** `KnotLineage` holds hashes only; the actual values live in the `DataStore` keyed by the same hash. This means:

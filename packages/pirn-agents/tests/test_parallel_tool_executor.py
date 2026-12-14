@@ -61,6 +61,9 @@ class Probe(Tool):
     cancelled: ClassVar[dict[str, int]] = {}
     failures_left: ClassVar[dict[str, int]] = {}
     counters: ClassVar[dict[str, InFlightCounter]] = {}
+    #: Set once a call is about to wait out its latency, so a test can act on
+    #: a call that is really in flight instead of guessing when it will be.
+    blocked: ClassVar[asyncio.Event] = asyncio.Event()
 
     def __init__(
         self,
@@ -83,6 +86,7 @@ class Probe(Tool):
             counter.enter()
         try:
             if latency:
+                Probe.blocked.set()
                 await asyncio.sleep(latency)
             return result
         except asyncio.CancelledError:
@@ -99,6 +103,7 @@ def _reset_probe() -> None:
     Probe.cancelled.clear()
     Probe.failures_left.clear()
     Probe.counters.clear()
+    Probe.blocked = asyncio.Event()
 
 
 def _named(names: list[str], **bound: Any) -> Toolset:
@@ -386,7 +391,9 @@ async def test_cancellation_propagates_and_cancels_inflight() -> None:
         )
 
     task = asyncio.ensure_future(t.run(RunRequest()))
-    await asyncio.sleep(0.1)  # let the call start and block on its sleep
+    # Cancel only once the call is blocked; a fixed sleep could expire before
+    # the run reached it on a loaded runner, and nothing would be cancelled.
+    await asyncio.wait_for(Probe.blocked.wait(), timeout=20)
     task.cancel()
 
     with pytest.raises(asyncio.CancelledError):

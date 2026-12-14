@@ -85,6 +85,44 @@ class Slow(Echo):
         return await super().process(a=a)
 
 
+class Rendezvous(Echo):
+    """Count how many siblings are inside ``process`` at once.
+
+    Each call enters, records the peak in-flight count, then waits until all
+    ``expected`` siblings have arrived.  Concurrent scheduling lets every one
+    arrive; serial scheduling leaves the first waiting alone, so the wait is
+    bounded and the peak stays at 1 rather than hanging the test (PIR-883).
+    """
+
+    in_flight: ClassVar[int] = 0
+    peak: ClassVar[int] = 0
+    expected: ClassVar[int] = 0
+    all_in: ClassVar[asyncio.Event] = asyncio.Event()
+    #: Per-call wait for the others.  Generous for a loaded CI runner; a
+    #: serial engine pays it once per sibling and then fails the assertion.
+    wait_seconds: ClassVar[float] = 5.0
+
+    @classmethod
+    def expect(cls, n: int) -> None:
+        cls.in_flight = 0
+        cls.peak = 0
+        cls.expected = n
+        cls.all_in = asyncio.Event()
+
+    async def process(self, a: int, **_: Any) -> dict[str, Any]:
+        Rendezvous.in_flight += 1
+        Rendezvous.peak = max(Rendezvous.peak, Rendezvous.in_flight)
+        if Rendezvous.in_flight == Rendezvous.expected:
+            Rendezvous.all_in.set()
+        try:
+            await asyncio.wait_for(Rendezvous.all_in.wait(), Rendezvous.wait_seconds)
+        except TimeoutError:
+            pass  # serial scheduling: the peak assertion reports it
+        finally:
+            Rendezvous.in_flight -= 1
+        return await super().process(a=a)
+
+
 class RaisingDsn(Echo):
     async def process(self, a: int, **_: Any) -> dict[str, Any]:
         raise RuntimeError("failed: postgres://user:s3cr3tp4ssw0rd@host/db")
@@ -244,19 +282,27 @@ class TestATooCallIsAKnot(unittest.IsolatedAsyncioTestCase):
 
 class TestFanOut(unittest.IsolatedAsyncioTestCase):
     async def test_the_engine_schedules_sibling_calls_concurrently(self) -> None:
+        # Arrange — no wall-clock bound: under load a concurrent fan-out can
+        # still be slow, and only overlap proves concurrency (PIR-883).
+        siblings = 4
+        Rendezvous.expect(siblings)
         with Tapestry() as t:
-            calls = {f"c{i}": Slow(a=i, _config=KnotConfig(id=f"c{i}")) for i in range(4)}
+            calls = {
+                f"c{i}": Rendezvous(a=i, _config=KnotConfig(id=f"c{i}")) for i in range(siblings)
+            }
             Aggregator(
                 combine=lambda **results: dict(results), _config=KnotConfig(id="agg"), **calls
             )
 
-        started = asyncio.get_running_loop().time()
+        # Act
         result = await t.run(RunRequest())
-        elapsed = asyncio.get_running_loop().time() - started
 
+        # Assert
         assert result.succeeded
-        assert len(result.outputs["agg"]) == 4
-        assert elapsed < 0.15, f"fan-out took {elapsed:.3f}s — did it run in series?"
+        assert len(result.outputs["agg"]) == siblings
+        assert Rendezvous.peak == siblings, (
+            f"at most {Rendezvous.peak} of {siblings} sibling calls ran at once"
+        )
 
     async def test_one_failing_call_does_not_fail_its_siblings(self) -> None:
         with Tapestry() as t:

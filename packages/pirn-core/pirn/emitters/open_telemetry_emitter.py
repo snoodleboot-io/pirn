@@ -15,8 +15,10 @@ trigger → knot → ValKey ops → emitter.
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any
 
+from pirn.backends.base.run_record_json import RunRecordJson
 from pirn.core.optional_dependency import OptionalDependency
 from pirn.emitters.emitter import Emitter
 
@@ -112,16 +114,25 @@ class OpenTelemetryEmitter(Emitter):
     def _apply_extra_attributes(span: Any, extra: dict[str, Any]) -> None:
         """Copy each ``extra`` entry onto ``span`` as an ``agents.<key>`` attribute.
 
-        Stringifies anything that is not an OTel-primitive attribute type
-        (``str``/``bool``/``int``/``float``) rather than rejecting it — the
-        caller controls what it puts in ``extra`` and this must never raise.
+        Anything that is not an OTel-primitive attribute type
+        (``str``/``bool``/``int``/``float``) is written as the JSON of its
+        ``RunRecordJson.encode`` form rather than rejected — the caller
+        controls what it puts in ``extra`` and this must never raise. Not
+        ``str(value)``: a dataclass's ``repr`` shows every field, so an opaque
+        value's audit-excluded fields (a ``ClinicalRecord``'s ``patient_id``)
+        would reach the trace; the encoded form is its audit view (PIR-888).
         """
         for key, value in extra.items():
             attr_key = f"agents.{key}"
             if isinstance(value, (str, bool, int, float)):
                 span.set_attribute(attr_key, value)
             else:
-                span.set_attribute(attr_key, str(value))
+                span.set_attribute(
+                    attr_key,
+                    json.dumps(
+                        RunRecordJson.encode(value), ensure_ascii=False, separators=(",", ":")
+                    ),
+                )
 
     async def on_lineage(self, record: KnotLineage) -> None:
         """Emits a completed knot execution as an OTel span.

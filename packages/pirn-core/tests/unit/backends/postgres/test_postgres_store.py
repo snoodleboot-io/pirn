@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import gc
 import unittest
+import weakref
 from contextlib import asynccontextmanager
 from typing import Any
 from unittest.mock import MagicMock
@@ -14,6 +17,8 @@ from pirn.backends.base.tapestry_store import TapestryStore
 from pirn.backends.postgres.postgres_store import PostgresStore
 from pirn.core.run_context_vars import RunContextVars
 from pirn.engine.run_scoped_subscriber import RunScopedSubscriber
+from pirn.exceptions.duplicate_knot_error import DuplicateKnotError
+from pirn.exceptions.knot_registration_error import KnotRegistrationError
 from pirn.tapestry import Tapestry
 
 
@@ -27,7 +32,21 @@ def _make_knot(knot_id: str) -> MagicMock:
 
 
 class _FakePool:
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        insert_error: Exception | None = None,
+        insert_gate: asyncio.Event | None = None,
+        hang_inserts: bool = False,
+    ) -> None:
+        #: Raised by every ``INSERT INTO knots`` -- a failed write.
+        self.insert_error = insert_error
+        #: Awaited before every ``INSERT INTO knots`` -- a slow write.
+        self.insert_gate = insert_gate
+        #: Every ``INSERT INTO knots`` awaits a future nothing else
+        #: references, so the only thing keeping the writing task alive is
+        #: whoever holds the task.
+        self.hang_inserts = hang_inserts
         self._knots: dict[str, dict] = {}
         self._schema_version: dict[str, int] = {}
         #: Payloads handed to ``pg_notify``, in send order.  A real LISTEN
@@ -53,6 +72,12 @@ class _FakeConn:
                 component, version = args[0], args[1]
                 self._pool._schema_version[component] = version
             elif "INSERT INTO knots" in sql:
+                if self._pool.hang_inserts:
+                    await asyncio.get_running_loop().create_future()
+                if self._pool.insert_gate is not None:
+                    await self._pool.insert_gate.wait()
+                if self._pool.insert_error is not None:
+                    raise self._pool.insert_error
                 knot_id = args[0]
                 self._pool._knots[knot_id] = {"knot_id": knot_id}
         elif "CREATE TABLE" in sql or "ALTER TABLE" in sql or "CREATE INDEX" in sql:
@@ -136,6 +161,161 @@ class TestPostgresStoreAsyncRegister(unittest.IsolatedAsyncioTestCase):
         await store.aregister(knot)
         snap = store.snapshot()
         self.assertIn("k1", snap.knot_ids)
+
+
+class TestPostgresStoreBackgroundRegister(unittest.IsolatedAsyncioTestCase):
+    """``register()`` inside a running loop writes in the background.
+
+    Before PIR-872's audit fix the task was fire-and-forget: nothing held
+    it, so it could be garbage-collected mid-write, ``close()`` did not
+    wait for it, and its exception -- the write failing -- was lost.
+    """
+
+    async def test_the_store_holds_the_background_write_until_it_settles(self) -> None:
+        # Arrange: the write awaits a future nothing else references, so an
+        # unheld task is garbage.
+        store = PostgresStore(pool=_FakePool(hang_inserts=True))
+        before = asyncio.all_tasks()
+        store.register(_make_knot("k1"))
+        await asyncio.sleep(0)  # let the write start and park on the future
+        (task,) = asyncio.all_tasks() - before
+        task_ref = weakref.ref(task)
+        del task
+
+        # Act
+        gc.collect()
+
+        # Assert
+        held = task_ref()
+        self.assertIsNotNone(held, "the background registration was garbage-collected")
+        assert held is not None
+        held.cancel()
+        await store.close()  # a cancelled registration is not a failure
+
+    async def test_close_waits_for_a_background_write(self) -> None:
+        # Arrange
+        gate = asyncio.Event()
+        pool = _FakePool(insert_gate=gate)
+        store = PostgresStore(pool=pool)
+        store.register(_make_knot("k1"))
+        asyncio.get_running_loop().call_soon(gate.set)
+
+        # Act
+        await store.close()
+
+        # Assert
+        self.assertIn("k1", pool._knots)
+
+    async def test_close_raises_a_failed_background_write(self) -> None:
+        # Arrange
+        cause = OSError("connection reset by peer")
+        store = PostgresStore(pool=_FakePool(insert_error=cause))
+        store.register(_make_knot("k1"))
+
+        # Act
+        with self.assertRaises(KnotRegistrationError) as raised:
+            await store.close()
+
+        # Assert
+        self.assertEqual(raised.exception.knot_ids, ["k1"])
+        self.assertEqual(raised.exception.failures, [cause])
+        self.assertIs(raised.exception.__cause__, cause)
+
+    async def test_a_failed_background_write_is_logged_when_it_fails(self) -> None:
+        # Arrange: the store's owner may never call close().
+        store = PostgresStore(pool=_FakePool(insert_error=OSError("connection reset")))
+
+        # Act
+        with self.assertLogs("pirn.backends.base.pending_registrations", "ERROR") as logs:
+            store.register(_make_knot("k1"))
+            for _ in range(5):
+                await asyncio.sleep(0)
+
+        # Assert
+        self.assertIn("'k1'", logs.output[0])
+        self.assertIn("PostgresStore", logs.output[0])
+        with self.assertRaises(KnotRegistrationError):
+            await store.close()
+
+    async def test_close_releases_the_listener_even_when_a_write_failed(self) -> None:
+        # Arrange
+        store = PostgresStore(pool=_FakePool(insert_error=OSError("connection reset")))
+        store.subscribe(lambda k: None)
+        listener = store._listener_task
+        store.register(_make_knot("k1"))
+
+        # Act
+        with self.assertRaises(KnotRegistrationError):
+            await store.close()
+
+        # Assert
+        assert listener is not None
+        self.assertIsNone(store._listener_task)
+        with self.assertRaises(asyncio.CancelledError):
+            await listener
+
+    async def test_close_gives_up_on_a_hung_write_and_still_releases_the_listener(self) -> None:
+        # Arrange: e.g. pool.acquire() with no timeout against a dead server.
+        store = PostgresStore(pool=_FakePool(hang_inserts=True))
+        store.subscribe(lambda k: None)
+        listener = store._listener_task
+        store.register(_make_knot("k1"))
+
+        # Act
+        with self.assertRaises(KnotRegistrationError) as raised:
+            await store.close(drain_timeout=0.05)
+
+        # Assert
+        self.assertEqual(raised.exception.unfinished_knot_ids, ["k1"])
+        self.assertIsNone(store._listener_task)
+        assert listener is not None
+        with self.assertRaises(asyncio.CancelledError):
+            await listener
+
+    async def test_a_close_cut_short_leaves_the_write_to_the_next_close(self) -> None:
+        # Arrange
+        gate = asyncio.Event()
+        cause = OSError("connection reset")
+        store = PostgresStore(pool=_FakePool(insert_gate=gate, insert_error=cause))
+        store.register(_make_knot("k1"))
+
+        # Act: the caller's own deadline cancels close() mid-drain.
+        with self.assertRaises(TimeoutError):
+            await asyncio.wait_for(store.close(), 0.05)
+        gate.set()
+
+        # Assert: the write was neither cancelled nor forgotten.
+        with self.assertRaises(KnotRegistrationError) as raised:
+            await store.close()
+        self.assertEqual(raised.exception.knot_ids, ["k1"])
+        self.assertIs(raised.exception.__cause__, cause)
+
+    async def test_register_rejects_a_duplicate_id_before_scheduling(self) -> None:
+        # Arrange
+        store = _make_store()
+        first = _make_knot("k1")
+        store.register(first)
+
+        # Act
+        with self.assertRaises(DuplicateKnotError):
+            store.register(_make_knot("k1"))
+
+        # Assert: the first registration is untouched and still persists.
+        self.assertIs(store.get("k1"), first)
+        await store.close()
+
+    async def test_a_successful_background_write_is_dropped(self) -> None:
+        # Arrange
+        store = _make_store()
+        store.register(_make_knot("k1"))
+
+        # Act
+        for _ in range(5):
+            await asyncio.sleep(0)
+
+        # Assert
+        self.assertEqual(store._pending_registrations.count, 0)
+        await store.close()
 
 
 class TestPostgresStoreSubscription(unittest.IsolatedAsyncioTestCase):

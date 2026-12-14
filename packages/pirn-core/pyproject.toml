@@ -69,6 +69,7 @@ dependencies = [
 [project.scripts]
 tapestry-check = "pirn.check.tapestry_check_cli:TapestryCheckCli.main"
 pirn-explore   = "pirn.viz._explore_cli:ExploreCli.main"
+pirn-scrub-history = "pirn.security.history_scrub.history_secret_scrub_cli:HistorySecretScrubCli.main"
 
 [project.optional-dependencies]
 # ─────────────────────────────────────────────────────────────────────────────
