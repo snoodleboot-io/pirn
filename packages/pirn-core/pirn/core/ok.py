@@ -4,6 +4,8 @@ from typing import Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict
 
+from pirn.core.content_hasher import ContentHasher
+
 T = TypeVar("T")
 
 
@@ -36,3 +38,22 @@ class Ok(BaseModel, Generic[T]):
 
     def unwrap(self) -> T:
         return self.value
+
+    def __pirn_canonical__(self) -> dict[str, str]:
+        """Hash identity: the content hash of the wrapped value, tagged as ``Ok``.
+
+        Without this hook an ``Ok`` hashed through its pydantic dump, which
+        reduces an opaque ``value`` (a ``Payload``, an array) to its audit view
+        or ``repr`` — so a ``RECEIVE_ERRORS`` child's input hash could not tell
+        two different values apart (PIR-884).
+        """
+        return Ok.canonical_for(ContentHasher.hash(self.value))
+
+    @staticmethod
+    def canonical_for(value_hash: str) -> dict[str, str]:
+        """The canonical form of an ``Ok`` whose value hashes to ``value_hash``.
+
+        Lets a caller that already holds the value's hash (the engine's
+        per-run hash cache) hash the ``Ok`` without hashing the value again.
+        """
+        return {"__ok__": value_hash}

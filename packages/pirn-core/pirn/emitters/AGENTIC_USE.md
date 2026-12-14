@@ -86,6 +86,7 @@ All hooks are `async` but they run on the same event loop as the pipeline. A hoo
 ## Constraints and gotchas
 
 - **`LogEmitter(with_payload=True)` is verbose.** It includes the full serialised `RunResult` or `KnotLineage` in each log record. Use only for debugging.
+- **Serialise a record with `RunRecordJson`, never `model_dump_json()`.** `LogEmitter`, `KafkaEmitter`, `ValKeyEmitter` and `WebhookEmitter` send `RunRecordJson.dumps(record)`, which writes an opaque value (a `CredentialRef` among them) as its audit view. `model_dump_json()` expands an opaque dataclass in an `Any` field field by field, which is how these emitters used to send a `CredentialRef`'s raw secret (PIR-888). A custom emitter must do the same.
 - **`OpenTelemetryEmitter` produces flat spans, not nested.** Each lineage record becomes an independent span linked by the `"pirn.run_id"` attribute. Nested span hierarchies require a custom sampler in your OTel provider.
 - **`KafkaEmitter` and `ValKeyEmitter` require the respective extras.** Install `pip install "pirn-core[kafka]"` (aiokafka) or `pip install "pirn-core[valkey]"` (valkey-glide) before using them.
 - **`WebhookEmitter` posts only the hooks you give a URL.** `url_status`, `url_lineage` and `url_result` each enable one delivery; a `None` URL disables it.

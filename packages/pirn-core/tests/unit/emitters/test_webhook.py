@@ -6,12 +6,7 @@ import unittest
 from unittest.mock import AsyncMock, MagicMock
 
 from pirn.emitters.webhook_emitter import WebhookEmitter
-
-
-def _make_event() -> MagicMock:
-    e = MagicMock()
-    e.model_dump_json = MagicMock(return_value='{"event":"test"}')
-    return e
+from tests.unit.emitters.emitter_records import EmitterRecords
 
 
 class TestWebhookEmitterConstruction(unittest.TestCase):
@@ -59,24 +54,39 @@ class TestWebhookEmitterEvents(unittest.IsolatedAsyncioTestCase):
 
     async def test_on_status_posts(self) -> None:
         emitter, client = self._make_emitter_with_client()
-        await emitter.on_status(_make_event())
-        client.post.assert_called_once()
+        event = EmitterRecords.status_event()
+        await emitter.on_status(event)
+        client.post.assert_called_once_with(
+            "https://example.com/status",
+            content=event.model_dump_json(),
+            headers={"Content-Type": "application/json"},
+        )
 
     async def test_on_lineage_posts(self) -> None:
         emitter, client = self._make_emitter_with_client()
-        await emitter.on_lineage(_make_event())
-        client.post.assert_called_once()
+        record = EmitterRecords.lineage()
+        await emitter.on_lineage(record)
+        client.post.assert_called_once_with(
+            "https://example.com/lineage",
+            content=record.model_dump_json(),
+            headers={"Content-Type": "application/json"},
+        )
 
     async def test_on_run_result_posts(self) -> None:
         emitter, client = self._make_emitter_with_client()
-        await emitter.on_run_result(_make_event())
-        client.post.assert_called_once()
+        result = EmitterRecords.run_result()
+        await emitter.on_run_result(result)
+        client.post.assert_called_once_with(
+            "https://example.com/result",
+            content=result.model_dump_json(),
+            headers={"Content-Type": "application/json"},
+        )
 
     async def test_on_status_skipped_when_no_url(self) -> None:
         client = MagicMock()
         client.post = AsyncMock()
         emitter = WebhookEmitter(client=client)
-        await emitter.on_status(_make_event())
+        await emitter.on_status(EmitterRecords.status_event())
         client.post.assert_not_called()
 
     async def test_close_calls_aclose(self) -> None:

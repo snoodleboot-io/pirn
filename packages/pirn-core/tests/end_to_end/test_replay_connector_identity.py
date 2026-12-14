@@ -104,8 +104,10 @@ def test_replay_never_serves_a_connector_built_after_the_recorded_one_was_freed(
     # store, gc.collect(), build B (usually at A's address), replay. Runs in a
     # clean interpreter: a coverage-traced suite heap stops address reuse.
 
-    # Act
-    tally = IdentityReuseSubprocess.run("connector_replay", 200)
+    # Act — 100 iterations: each is two full tapestry runs, and reuse lands
+    # on ~99% of them, so the loop still sees ~100 chances to serve A's
+    # recording to B; the regression it guards does so on every reuse.
+    tally = IdentityReuseSubprocess.run("connector_replay", 100)
 
     # Assert — the loop only proves something if addresses were really reused;
     # a collision here means replay SERVED A's recording to B.

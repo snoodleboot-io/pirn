@@ -7,7 +7,8 @@ name: Publish workspace (N wheels)  # SCD-28
 # installing each wheel *from the index* (not the local build) and asserting it
 # imports and that `tapestry-check` runs — the registry-parity-from-PyPI proof.
 #
-# LIVE: PR → TestPyPI dry-run · push to main → build only · "Run workflow" on
+# LIVE: PR → build only, plus a TestPyPI dry-run when the PR carries the
+# `testpypi` label · push to main → build only · "Run workflow" on
 # main → PyPI release. All 7 `pirn-*` projects exist on TestPyPI + PyPI with
 # Trusted Publishers (this repo + this workflow + the `testpypi`/`pypi`
 # Environments).
@@ -20,9 +21,15 @@ name: Publish workspace (N wheels)  # SCD-28
 # approve the seven `pypi` deployments. calculate_version.py derives the next
 # version from pirn-core's PyPI history and stamps all packages in lockstep.
 on:
-  # TestPyPI dry-run on every PR to main (OIDC trusted publishing).
+  # Every PR to main builds the wheels. The TestPyPI dry-run (OIDC trusted
+  # publishing, 7 uploads + 7 index verifies) is opt-in: add the `testpypi` label
+  # to a PR that touches packaging, metadata or the publish path. CI cost cut —
+  # it ran on every push to every PR, and an outage at the signing service
+  # (sigstore) reddened PRs that had not touched packaging at all. `labeled` is
+  # listed so adding the label starts a run without a new push.
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled]
   # Build-only on merge to main (PIR-877): stamp + build the release-shaped
   # version and stop, so main's run goes green or red on whether it still builds.
   # It used to request a PyPI release, which parked seven `pypi` deployments per
@@ -60,6 +67,8 @@ jobs:
   # ---------------------------------------------------------------------------
   build:
     name: Stamp + build N wheels
+    # Adding some other label to a PR is not a reason to rebuild.
+    if: github.event.action != 'labeled' || github.event.label.name == 'testpypi'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -71,7 +80,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           # Pinned (PIR-816). The action ref is immutable but `version:` is not
           # defaulted, so uv otherwise resolves to whatever is latest at run time —
@@ -159,7 +168,7 @@ jobs:
   publish-testpypi:
     name: Publish ${{ matrix.package }} → TestPyPI
     needs: build
-    if: needs.build.outputs.should_publish_testpypi == 'true'
+    if: needs.build.outputs.should_publish_testpypi == 'true' && contains(github.event.pull_request.labels.*.name, 'testpypi')
     runs-on: ubuntu-latest
     environment:
       name: testpypi
@@ -241,7 +250,7 @@ jobs:
   verify:
     name: Verify ${{ matrix.package }} from index
     needs: [build, publish-testpypi]
-    if: needs.build.outputs.should_publish_testpypi == 'true'
+    if: needs.build.outputs.should_publish_testpypi == 'true' && contains(github.event.pull_request.labels.*.name, 'testpypi')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -250,7 +259,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           # No `enable-cache` on purpose: this job installs one already-published
           # wheel from an index to prove it is installable, so a cache buys it
