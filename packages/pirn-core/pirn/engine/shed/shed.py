@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import heapq
 from collections import deque
 from typing import TYPE_CHECKING
 
@@ -98,21 +99,35 @@ class Shed:
         return [k for k in self.knots.values() if not self.children_by_parent.get(k.knot_id)]
 
     def topological_order(self) -> list[str]:
-        in_degree: dict[str, int] = {kid: 0 for kid in self.knots}
+        """Return every knot id, parents before children, ties broken by id.
+
+        Kahn's algorithm that always takes the smallest ready id next.  The
+        ready set lives in a heap, so each step costs O(log ready) rather
+        than a re-sort of the whole ready list: a graph of *n* knots that are
+        all ready at once used to cost O(n^2) here (PIR-854).  The order
+        itself is unchanged, because a heap pops the same minimum a sorted
+        list would.  ``DependencyTracker`` derives lineage order from it.
+
+        Returns:
+            The knot ids in topological order.
+
+        Raises:
+            ShedError: The shed holds a cycle.
+        """
+        in_degree: dict[str, int] = dict.fromkeys(self.knots, 0)
         for edges in self.edges_by_child.values():
             for e in edges:
                 in_degree[e.child_id] += 1
-        ready = sorted(kid for kid, in_deg in in_degree.items() if in_deg == 0)
+        ready = [kid for kid, in_deg in in_degree.items() if in_deg == 0]
+        heapq.heapify(ready)
         order: list[str] = []
         while ready:
-            knot_id = ready.pop(0)
+            knot_id = heapq.heappop(ready)
             order.append(knot_id)
-            new_ready: list[str] = []
             for child_id in self.children_by_parent.get(knot_id, []):
                 in_degree[child_id] -= 1
                 if in_degree[child_id] == 0:
-                    new_ready.append(child_id)
-            ready = sorted(ready + new_ready)
+                    heapq.heappush(ready, child_id)
         if len(order) != len(self.knots):
             raise ShedError("cycle detected during topological sort")
         return order
