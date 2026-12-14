@@ -230,9 +230,13 @@ class Tool(Knot):
         returns them unchanged.  Each value is then hashed only if its identity
         is declared (:meth:`ToolFactory._is_declared <pirn_agents.tools.tool_factory.ToolFactory._is_declared>`):
         plain data by content, a type defining ``__pirn_canonical__`` by that
-        form (a connector's is its per-instance token).  A store, index, client
-        or other object without one keeps the capability identity-keyed, so a
-        capability bound to it never replays in another process.
+        form.  A live resource (a
+        :class:`~pirn.core.declarable_resource.DeclarableResource`: a connector,
+        store, search backend, MCP client, sandbox or provider) hashes by its
+        operator-declared identity, else by its per-instance token (PIR-851).
+        An index, client or other object without a ``__pirn_canonical__`` keeps
+        the capability identity-keyed, so a capability bound to it never
+        replays in another process.
 
         Override to normalise an input whose literal form is not its meaning,
         such as a relative ``root`` that resolves against the working

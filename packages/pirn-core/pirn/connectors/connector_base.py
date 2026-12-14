@@ -16,14 +16,36 @@ from __future__ import annotations
 
 from typing import Any
 
-from pirn.core.pirn_opaque_value import PirnOpaqueValue
+from pirn.core.declarable_resource import DeclarableResource
 from pirn.exceptions.connector_closed_error import ConnectorClosedError
 from pirn.exceptions.connector_config_error import ConnectorConfigError
 from pirn.security.credential_ref import CredentialRef
 
 
-class ConnectorBase(PirnOpaqueValue):
-    """Base class for connectors that hold a lazily-pooled backend client."""
+class ConnectorBase(DeclarableResource):
+    """Base class for connectors that hold a lazily-pooled backend client.
+
+    Replay identity comes from :class:`~pirn.core.declarable_resource.DeclarableResource`.
+    :meth:`_pirn_audit_dict` is a per-class constant, so it cannot be the hash:
+    two connectors of one class aimed at different endpoints, models or
+    databases would hash equal, and replay would serve a recording made against
+    one to a run configured with the other (PIR-848). Undeclared, a connector
+    therefore hashes by its per-instance identity token, which turns that false
+    match into a false mismatch: replay refuses instead of substituting. The
+    token holds no configuration, so no credential can reach lineage through
+    it, and it does not change when :meth:`_clear_credentials` runs. An operator
+    who knows two connectors reach the same backend says so with
+    :meth:`~pirn.core.declarable_resource.DeclarableResource.declare_identity`
+    (PIR-851); a declared identity may not contain the connector's credential.
+
+    A subclass whose behaviour is fully determined by secret-free configuration
+    may override ``__pirn_canonical__`` to return that configuration instead,
+    deferring to ``super()`` when an identity is declared.
+
+    Known gap (PIR-853): a connector nested inside a pydantic model is still
+    hashed through ``model_dump``, i.e. through :meth:`_pirn_audit_dict`, so
+    neither form is reached there.
+    """
 
     def __init__(self, *, credential: CredentialRef | None = None) -> None:
         """Initialise the connector.
@@ -108,31 +130,10 @@ class ConnectorBase(PirnOpaqueValue):
         """
         return ConnectorConfigError(f"{class_name}: missing config and no injected {resource}")
 
-    def __pirn_canonical__(self) -> Any:
-        """Return the content-hash form: an identity-keyed token by default.
-
-        :meth:`_pirn_audit_dict` is a per-class constant, so it cannot be the
-        hash. Two connectors of one class aimed at different endpoints, models
-        or databases would hash equal, and replay would serve a recording made
-        against one to a run configured with the other (PIR-848). Keying on
-        identity turns that false match into a false mismatch, which is safe:
-        replay refuses instead of substituting.
-
-        The token is the one :class:`PirnOpaqueValue` emits by default,
-        ``<TypeName@identity_token>``. It is unique per instance even when
-        CPython reuses a freed connector's address (PIR-852). It holds no
-        configuration, so no credential can reach lineage through it, and it
-        does not change when :meth:`_clear_credentials` runs. A copy of a
-        connector is a different instance and gets a different token.
-
-        A subclass whose behaviour is fully determined by secret-free
-        configuration may override this to return that configuration instead.
-
-        Known gap (PIR-853): a connector nested inside a pydantic model is still
-        hashed through ``model_dump``, i.e. through :meth:`_pirn_audit_dict`, so
-        this hook is not reached there.
-        """
-        return PirnOpaqueValue._pirn_audit_dict(self)
+    def _pirn_identity_secrets(self) -> tuple[str, ...]:
+        """Return the held credential, which a declared identity must not contain."""
+        credential = self._credential
+        return () if credential is None else (credential.reveal(),)
 
     def _pirn_audit_dict(self) -> Any:
         """Return a stable, secret-free audit form.
@@ -140,7 +141,7 @@ class ConnectorBase(PirnOpaqueValue):
         The live client is opaque and the raw secret never appears; only the
         connector type and whether a credential is currently held are emitted.
         This is an audit form, not an identity: content hashing goes through
-        :meth:`__pirn_canonical__`.
+        :meth:`~pirn.core.declarable_resource.DeclarableResource.__pirn_canonical__`.
         """
         return {
             "connector": type(self).__name__,

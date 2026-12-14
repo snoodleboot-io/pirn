@@ -13,7 +13,10 @@ its content hash is unique to the instance, and a recorded run replayed in
 another process refuses rather than substituting. HTTP providers derived from
 :class:`pirn_agents.llm.base_llm_provider.BaseLLMProvider` can instead declare a
 credential-free content identity (model, endpoint and request settings) so
-their recorded calls replay across processes (PIR-840).
+their recorded calls replay across processes (PIR-840). Any provider can also
+carry an operator-declared identity
+(:meth:`~pirn.core.declarable_resource.DeclarableResource.declare_identity`,
+PIR-851), which replaces both forms.
 """
 
 from __future__ import annotations
@@ -21,12 +24,12 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any
 
-from pirn.core.pirn_opaque_value import PirnOpaqueValue
+from pirn.core.declarable_resource import DeclarableResource
 
 from pirn_agents.llm.stream_delta import StreamDelta
 
 
-class LLMProvider(PirnOpaqueValue):
+class LLMProvider(DeclarableResource):
     """Interface every async LLM provider must satisfy."""
 
     async def chat(

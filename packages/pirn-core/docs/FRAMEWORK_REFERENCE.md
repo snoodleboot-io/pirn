@@ -219,7 +219,7 @@ Return/branch on `Ok \| Err \| Skipped`. `Err` carries an `ExceptionRecord`. Nev
 ## 5. Decision guide for downstream authors
 
 - **Is it a unit of work in the graph?** → subclass `Knot`, implement `async process(self, ..., **_: Any)`.
-- **Is it a live resource (client/pool/driver/model) used as config?** → `NotImplementedError` base class inheriting `PirnOpaqueValue`; concrete impls subclass it; vend via a bare-passthrough knot.
+- **Is it a live resource (client/pool/driver/model) used as config?** → `NotImplementedError` base class inheriting `DeclarableResource` (a `PirnOpaqueValue`); concrete impls subclass it; vend via a bare-passthrough knot. It hashes by its per-instance token, so replay in another process refuses, until the operator calls `declare_identity("name@version")` on it (PIR-851).
 - **Is it an optional facet of a type?** → a capability base class (§4.2), not a `Protocol`.
 - **Is it an immutable data shape?** → frozen dataclass, `PirnOpaqueValue` if it carries non-pydantic fields, with `__post_init__` invariants.
 - **Does it move values between knots / persist them?** → implement `DataTransport` / `DataStore`, don't hand-roll IO in `process()`.

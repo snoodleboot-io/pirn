@@ -808,8 +808,9 @@ class ToolFactory(KnotFactory, PirnOpaqueValue):
         replay elsewhere refuses (the safe direction):
 
         * the factory's own class (not a base) defines ``_content_form``, so a
-          subclass carrying config of its own (``StubTool``, ``AgentTool``)
-          stays identity-keyed until it declares that config;
+          subclass carrying config of its own (``StubTool``) stays
+          identity-keyed until it declares that config (``McpTool`` and
+          ``AgentTool`` declare theirs);
         * the definition has a unique, process-independent name
           (:class:`~pirn_agents.tools.definition_reference.DefinitionReference`):
           a ``<locals>`` class, a shadowed class or a file-less ``__main__``
@@ -824,7 +825,12 @@ class ToolFactory(KnotFactory, PirnOpaqueValue):
           :meth:`Tool.content_identity <pirn_agents.tools.tool.Tool.content_identity>`
           hook has normalised the bound inputs and kept every key.  A store, an
           index or a client whose hash would only be its audit summary keeps the
-          capability identity-keyed.
+          capability identity-keyed.  A live resource (a
+          :class:`~pirn.core.declarable_resource.DeclarableResource`: a
+          connector, memory store, search backend, MCP client, sandbox or LLM
+          provider) hashes by its per-instance token, so the capability still
+          refuses in another process, until the operator declares the
+          resource's identity (PIR-851).
 
         The content form is the definition reference, the declared name,
         description and parameters, and the content hash of each bound input
@@ -844,14 +850,22 @@ class ToolFactory(KnotFactory, PirnOpaqueValue):
     def _content_form(self) -> dict[str, Any] | None:
         """The content form of a capability over a named, closure-free knot class, or ``None``."""
         reference = DefinitionReference.of(self.knot_class)
-        if reference is None:
-            return None
-        process = self.knot_class.process
-        # ``__class__`` is the cell ``super()`` needs; any other free variable is
-        # behaviour the class captured from its defining scope.
-        if inspect.isfunction(process) and set(process.__code__.co_freevars) - {"__class__"}:
+        if reference is None or ToolFactory._process_captures_scope(self.knot_class):
             return None
         return self._declared_form(reference)
+
+    @staticmethod
+    def _process_captures_scope(knot_class: type[Knot]) -> bool:
+        """Whether ``knot_class.process`` closes over a variable of its defining scope.
+
+        ``__class__`` is the cell ``super()`` needs; any other free variable is
+        behaviour the class captured rather than defined, which its name cannot
+        identify.
+        """
+        process = knot_class.process
+        return inspect.isfunction(process) and bool(
+            set(process.__code__.co_freevars) - {"__class__"}
+        )
 
     def _declared_form(self, definition: str) -> dict[str, Any] | None:
         """The fields every content form shares, or ``None`` if an input cannot be hashed."""
@@ -910,8 +924,9 @@ class ToolFactory(KnotFactory, PirnOpaqueValue):
         True for plain data (``None``, ``bool``, ``int``, ``float``, ``str``,
         ``bytes``) and builtin lists, tuples, sets and str-keyed dicts of
         declared values; for any value whose type defines
-        ``__pirn_canonical__`` (its author stated what identifies it — a
-        connector's is its per-instance token); and for a pydantic model whose
+        ``__pirn_canonical__`` (its author stated what identifies it — a live
+        resource's is its operator-declared identity, else its per-instance
+        token); and for a pydantic model whose
         dump is all of it.  False for everything else: a store, an index, a
         client, a dataclass, an enum.
         """

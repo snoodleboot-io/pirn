@@ -70,8 +70,9 @@ class BaseLLMProvider(
     """Thin HTTP LLM provider orchestrator: retries, mapping, streaming, cost.
 
     Mixin order is load-bearing, not stylistic: :class:`LLMProviderIdentityMixin`
-    overrides :meth:`~pirn.connectors.connector_base.ConnectorBase.__pirn_canonical__`
-    and calls ``super().__pirn_canonical__()`` to fall back to the identity-keyed
+    overrides the ``__pirn_canonical__`` that
+    :class:`~pirn.connectors.connector_base.ConnectorBase` inherits from
+    :class:`~pirn.core.declarable_resource.DeclarableResource` and calls ``super().__pirn_canonical__()`` to fall back to the identity-keyed
     base implementation, so the mixins must precede
     :class:`~pirn.connectors.connector_base.ConnectorBase` in the MRO — placing
     ``ConnectorBase`` first would let its ``__pirn_canonical__`` shadow the

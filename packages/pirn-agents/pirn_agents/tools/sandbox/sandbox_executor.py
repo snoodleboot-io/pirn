@@ -7,13 +7,20 @@ constructed with ``enabled=True``; otherwise :meth:`execute` raises
 execution mechanism is an injectable :class:`SandboxBackend` (default:
 :class:`SubprocessSandboxBackend`), and a hard timeout plus output cap are applied
 to every run.
+
+Replay identity: an executor hashes by its per-instance identity token, so a
+sandbox capability bound to it never replays in another process, until the
+operator declares the environment it runs in with
+:meth:`~pirn.core.declarable_resource.DeclarableResource.declare_identity`
+(PIR-851). The declaration covers the whole executor — backend, opt-in flag,
+timeout and output cap — so declare a new identity when any of them changes.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 
-from pirn.core.pirn_opaque_value import PirnOpaqueValue
+from pirn.core.declarable_resource import DeclarableResource
 
 from pirn_agents.exceptions.sandbox_disabled_error import SandboxDisabledError
 from pirn_agents.tools.sandbox.sandbox_backend import SandboxBackend
@@ -21,7 +28,7 @@ from pirn_agents.tools.sandbox.sandbox_result import SandboxResult
 from pirn_agents.tools.sandbox.subprocess_sandbox_backend import SubprocessSandboxBackend
 
 
-class SandboxExecutor(PirnOpaqueValue):
+class SandboxExecutor(DeclarableResource):
     """Gate and run sandboxed commands, disabled unless explicitly opted into."""
 
     def __init__(

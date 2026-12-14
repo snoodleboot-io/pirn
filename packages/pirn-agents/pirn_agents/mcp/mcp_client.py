@@ -17,11 +17,16 @@ graph are the already-opaque :class:`~pirn_agents.mcp.mcp_connector.McpConnector
 (a :class:`~pirn.connectors.connector_base.ConnectorBase`) and
 :class:`~pirn_agents.mcp.mcp_tool.McpTool` (a :class:`~pirn_agents.tools.tool.Tool`)
 that wrap it. As a defensive measure it nonetheless inherits
-:class:`~pirn.core.pirn_opaque_value.PirnOpaqueValue`: should a live client ever
-be injected directly as a config value, it crosses the content-addressed Knot IO
-boundary opaquely by ``isinstance`` (the default identity-token
-``_pirn_audit_dict``) instead of pydantic descending into its live transport
-state.
+:class:`~pirn.core.declarable_resource.DeclarableResource`: should a live client
+ever be injected directly as a config value, it crosses the content-addressed
+Knot IO boundary opaquely by ``isinstance`` instead of pydantic descending into
+its live transport state.
+
+Replay identity: a client hashes by its per-instance identity token, so an
+:class:`~pirn_agents.mcp.mcp_tool.McpTool` over it never replays in another
+process, until the operator names the server it reaches with
+:meth:`~pirn.core.declarable_resource.DeclarableResource.declare_identity`
+(``client.declare_identity("mcp/issue-tracker@v2")``, PIR-851).
 """
 
 from __future__ import annotations
@@ -30,14 +35,14 @@ import asyncio
 from collections.abc import Mapping
 from typing import Any
 
-from pirn.core.pirn_opaque_value import PirnOpaqueValue
+from pirn.core.declarable_resource import DeclarableResource
 
 from pirn_agents._internal.json_shape import JsonShape
 from pirn_agents.mcp.mcp_error import McpError
 from pirn_agents.mcp.mcp_transport import McpTransport
 
 
-class McpClient(PirnOpaqueValue):
+class McpClient(DeclarableResource):
     """Drive an MCP server over a JSON-RPC transport with lifecycle management."""
 
     def __init__(
