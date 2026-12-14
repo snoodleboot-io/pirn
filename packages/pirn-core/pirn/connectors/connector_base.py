@@ -42,9 +42,9 @@ class ConnectorBase(DeclarableResource):
     may override ``__pirn_canonical__`` to return that configuration instead,
     deferring to ``super()`` when an identity is declared.
 
-    Known gap (PIR-853): a connector nested inside a pydantic model is still
-    hashed through ``model_dump``, i.e. through :meth:`_pirn_audit_dict`, so
-    neither form is reached there.
+    The identity is honoured wherever the connector sits: directly, in a
+    container, or inside a pydantic model, dataclass or opaque wrapper, whose
+    dump renders only :meth:`_pirn_audit_dict` (PIR-853).
     """
 
     def __init__(self, *, credential: CredentialRef | None = None) -> None:
