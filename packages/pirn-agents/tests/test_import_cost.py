@@ -91,7 +91,10 @@ _MAX_SPECIALIZATION_MODULES = 430
 # backend writes) and the sessions ``TurnValueUnavailableError``. Measured 1405.
 # PIR-872 audit: net +2. Core's ``PendingRegistrations`` (holds a store's
 # background register() writes) and ``KnotRegistrationError``. Measured 1407.
-_MAX_REGISTRY_ENTRIES = 1407
+# PIR-888: net +9, the nine classes of core's ``pirn.security.history_scrub``
+# (the ``pirn-scrub-history`` tool that redacts CredentialRef secrets from
+# histories written before PIR-878). Measured 1416 with the PIR-872 entries.
+_MAX_REGISTRY_ENTRIES = 1416
 
 # Linear in the entry ceiling, not quadratic. sweet_tea >= 0.2.65 keys the
 # duplicate check off a set, so a bare import performs *zero* Entry comparisons;
