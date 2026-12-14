@@ -108,8 +108,15 @@ class TestReleaseFromAnotherThreadWakesThisLoop(unittest.IsolatedAsyncioTestCase
         woken: list[bool] = []
 
         async def _park() -> None:
+            # One loop step runs the waiter up to its await, which registers it
+            # with the gate; only then is ``parked`` signalled.  Releasing
+            # before registration would find nothing to wake, and the waiter
+            # would return at once without exercising the cross-loop wake.
+            waiting = asyncio.ensure_future(gate.wait_for_release())
+            await asyncio.sleep(0)
+            assert not waiting.done()
             parked.set()
-            await asyncio.wait_for(gate.wait_for_release(), timeout=5)
+            await asyncio.wait_for(waiting, timeout=5)
             woken.append(True)
 
         # design-decision-override: the worker must own a loop of its own,
@@ -117,7 +124,6 @@ class TestReleaseFromAnotherThreadWakesThisLoop(unittest.IsolatedAsyncioTestCase
         worker = threading.Thread(target=asyncio.run, args=(_park(),))
         worker.start()
         self.assertTrue(parked.wait(timeout=5))
-        await asyncio.sleep(0.05)
 
         # Act
         gate.release(ticket)

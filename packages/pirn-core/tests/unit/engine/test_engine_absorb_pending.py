@@ -64,7 +64,9 @@ class TestAbsorbPendingDrain(unittest.TestCase):
         root = _param("root")
         shed = Shed.from_terminals([root])
         tracker = DependencyTracker(shed)
-        ctx = RunContext(run_id="run-a", terminals_requested=["root"], dispatcher_name="test")
+        ctx = RunContext(
+            run_id="run-a", terminals_requested=["root"], dispatcher_name="test", vcs_commit=""
+        )
         first, racer = _param("first"), _param("racer")
         pending = _RacingPending(first, racer)
 
