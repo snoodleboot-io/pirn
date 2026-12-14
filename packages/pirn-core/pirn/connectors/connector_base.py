@@ -128,9 +128,9 @@ class ConnectorBase(PirnOpaqueValue):
         A subclass whose behaviour is fully determined by secret-free
         configuration may override this to return that configuration instead.
 
-        Known gap (PIR-853): a connector nested inside a pydantic model is still
-        hashed through ``model_dump``, i.e. through :meth:`_pirn_audit_dict`, so
-        this hook is not reached there.
+        The hook is honoured wherever the connector sits: directly, in a
+        container, or inside a pydantic model, dataclass or opaque wrapper,
+        whose dump renders only :meth:`_pirn_audit_dict` (PIR-853).
         """
         return PirnOpaqueValue._pirn_audit_dict(self)
 
