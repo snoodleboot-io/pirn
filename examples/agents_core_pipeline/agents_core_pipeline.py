@@ -20,6 +20,7 @@ from pirn.tapestry import Tapestry
 from pirn.yaml_loader.pipeline_loader import PipelineLoader
 from pirn_agents.builder.agent_references import AgentReferences
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 from examples.agents_core_pipeline.example_echo_llm_provider import (
     ExampleEchoLLMProvider,
@@ -50,7 +51,9 @@ class AgentsCorePipeline:
     async def main(cls) -> None:
         """Run the tapestry with one seed question; print the lineage and the answer."""
         tapestry = cls.build_tapestry()
-        seed = (AgentMessage(role="user", content="What is the capital of France?"),)
+        seed = ConversationPayload(
+            (AgentMessage(role="user", content="What is the capital of France?"),)
+        )
         result = await tapestry.run(RunRequest(parameters={"seed_messages": seed}))
         for rec in result.lineage:
             print(f"  {rec.knot_id:<18} {rec.outcome}")

@@ -239,9 +239,10 @@ class TestBuilderBuildEndToEnd(unittest.IsolatedAsyncioTestCase):
 
         with Tapestry() as hand_t:
             from pirn_agents.types.messaging.agent_message import AgentMessage
+            from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
             hand = ReActLoop(
-                messages=(AgentMessage(role="user", content="hi"),),
+                messages=ConversationPayload((AgentMessage(role="user", content="hi"),)),
                 llm=llm_b,
                 tools=(),
                 max_iterations=2,

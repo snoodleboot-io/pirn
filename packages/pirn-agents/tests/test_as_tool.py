@@ -13,6 +13,7 @@ from pirn_agents.tools.agent_tool import AgentTool
 from pirn_agents.tools.as_tool import AsTool
 from pirn_agents.types.messaging.agent_message import AgentMessage
 from pirn_agents.types.messaging.agent_response import AgentResponse
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 from tests.agent_tool_doubles import AGENT_CALLS, StubAgent, reset_doubles
 from tests.conftest import StubLLMProvider
 
@@ -60,7 +61,7 @@ class TestAsToolInReActLoop(unittest.IsolatedAsyncioTestCase):
 
         with Tapestry() as tapestry:
             ReActLoop(
-                messages=(AgentMessage(role="user", content="Look into it."),),
+                messages=ConversationPayload((AgentMessage(role="user", content="Look into it."),)),
                 llm=outer_llm,
                 tools=(helper,),
                 max_iterations=3,

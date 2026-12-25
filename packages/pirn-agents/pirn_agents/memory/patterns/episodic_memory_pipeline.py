@@ -23,7 +23,6 @@ None.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Any
 
 from pirn.core.knot import Knot
@@ -34,7 +33,7 @@ from pirn_agents.memory.patterns.episodic_episode_writer import (
     EpisodicEpisodeWriter,
 )
 from pirn_agents.memory.stores.memory_store import MemoryStore
-from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 
 class EpisodicMemoryPipeline(SubTapestry):
@@ -43,7 +42,7 @@ class EpisodicMemoryPipeline(SubTapestry):
     def __init__(
         self,
         *,
-        messages: Knot | Sequence[AgentMessage],
+        messages: Knot | ConversationPayload,
         session_id: Knot | str,
         store: Knot | MemoryStore,
         _config: KnotConfig,
@@ -55,7 +54,7 @@ class EpisodicMemoryPipeline(SubTapestry):
 
     async def process(
         self,
-        messages: Sequence[AgentMessage],
+        messages: ConversationPayload,
         session_id: str,
         store: MemoryStore,
         **_: Any,
@@ -63,7 +62,7 @@ class EpisodicMemoryPipeline(SubTapestry):
         """Store the conversation messages as a new episode and return the episode storage key.
 
         Args:
-            messages: The sequence of agent messages forming the episode to persist.
+            messages: The conversation window forming the episode to persist.
             session_id: Non-empty string identifying the session.
             store: The MemoryStore to write the episode into.
 
@@ -71,16 +70,21 @@ class EpisodicMemoryPipeline(SubTapestry):
             The storage key under which the episode was persisted.
 
         Raises:
+            TypeError: If messages is not a ConversationPayload.
             ValueError: If session_id is not a non-empty string.
             RuntimeError: If the inner writer does not return a key.
         """
+        if not isinstance(messages, ConversationPayload):
+            raise TypeError(
+                "EpisodicMemoryPipeline: messages must be a ConversationPayload, "
+                f"got {type(messages).__name__}"
+            )
         if not isinstance(session_id, str) or not session_id:
             raise ValueError(
                 f"EpisodicMemoryPipeline: session_id must be a non-empty string, got {session_id!r}"
             )
-        seed_messages = tuple(messages)
         return EpisodicEpisodeWriter(
-            messages=seed_messages,
+            messages=messages,
             session_id=session_id,
             store=store,
             _config=KnotConfig(id="write_episode"),

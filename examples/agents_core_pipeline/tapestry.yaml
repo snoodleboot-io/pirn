@@ -14,7 +14,7 @@ allow_callable_refs: false
 
 nodes:
   # The runtime seed. A raw YAML pipeline sees exactly what `react`'s
-  # constructor declares (a tuple of AgentMessage) -- the string-to-message
+  # constructor declares (a ConversationPayload) -- the string-to-message
   # convenience AgentBuilder.input() provides is a builder-only nicety, not
   # something core YAML can express; the caller supplies the already-shaped
   # value via RunRequest.parameters (see AgentsCorePipeline.main).

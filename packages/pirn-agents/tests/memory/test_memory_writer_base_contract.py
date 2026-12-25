@@ -110,7 +110,9 @@ class TestConcreteRoundTrips(unittest.IsolatedAsyncioTestCase):
         store = StubMemoryStore()
         messages = [AgentMessage(role="user", content="hello")]
         # Act
-        key = await writer.process(messages=messages, session_id="sess-1", store=store)
+        key = await writer.process(
+            messages=ConversationPayload(messages), session_id="sess-1", store=store
+        )
         # Assert
         assert key.startswith("episode:")
         assert "sess-1" in key

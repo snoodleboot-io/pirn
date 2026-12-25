@@ -15,6 +15,7 @@ from pirn_agents.memory.patterns.working_memory_window_writer import (
 )
 from pirn_agents.types.messaging.agent_message import AgentMessage
 from pirn_agents.types.messaging.conversation_payload import ConversationPayload
+from tests.conftest import StubMemoryStore as DictMemoryStore
 from tests.specializations.conftest import StubMemoryStore
 
 
@@ -95,3 +96,38 @@ class TestWorkingMemoryWindowWriterProcess(unittest.IsolatedAsyncioTestCase):
         store = _TrackingStore()
         with self.assertRaises(ValueError):
             await k.process(new_message=_msg("hi"), session_id="s1", store=store, max_size=0)
+
+
+class TestWorkingMemoryWindowWriterFrame(unittest.IsolatedAsyncioTestCase):
+    """The returned window names its session and says whether it was ever trimmed (PIR-897)."""
+
+    async def test_frame_names_the_session_and_starts_untruncated(self) -> None:
+        # Arrange
+        k = _make_knot()
+        store = DictMemoryStore()
+
+        # Act
+        window = await k.process(new_message=_msg("a"), session_id="s1", store=store, max_size=2)
+
+        # Assert
+        assert window.metadata.session_id == "s1"
+        assert window.metadata.truncated is False
+
+    async def test_truncated_stays_set_after_the_write_that_evicted(self) -> None:
+        # Arrange: the third write evicts; the fourth evicts again; a later
+        # write under a larger window evicts nothing but the session's window
+        # has still lost messages.
+        k = _make_knot()
+        store = DictMemoryStore()
+        await k.process(new_message=_msg("a"), session_id="s1", store=store, max_size=2)
+        second = await k.process(new_message=_msg("b"), session_id="s1", store=store, max_size=2)
+
+        # Act
+        third = await k.process(new_message=_msg("c"), session_id="s1", store=store, max_size=2)
+        later = await k.process(new_message=_msg("d"), session_id="s1", store=store, max_size=10)
+
+        # Assert
+        assert second.metadata.truncated is False
+        assert third.metadata.truncated is True
+        assert [message.content for message in later.data] == ["b", "c", "d"]
+        assert later.metadata.truncated is True

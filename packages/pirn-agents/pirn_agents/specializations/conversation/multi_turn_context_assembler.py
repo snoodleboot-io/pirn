@@ -1,7 +1,8 @@
 """``MultiTurnContextAssembler`` — assemble a windowed message list for LLM input.
 
 Algorithm:
-    1. Receive the resolved ``messages``, ``max_turns``, and ``max_tokens``.
+    1. Receive the resolved ``messages`` (a ``ConversationPayload``), ``max_turns``,
+       and ``max_tokens``.
     2. Validate input types at process time.
     3. Slice the last ``max_turns`` messages.
     4. Iterate in reverse, accumulating messages until ``max_tokens`` is exhausted.
@@ -28,7 +29,6 @@ References:
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Any
 
 from pirn.core.assembler import Assembler
@@ -36,6 +36,7 @@ from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 
 class MultiTurnContextAssembler(Assembler):
@@ -44,7 +45,7 @@ class MultiTurnContextAssembler(Assembler):
     def __init__(
         self,
         *,
-        messages: Knot | Sequence[AgentMessage],
+        messages: Knot | ConversationPayload,
         max_turns: Knot | int = 10,
         max_tokens: Knot | int = 4000,
         _config: KnotConfig,
@@ -60,7 +61,7 @@ class MultiTurnContextAssembler(Assembler):
 
     async def process(
         self,
-        messages: Sequence[AgentMessage],
+        messages: ConversationPayload,
         max_turns: int = 10,
         max_tokens: int = 4000,
         **_: Any,
@@ -68,7 +69,7 @@ class MultiTurnContextAssembler(Assembler):
         """Assemble a windowed message list from the conversation history.
 
         Args:
-            messages: The full sequence of conversation messages, oldest first.
+            messages: The conversation window to assemble from, oldest message first.
             max_turns: Maximum number of messages to include in the window.
             max_tokens: Approximate token budget; each character counts as one token.
 
@@ -77,9 +78,15 @@ class MultiTurnContextAssembler(Assembler):
             respecting max_turns and max_tokens limits.
 
         Raises:
-            TypeError: If any element is not an AgentMessage instance.
+            TypeError: If messages is not a ConversationPayload or any element of it
+                is not an AgentMessage instance.
             ValueError: If max_turns or max_tokens are not positive ints.
         """
+        if not isinstance(messages, ConversationPayload):
+            raise TypeError(
+                "MultiTurnContextAssembler: messages must be a ConversationPayload, "
+                f"got {type(messages).__name__}"
+            )
         if not isinstance(max_turns, int) or max_turns <= 0:
             raise ValueError(
                 f"MultiTurnContextAssembler: max_turns must be a positive int, got {max_turns!r}"
@@ -88,13 +95,13 @@ class MultiTurnContextAssembler(Assembler):
             raise ValueError(
                 f"MultiTurnContextAssembler: max_tokens must be a positive int, got {max_tokens!r}"
             )
-        for index, msg in enumerate(messages):
+        for index, msg in enumerate(messages.data):
             if not isinstance(msg, AgentMessage):
                 raise TypeError(
                     f"MultiTurnContextAssembler: messages[{index}] must be an "
                     f"AgentMessage, got {type(msg).__name__}"
                 )
-        recent = list(messages)[-max_turns:]
+        recent = messages.data[-max_turns:]
         window: list[dict[str, str]] = []
         budget = max_tokens
         for msg in reversed(recent):

@@ -16,13 +16,13 @@ Algorithm:
     1. Compile each deny pattern string using
        :meth:`SafePatternCompiler.compile_safe_pattern`;
        raise :class:`ValueError` on invalid regex.
-    2. Iterate over ``messages`` in order:
+    2. Iterate over the messages of the incoming :class:`ConversationPayload` in order:
        a. Raise :class:`TypeError` if an element is not an :class:`AgentMessage`.
        b. Raise :class:`ValueError` immediately if any compiled deny pattern
           matches the message content.
     3. Run an inner :class:`Tapestry` containing a single
-       :class:`InputMessageScrubber` with ``deny_patterns=()`` and
-       ``pii_patterns`` forwarded from the caller.
+       :class:`InputMessageScrubber` over the same payload with
+       ``deny_patterns=()`` and ``pii_patterns`` forwarded from the caller.
     4. Return the :class:`ConversationPayload` of cleaned :class:`AgentMessage`
        instances produced by the inner scrubber.
 
@@ -46,6 +46,7 @@ from pirn_agents.specializations.guardrails.input_message_scrubber import (
     InputMessageScrubber,
 )
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 
 class InputGuardrailCheck(AgentPipeline):
@@ -57,7 +58,7 @@ class InputGuardrailCheck(AgentPipeline):
     def __init__(
         self,
         *,
-        messages: Knot | Sequence[AgentMessage],
+        messages: Knot | ConversationPayload,
         deny_patterns: Knot | Sequence[str],
         pii_patterns: Knot | Sequence[str] = (),
         _config: KnotConfig,
@@ -73,7 +74,7 @@ class InputGuardrailCheck(AgentPipeline):
 
     async def process(
         self,
-        messages: Sequence[AgentMessage],
+        messages: ConversationPayload,
         deny_patterns: Sequence[str] = (),
         pii_patterns: Sequence[str] = (),
         **_: Any,
@@ -81,24 +82,30 @@ class InputGuardrailCheck(AgentPipeline):
         """Reject messages matching deny patterns and redact PII, returning the cleaned message tuple.
 
         Args:
-            messages: The sequence of agent messages to validate and scrub.
+            messages: The conversation window to validate and scrub.
 
         Returns:
             A ConversationPayload of cleaned AgentMessage instances with PII redacted
-            (the scrubber's output; ADR agents-speaks-core WS6b; PIR-874).
+            (the scrubber's output, which carries ``messages``' ``ConversationFrame``
+            forward; ADR agents-speaks-core WS6b; PIR-874, PIR-897).
 
         Raises:
-            TypeError: If any element of messages is not an AgentMessage.
+            TypeError: If messages is not a ConversationPayload or any element of it is
+                not an AgentMessage.
             ValueError: If any message content matches a deny pattern.
         """
+        if not isinstance(messages, ConversationPayload):
+            raise TypeError(
+                "InputGuardrailCheck: messages must be a ConversationPayload, "
+                f"got {type(messages).__name__}"
+            )
         deny_compiled = [
             self._pattern_compiler.compile_safe_pattern(
                 raw, index=i, owner="InputGuardrailCheck", field="deny_patterns"
             )
             for i, raw in enumerate(deny_patterns)
         ]
-        message_tuple = tuple(messages)
-        for index, message in enumerate(message_tuple):
+        for index, message in enumerate(messages.data):
             if not isinstance(message, AgentMessage):
                 raise TypeError(
                     f"InputGuardrailCheck: messages[{index}] must be an "
@@ -111,7 +118,7 @@ class InputGuardrailCheck(AgentPipeline):
                         f"pattern {pattern.pattern!r}"
                     )
         return InputMessageScrubber(
-            messages=message_tuple,
+            messages=messages,
             deny_patterns=(),
             pii_patterns=tuple(pii_patterns),
             _config=KnotConfig(id="scrub"),

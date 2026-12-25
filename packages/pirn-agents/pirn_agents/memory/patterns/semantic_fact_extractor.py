@@ -25,7 +25,6 @@ None.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Any
 
 from pirn.core.knot import Knot
@@ -34,7 +33,7 @@ from pirn.core.knot_config import KnotConfig
 from pirn_agents.agent.recorded_llm_call import RecordedLlmCall
 from pirn_agents.llm.llm_provider import LLMProvider
 from pirn_agents.specializations.llm_response_text import LlmResponseText
-from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 
 class SemanticFactExtractor(Knot):
@@ -43,7 +42,7 @@ class SemanticFactExtractor(Knot):
     def __init__(
         self,
         *,
-        messages: Knot | Sequence[AgentMessage],
+        messages: Knot | ConversationPayload,
         llm: Knot | LLMProvider,
         fact_extraction_prompt: Knot | str,
         _config: KnotConfig,
@@ -59,7 +58,7 @@ class SemanticFactExtractor(Knot):
 
     async def process(
         self,
-        messages: Sequence[AgentMessage],
+        messages: ConversationPayload,
         llm: LLMProvider,
         fact_extraction_prompt: str,
         **_: Any,
@@ -67,7 +66,7 @@ class SemanticFactExtractor(Knot):
         """Ask the LLM to extract factual claims from the conversation and return them as a list.
 
         Args:
-            messages: The sequence of agent messages forming the conversation to analyse.
+            messages: The conversation window to analyse.
             llm: The LLMProvider to query for fact extraction.
             fact_extraction_prompt: Non-empty prompt string prefixed to the conversation.
 
@@ -75,14 +74,19 @@ class SemanticFactExtractor(Knot):
             A list of factual claim strings extracted from the conversation.
 
         Raises:
+            TypeError: If messages is not a ConversationPayload.
             ValueError: If fact_extraction_prompt is not a non-empty string.
         """
+        if not isinstance(messages, ConversationPayload):
+            raise TypeError(
+                "SemanticFactExtractor: messages must be a ConversationPayload, "
+                f"got {type(messages).__name__}"
+            )
         if not isinstance(fact_extraction_prompt, str) or not fact_extraction_prompt:
             raise ValueError(
                 "SemanticFactExtractor: fact_extraction_prompt must be a non-empty string"
             )
-        message_tuple = tuple(messages)
-        rendered = "\n".join(f"{m.role}: {m.content}" for m in message_tuple)
+        rendered = "\n".join(f"{m.role}: {m.content}" for m in messages.data)
         prompt = (
             f"{fact_extraction_prompt}\n\nConversation:\n{rendered}\n\nReturn one fact per line."
         )

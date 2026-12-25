@@ -36,6 +36,7 @@ from pirn_agents.llm.openai_compatible_provider import OpenAICompatibleProvider
 from pirn_agents.specializations.react.react_loop import ReActLoop
 from pirn_agents.types.messaging.agent_message import AgentMessage
 from pirn_agents.types.messaging.agent_response import AgentResponse
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 from tests.specializations.conftest import StubTool
 
 
@@ -60,7 +61,9 @@ async def test_react_loop_against_real_local_backend(request: pytest.FixtureRequ
         tool = StubTool(name="search", handler="found foo")
         with Tapestry() as tapestry:
             ReActLoop(
-                messages=(AgentMessage(role="user", content="Say 'Final Answer: done'."),),
+                messages=ConversationPayload(
+                    (AgentMessage(role="user", content="Say 'Final Answer: done'."),)
+                ),
                 llm=provider,
                 tools=(tool,),
                 max_iterations=3,

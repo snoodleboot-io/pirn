@@ -14,6 +14,7 @@ from pirn_agents.memory.patterns.episodic_episode_writer import (
     EpisodicEpisodeWriter,
 )
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 from tests.specializations.conftest import StubMemoryStore
 
 
@@ -33,7 +34,7 @@ def _msg(content: str, role: str = "user") -> AgentMessage:
 def _make_knot() -> EpisodicEpisodeWriter:
     with Tapestry():
         return EpisodicEpisodeWriter(
-            messages=[],
+            messages=ConversationPayload(),
             session_id="s0",
             store=_TrackingStore(),
             _config=KnotConfig(id="eew"),
@@ -44,7 +45,9 @@ class TestEpisodicEpisodeWriterProcess(unittest.IsolatedAsyncioTestCase):
     async def test_returns_key_with_session_id(self) -> None:
         k = _make_knot()
         store = _TrackingStore()
-        key = await k.process(messages=[_msg("hello")], session_id="sess-1", store=store)
+        key = await k.process(
+            messages=ConversationPayload([_msg("hello")]), session_id="sess-1", store=store
+        )
         assert "sess-1" in key
         assert key.startswith("episode:")
 
@@ -52,7 +55,7 @@ class TestEpisodicEpisodeWriterProcess(unittest.IsolatedAsyncioTestCase):
         k = _make_knot()
         store = _TrackingStore()
         msgs = [_msg("a"), _msg("b", role="assistant")]
-        key = await k.process(messages=msgs, session_id="sess-2", store=store)
+        key = await k.process(messages=ConversationPayload(msgs), session_id="sess-2", store=store)
         assert key in store.stored
         assert len(store.stored[key]["messages"]) == 2
 
@@ -64,7 +67,7 @@ class TestEpisodicEpisodeWriterProcess(unittest.IsolatedAsyncioTestCase):
 
     async def test_rejects_non_memory_store(self) -> None:
         k = _make_knot()
-        result = await k({"messages": [], "session_id": "s", "store": "bad"})
+        result = await k({"messages": ConversationPayload(), "session_id": "s", "store": "bad"})
         assert isinstance(result, Err)
         assert result.record.exc_type == "ValidationError"
 
@@ -72,4 +75,4 @@ class TestEpisodicEpisodeWriterProcess(unittest.IsolatedAsyncioTestCase):
         k = _make_knot()
         store = _TrackingStore()
         with self.assertRaises(ValueError):
-            await k.process(messages=[], session_id="", store=store)
+            await k.process(messages=ConversationPayload(), session_id="", store=store)

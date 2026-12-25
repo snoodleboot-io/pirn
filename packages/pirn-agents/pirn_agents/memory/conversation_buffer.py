@@ -1,11 +1,13 @@
 """``ConversationBuffer`` — append a message to a rolling conversation window.
 
 Algorithm:
-    1. Receive the resolved ``new_message``, ``history``, and ``max_size``.
+    1. Receive the resolved ``new_message``, ``history`` (a ``ConversationPayload``,
+       or ``None`` for a conversation with no prior window), and ``max_size``.
     2. Validate input types at process time.
     3. Append ``new_message`` to history.
     4. If the combined length exceeds ``max_size``, trim the oldest entries.
-    5. Return the trimmed tuple.
+    5. Return the window derived from ``history``, so its ``ConversationFrame``
+       is carried forward, with ``truncated`` set when an entry rolled off.
 
 
 References:
@@ -14,7 +16,6 @@ References:
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Any
 
 from pirn.core.knot import Knot
@@ -36,7 +37,7 @@ class ConversationBuffer(Knot):
         *,
         new_message: Knot,
         _config: KnotConfig,
-        history: Knot | Sequence[AgentMessage] = (),
+        history: Knot | ConversationPayload | None = None,
         max_size: Knot | int = 50,
         **kwargs: Any,
     ) -> None:
@@ -51,31 +52,37 @@ class ConversationBuffer(Knot):
     async def process(
         self,
         new_message: AgentMessage,
-        history: Sequence[AgentMessage],
-        max_size: int,
+        history: ConversationPayload | None = None,
+        max_size: int = 50,
         **_: Any,
     ) -> ConversationPayload:
         """Append new_message to the history and return the trimmed conversation window.
 
         Args:
             new_message: The new message to append to the conversation history.
-            history: The existing sequence of messages in the conversation.
+            history: The existing conversation window, or ``None`` when there is none yet
+                (the result then starts from an empty window with a default frame).
             max_size: Maximum number of messages to keep; older entries are dropped.
 
         Returns:
-            A ConversationPayload whose data is the tuple of the most recent messages up to
-            max_size (data plus a ConversationFrame; ADR agents-speaks-core WS6b; PIR-874).
+            ``history`` derived with the tuple of the most recent messages up to max_size.
+            The incoming ``ConversationFrame`` is carried forward (ADR agents-speaks-core
+            WS6b; PIR-874, PIR-897); ``truncated`` becomes ``True`` when this knot rolled a
+            message off and otherwise keeps its incoming value.
 
         Raises:
-            TypeError: If new_message or history elements are not AgentMessage instances.
+            TypeError: If history is neither a ConversationPayload nor ``None``, or any of
+                its elements is not an AgentMessage instance.
             ValueError: If max_size is not a positive int.
         """
-        if not isinstance(history, Sequence) or isinstance(history, (str, bytes)):
+        if history is None:
+            history = ConversationPayload()
+        if not isinstance(history, ConversationPayload):
             raise TypeError(
-                "ConversationBuffer: history must be a sequence of AgentMessage, "
+                "ConversationBuffer: history must be a ConversationPayload or None, "
                 f"got {type(history).__name__}"
             )
-        for index, message in enumerate(history):
+        for index, message in enumerate(history.data):
             if not isinstance(message, AgentMessage):
                 raise TypeError(
                     f"ConversationBuffer: history[{index}] must be an "
@@ -85,7 +92,7 @@ class ConversationBuffer(Knot):
             raise ValueError(
                 f"ConversationBuffer: max_size must be a positive int, got {max_size!r}"
             )
-        ordered = (*tuple(history), new_message)
+        ordered = (*history.data, new_message)
         if len(ordered) <= max_size:
-            return ConversationPayload(ordered)
-        return ConversationPayload(ordered[-max_size:])
+            return history.derive(ordered)
+        return history.derive(ordered[-max_size:], truncated=True)

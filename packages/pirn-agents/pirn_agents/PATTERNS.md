@@ -141,9 +141,10 @@ tools, observes results, and repeats until it has a final answer.
 from pirn_agents.specializations.react.react_loop import ReActLoop
 from pirn.core.knot_config import KnotConfig
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 react = ReActLoop(
-    messages=(AgentMessage(role="user", content="What is the capital of France?"),),
+    messages=ConversationPayload((AgentMessage(role="user", content="What is the capital of France?"),)),
     llm=my_llm,
     tools=[search_tool, calculator_tool],
     max_iterations=6,
@@ -333,7 +334,7 @@ class ResearchSubAgent(SubTapestry):
     # There is no _build_inner hook and no manual `inner.store.register(...)`.
     async def process(self, sub_task: str, llm, **_) -> Knot:
         return ReActLoop(
-            messages=(AgentMessage(role="user", content=sub_task),),
+            messages=ConversationPayload((AgentMessage(role="user", content=sub_task),)),
             llm=llm, tools=[search_tool],
             max_iterations=4,
             _config=KnotConfig(id="inner_react"),
@@ -475,9 +476,10 @@ from pirn_agents.memory.patterns.semantic_memory_pipeline import (
     SemanticMemoryPipeline,
 )
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 mem = SemanticMemoryPipeline(
-    messages=(AgentMessage(role="user", content="Paris is the capital of France."),),
+    messages=ConversationPayload((AgentMessage(role="user", content="Paris is the capital of France."),)),
     llm=llm,          # extracts factual claims from messages
     store=my_store,
     _config=KnotConfig(id="mem"),
@@ -621,6 +623,7 @@ from pirn_agents.specializations.specialized_agents.research_agent import (
     ResearchAgent,
 )
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 with Tapestry() as tapestry:
     researcher = ResearchAgent(
@@ -639,7 +642,7 @@ with Tapestry() as tapestry:
     )
 
     ReActLoop(
-        messages=(AgentMessage(role="user", content="Research CRISPR advances."),),
+        messages=ConversationPayload((AgentMessage(role="user", content="Research CRISPR advances."),)),
         llm=llm,
         tools=(research_tool,),
         max_iterations=3,
@@ -680,6 +683,7 @@ from pirn_agents.mcp.mcp_connector import McpConnector
 from pirn_agents.mcp.mcp_toolset import McpToolset
 from pirn_agents.mcp.stdio_transport import StdioTransport
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 # One pooled, self-healing session per server (built once, reused for the run).
 connector = McpConnector(
@@ -691,7 +695,7 @@ session = await connector.session()          # opens transport + initialize hand
 toolset = await McpToolset(client=session).discover()
 
 react = ReActLoop(
-    messages=(AgentMessage(role="user", content=task),),
+    messages=ConversationPayload((AgentMessage(role="user", content=task),)),
     llm=llm,
     tools=list(toolset),                     # each entry is an McpTool(Tool)
     max_iterations=8,

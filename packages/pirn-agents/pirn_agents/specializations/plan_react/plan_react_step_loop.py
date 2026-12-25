@@ -26,6 +26,7 @@ from pirn_agents.specializations.plan_react.plan_react_step_state import PlanReA
 from pirn_agents.specializations.react.react_loop import ReActLoop
 from pirn_agents.types.messaging.agent_message import AgentMessage
 from pirn_agents.types.messaging.agent_response import AgentResponse
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 
 class PlanReActStepLoop(AgentLoopPipeline[PlanReActStepState]):
@@ -48,7 +49,9 @@ class PlanReActStepLoop(AgentLoopPipeline[PlanReActStepState]):
             return None
         with Tapestry() as iteration:
             ReActLoop(
-                messages=(AgentMessage(role="user", content=state.steps[state.index]),),
+                messages=ConversationPayload(
+                    (AgentMessage(role="user", content=state.steps[state.index]),)
+                ),
                 llm=state.llm,
                 tools=state.tools,
                 max_iterations=state.max_iterations,

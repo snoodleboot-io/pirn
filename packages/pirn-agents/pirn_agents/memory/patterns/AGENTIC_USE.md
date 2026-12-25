@@ -72,16 +72,17 @@ with Tapestry() as t:
         top_k=3,
         _config=KnotConfig(id="episodic-mem"),
     )
-    # feed `window` (tuple[AgentMessage, ...]) and `episodes` into your LLM call knot
+    # feed `window` (a ConversationPayload) and `episodes` into your LLM call knot
 ```
 
 ### Extract and persist semantic facts after a session
 
 ```python
 from pirn_agents.memory.patterns.semantic_memory_pipeline import SemanticMemoryPipeline
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 with Tapestry() as t:
-    session_messages = Parameter("session_messages", tuple)
+    session_messages = Parameter("session_messages", ConversationPayload)
     SemanticMemoryPipeline(
         messages=session_messages,
         llm=my_llm,

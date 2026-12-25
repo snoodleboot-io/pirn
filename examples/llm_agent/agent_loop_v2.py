@@ -349,7 +349,7 @@ class ReActRunner(SubTapestry):
             ),
         )
         return ReActLoop(
-            messages=list(msgs),
+            messages=ConversationPayload(msgs),
             llm=_LLM,
             tools=list(_ALL_TOOLS),
             max_iterations=3,

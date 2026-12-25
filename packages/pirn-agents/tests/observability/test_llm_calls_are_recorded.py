@@ -184,10 +184,12 @@ async def test_llm_call_records_its_call() -> None:
 async def test_session_summarizer_records_its_call() -> None:
     events, output = await _llm_events_of(
         lambda: SessionSummarizer(
-            messages=[
-                AgentMessage(role="user", content="one two three"),
-                AgentMessage(role="assistant", content="four five six"),
-            ],
+            messages=ConversationPayload(
+                [
+                    AgentMessage(role="user", content="one two three"),
+                    AgentMessage(role="assistant", content="four five six"),
+                ]
+            ),
             llm=_ScriptedProvider("a summary"),
             token_threshold=1,
             _config=KnotConfig(id="summ"),
@@ -201,7 +203,7 @@ async def test_session_summarizer_records_its_call() -> None:
 async def test_semantic_fact_extractor_records_its_call() -> None:
     events, output = await _llm_events_of(
         lambda: SemanticFactExtractor(
-            messages=[AgentMessage(role="user", content="water boils")],
+            messages=ConversationPayload([AgentMessage(role="user", content="water boils")]),
             llm=_ScriptedProvider("Water boils at 100C"),
             fact_extraction_prompt="Extract facts:",
             _config=KnotConfig(id="sfe"),

@@ -12,6 +12,7 @@ from pirn.tapestry import Tapestry
 from pirn_agents.specializations.react.react_loop import ReActLoop
 from pirn_agents.types.messaging.agent_message import AgentMessage
 from pirn_agents.types.messaging.agent_response import AgentResponse
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 from tests.specializations.conftest import (
     StubLLMProvider,
     StubTool,
@@ -27,7 +28,7 @@ class TestReActLoopProcess(unittest.IsolatedAsyncioTestCase):
     ) -> ReActLoop:
         with Tapestry():
             return ReActLoop(
-                messages=(AgentMessage(role="user", content="hi"),),
+                messages=ConversationPayload((AgentMessage(role="user", content="hi"),)),
                 llm=llm,
                 tools=tools,
                 max_iterations=max_iterations,
@@ -39,7 +40,7 @@ class TestReActLoopProcess(unittest.IsolatedAsyncioTestCase):
         knot = self._make(llm)
         result = await knot(
             {
-                "messages": (AgentMessage(role="user", content="hi"),),
+                "messages": ConversationPayload((AgentMessage(role="user", content="hi"),)),
                 "llm": "not-a-provider",
                 "tools": (),
                 "max_iterations": 1,
@@ -53,7 +54,7 @@ class TestReActLoopProcess(unittest.IsolatedAsyncioTestCase):
         knot = self._make(llm)
         with self.assertRaisesRegex(ValueError, "max_iterations"):
             await knot.process(
-                messages=(AgentMessage(role="user", content="hi"),),
+                messages=ConversationPayload((AgentMessage(role="user", content="hi"),)),
                 llm=llm,
                 tools=(),
                 max_iterations=0,
@@ -69,7 +70,7 @@ class TestReActLoopProcess(unittest.IsolatedAsyncioTestCase):
         tool = StubTool(name="search", handler="found foo")
         with Tapestry() as t:
             ReActLoop(
-                messages=(AgentMessage(role="user", content="What is foo?"),),
+                messages=ConversationPayload((AgentMessage(role="user", content="What is foo?"),)),
                 llm=llm,
                 tools=(tool,),
                 max_iterations=4,
@@ -89,7 +90,7 @@ class TestReActLoopProcess(unittest.IsolatedAsyncioTestCase):
         llm = StubLLMProvider(["Still thinking about it...", "Still thinking about it..."])
         with Tapestry() as t:
             ReActLoop(
-                messages=(AgentMessage(role="user", content="ponder"),),
+                messages=ConversationPayload((AgentMessage(role="user", content="ponder"),)),
                 llm=llm,
                 tools=(),
                 max_iterations=2,
@@ -114,7 +115,9 @@ class TestReActLoopProcess(unittest.IsolatedAsyncioTestCase):
                 llm = StubLLMProvider(["Final Answer: 42"])
                 with Tapestry() as t:
                     ReActLoop(
-                        messages=(AgentMessage(role="user", content="What is foo?"),),
+                        messages=ConversationPayload(
+                            (AgentMessage(role="user", content="What is foo?"),)
+                        ),
                         llm=llm,
                         tools=(),
                         max_iterations=cap,
@@ -144,7 +147,7 @@ class TestReActLoopProcess(unittest.IsolatedAsyncioTestCase):
         )
         with Tapestry() as t:
             ReActLoop(
-                messages=(AgentMessage(role="user", content="What is foo?"),),
+                messages=ConversationPayload((AgentMessage(role="user", content="What is foo?"),)),
                 llm=llm,
                 tools=(),
                 max_iterations=4,

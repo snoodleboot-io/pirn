@@ -15,6 +15,7 @@ from pirn.tapestry import Tapestry
 from pirn_agents.specializations.react.react_loop import ReActLoop
 from pirn_agents.specializations.rewoo.rewoo_pipeline import ReWooPipeline
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 from tests.benchmarks.conftest import BenchmarkRecorder
 from tests.specializations.conftest import StubLLMProvider, StubTool
 
@@ -44,7 +45,7 @@ async def test_rewoo_fewer_round_trips_than_react(
     react_llm = StubLLMProvider([f"Action: search\nAction Input: q{i}" for i in range(n_tools)])
     with Tapestry() as react_t:
         ReActLoop(
-            messages=(AgentMessage(role="user", content="multi-tool task"),),
+            messages=ConversationPayload((AgentMessage(role="user", content="multi-tool task"),)),
             llm=react_llm,
             tools=(StubTool(name="search", handler="hit"),),
             max_iterations=n_tools,

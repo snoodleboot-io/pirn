@@ -3,14 +3,18 @@
 Inner stage knot used by :class:`WorkingMemoryPipeline`. Reads the
 existing window stored under ``"working:<session_id>"`` (if any),
 appends ``new_message``, trims to ``max_size`` items, and writes the
-result back. Returns a ``ConversationPayload`` whose data is the trimmed tuple of messages.
+result back. Returns a ``ConversationPayload`` whose data is the trimmed tuple of
+messages and whose frame names the session and says whether the window has
+ever been trimmed.
 
 Algorithm
 ---------
 1. Validate inputs.
 2. Retrieve existing window from ``store`` under key ``working:<session_id>``.
 3. Append ``new_message``; trim to the last ``max_size`` elements.
-4. Persist the updated window and return it as a ``ConversationPayload``.
+4. Persist the updated window, with a ``truncated`` flag that stays set once
+   any message has been evicted, and return it as a ``ConversationPayload``
+   framed with ``session_id`` and that flag.
 
 Math
 ----
@@ -76,7 +80,9 @@ class WorkingMemoryWindowWriter(MemoryWriterBase):
         Returns:
             A ConversationPayload whose data is the tuple of the most recent AgentMessage
             entries after trimming to max_size (data plus a ConversationFrame; ADR
-            agents-speaks-core WS6b; PIR-874).
+            agents-speaks-core WS6b; PIR-874). Its frame carries ``session_id`` and
+            ``truncated``, which is ``True`` once this or an earlier write to the session
+            evicted a message (PIR-897).
 
         Raises:
             ValueError: If session_id is not a non-empty string or max_size is not a positive int.
@@ -93,7 +99,9 @@ class WorkingMemoryWindowWriter(MemoryWriterBase):
         key = f"working:{session_id}"
         existing = await store.retrieve(key)
         prior: tuple[AgentMessage, ...] = ()
+        truncated = False
         if existing is not None:
+            truncated = existing.get("truncated") is True
             stored = existing.get("messages")
             if JsonShape.is_list_or_tuple(stored):
                 collected: list[AgentMessage] = []
@@ -104,8 +112,9 @@ class WorkingMemoryWindowWriter(MemoryWriterBase):
         combined: tuple[AgentMessage, ...] = (*prior, new_message)
         if len(combined) > max_size:
             combined = combined[-max_size:]
+            truncated = True
         await store.store(
             key,
-            {"session_id": session_id, "messages": list(combined)},
+            {"session_id": session_id, "messages": list(combined), "truncated": truncated},
         )
-        return ConversationPayload(combined)
+        return ConversationPayload(combined, session_id=session_id, truncated=truncated)

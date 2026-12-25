@@ -22,6 +22,7 @@ from pirn_agents.specializations.specialized_agents.research_agent import (
 from pirn_agents.tools.agent_tool import AgentTool
 from pirn_agents.types.messaging.agent_message import AgentMessage
 from pirn_agents.types.messaging.agent_response import AgentResponse
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 from tests.agent_tool_doubles import AGENT_CALLS, StubAgent, reset_doubles
 from tests.conftest import StubLLMProvider, StubTool
 
@@ -57,7 +58,7 @@ class TestSharedMachinery(unittest.IsolatedAsyncioTestCase):
 
         with Tapestry() as tapestry:
             ReActLoop(
-                messages=(AgentMessage(role="user", content="pick one"),),
+                messages=ConversationPayload((AgentMessage(role="user", content="pick one"),)),
                 llm=outer_llm,
                 tools=(alpha.as_tool(name="alpha"), beta.as_tool(name="beta")),
                 max_iterations=3,
@@ -96,7 +97,9 @@ class TestPattern16DocExample(unittest.IsolatedAsyncioTestCase):
 
         with Tapestry() as tapestry:
             ReActLoop(
-                messages=(AgentMessage(role="user", content="Research CRISPR advances."),),
+                messages=ConversationPayload(
+                    (AgentMessage(role="user", content="Research CRISPR advances."),)
+                ),
                 llm=outer_llm,
                 tools=(research_tool,),
                 max_iterations=3,

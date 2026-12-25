@@ -131,10 +131,11 @@ from pirn.tapestry import Tapestry
 
 from pirn_agents.specializations.react.react_loop import ReActLoop
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 with Tapestry() as t:
     ReActLoop(
-        messages=(AgentMessage(role="user", content="What is the population of Paris?"),),
+        messages=ConversationPayload((AgentMessage(role="user", content="What is the population of Paris?"),)),
         tools=[search_tool, calculator_tool],
         llm=my_llm_provider,
         max_iterations=10,
@@ -171,11 +172,11 @@ print(answer.data)
 | Chain-of-thought | `ChainOfThought(prompt=..., llm=...)` |
 | Tree-of-thought | `TreeOfThought(prompt=..., llm=..., k_candidates=N, beam_width=W, depth=D)` |
 | Self-consistency | `SelfConsistencyEnsemble(prompt=..., llm=..., samples=K)` |
-| ReAct loop | `ReActLoop(messages=(...,), tools=[...], llm=..., max_iterations=N)` |
+| ReAct loop | `ReActLoop(messages=ConversationPayload([...]), tools=[...], llm=..., max_iterations=N)` |
 | Self-critique/revise | `SelfCritiqueRevise(prompt=..., llm=...)` |
 | Route by intent | `IntentRouter(message=..., llm=..., categories=[...])` |
 | Parallel tool calls | `ParallelToolCaller(tool_calls=[...], tools=[...])` |
-| Multi-turn context | `MultiTurnContextAssembler(messages=(...,), max_turns=N, max_tokens=T)` |
+| Multi-turn context | `MultiTurnContextAssembler(messages=ConversationPayload([...]), max_turns=N, max_tokens=T)` |
 
 ---
 
