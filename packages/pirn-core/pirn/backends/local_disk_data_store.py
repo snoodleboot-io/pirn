@@ -1,7 +1,10 @@
 """Local disk ``DataStore``.
 
-Values are cloudpickled and stored under
-``{root}/{prefix}/{rest_of_hash}.pkl``.  The first 2 hex chars of the
+Values are encoded by :class:`~pirn.backends.base.value_codec.ValueCodec` —
+``.npy`` for numpy arrays, Arrow IPC for ``pyarrow``/``polars``/``pandas``
+frames, cloudpickle for everything else — and stored under
+``{root}/{prefix}/{rest_of_hash}.pkl`` (the suffix is historical; the file's
+own header says which format it holds).  The first 2 hex chars of the
 hash form the prefix directory so a single hash directory doesn't
 accumulate millions of entries on a busy run history.
 
@@ -27,8 +30,9 @@ from pirn.backends.signer import Signer
 class LocalDiskDataStore(CloudObjectStore):
     """``DataStore`` backed by a directory tree on local disk.
 
-    cloudpickle is used because we control both writers and readers and
-    need to handle arbitrary Python objects including lambdas and closures.
+    Arrays and dataframes are written in their native format; cloudpickle is
+    the fallback because we control both writers and readers and need to
+    handle arbitrary Python objects including lambdas and closures.
     Users who want JSON-only blobs can subclass and override
     ``_serialize`` / ``_deserialize``.
 
@@ -42,6 +46,7 @@ class LocalDiskDataStore(CloudObjectStore):
         *,
         signer: Signer | None = None,
         allow_unsigned: bool = False,
+        max_value_bytes: int | None = None,
     ) -> None:
         """Initialise the store.
 
@@ -55,11 +60,16 @@ class LocalDiskDataStore(CloudObjectStore):
                 ``allow_unsigned=True`` is set.
             allow_unsigned: If ``True``, the store operates without signing.
                 Requires ``PIRN_ALLOW_UNSIGNED=1`` in the environment.
+            max_value_bytes: Largest serialized value, in bytes, the store
+                writes; a larger one is declined and recomputed on replay
+                instead (PIR-885).  ``None`` (the default) for no limit.
 
         Raises:
             ValueError: If signing is not configured correctly.
         """
-        super().__init__(signer=signer, allow_unsigned=allow_unsigned)
+        super().__init__(
+            signer=signer, allow_unsigned=allow_unsigned, max_value_bytes=max_value_bytes
+        )
         self._root = Path(root)
         self._root.mkdir(parents=True, exist_ok=True)
 

@@ -49,6 +49,10 @@ class KnotLineage(BaseModel):
             source knots (e.g. ``Parameter``).
         output_hash: Content hash of the knot's output value.  ``None`` when
             the knot failed or was skipped.
+        value_stored: ``False`` when the engine deliberately did not put the
+            output into the ``DataStore`` — the knot's ``value_retention`` is
+            ``RECOMPUTE``, or the store declined the value as oversize.  A
+            replay recomputes such a value and verifies it by ``output_hash``.
         outcome: One of ``'ok'``, ``'err'``, or ``'skipped'``.
         error_record_id: When ``outcome == 'err'``, the run-scoped id of the
             ``ExceptionRecord`` registered with the run's
@@ -95,6 +99,16 @@ class KnotLineage(BaseModel):
 
     # The output's content hash, or None if the knot failed / was skipped.
     output_hash: str | None = None
+
+    # Whether the value behind ``output_hash`` was put into the DataStore
+    # (PIR-885).  ``False`` is the "value not stored" marker: the knot is
+    # ``ValueRetentionMode.RECOMPUTE``, or the store declined the value as
+    # larger than its ``max_value_bytes``.  A replay that finds no value under
+    # ``output_hash`` re-executes such a knot and verifies the new output's
+    # hash against ``output_hash``; for a row marked stored, an absent value
+    # is reported as gone rather than recomputed.  Meaningful only when
+    # ``outcome == 'ok'``; ``True`` otherwise, since nothing was withheld.
+    value_stored: bool = True
 
     # Outcome — exactly one of these is set, except for skipped knots
     # which have neither output_hash nor error_record_id.

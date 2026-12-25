@@ -76,7 +76,9 @@ class Tapestry:
         entirely: that gate is not chained, since chaining an
         always-admitting gate to the enclosing one would defeat the opt-out
         (WS0b).  The effective ceiling is also bounded by the dispatcher's
-        own capacity, e.g. ``ThreadDispatcher(max_workers=...)``.
+        own ``Dispatcher.capacity``, e.g. ``ThreadDispatcher(max_workers=...)``.
+        The gate meters knots in this process only: an inner run started on
+        a Ray, Dask or Celery worker is not covered by it (PIR-850).
     max_nesting_depth:
         How many runs may be nested below a run of this tapestry, or
         ``None`` (the default) for no guard.  Every ``SubTapestry`` inner

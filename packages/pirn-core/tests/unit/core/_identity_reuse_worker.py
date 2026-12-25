@@ -37,6 +37,8 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
+from pydantic import BaseModel
+
 from pirn.backends.in_memory.in_memory_data_store import InMemoryDataStore
 from pirn.backends.in_memory.in_memory_history import InMemoryHistory
 from pirn.connectors.connector_base import ConnectorBase
@@ -56,6 +58,19 @@ class Opaque(PirnOpaqueValue):
 
     def __init__(self, label: str) -> None:
         self.label = label
+
+
+class Plain:
+    """No schema, no hook, no audit view: its default repr carries its address."""
+
+    def __init__(self) -> None:
+        self.label = "plain"
+
+
+class HoldsAnything(BaseModel):
+    """A model whose ``Any`` field once hashed a plain object through ``repr()``."""
+
+    value: Any
 
 
 class PlainEndpointConnector(ConnectorBase):
@@ -119,6 +134,28 @@ def opaque_hash_once() -> tuple[bool, bool]:
     collided = (
         fresh._pirn_identity_token() == freed_token or ContentHasher.hash(fresh) == freed_hash
     )
+    return id(fresh) == freed_address, collided
+
+
+def plain_in_model_hash_once() -> tuple[bool, bool]:
+    """Free a plain object held by a model, build another at its address; compare hashes.
+
+    Before PIR-853 the model hashed the object through ``repr()``, whose
+    address made the successor's hash equal the freed one's. An unhashable
+    sentinel is not a collision: callers never treat it as an identity.
+    """
+    slots: list[Any] = [None] * 1024
+    new_args = (Plain,)
+    freed = Plain()
+    freed_address = id(freed)
+    freed_hash = ContentHasher.hash(HoldsAnything(value=freed))
+    gc.collect()
+    release_by_refcount(freed)
+    del freed
+    fresh = claim_freed_address(new_args, freed_address, slots)
+    fresh.__init__()
+    fresh_hash = ContentHasher.hash(HoldsAnything(value=fresh))
+    collided = fresh_hash == freed_hash and ":unhashable:" not in fresh_hash
     return id(fresh) == freed_address, collided
 
 
@@ -207,6 +244,7 @@ def main(scenario: str, iterations: int) -> dict[str, int]:
     steps: dict[str, Callable[[], tuple[bool, bool]]] = {
         "opaque_hash": opaque_hash_once,
         "connector_hash": connector_hash_once,
+        "plain_in_model_hash": plain_in_model_hash_once,
     }
     return tally_sync(steps[scenario], iterations)
 

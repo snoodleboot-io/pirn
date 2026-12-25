@@ -309,7 +309,7 @@ async def test_a_cap_is_enforced_under_the_thread_dispatcher() -> None:
     try:
         result = await _run(t, ConcurrencyLimits(max_in_flight=8))
     finally:
-        dispatcher.shutdown(wait=False)
+        await dispatcher.shutdown(wait=False)
 
     # Assert
     assert result.succeeded
@@ -328,7 +328,7 @@ async def test_a_group_cap_is_enforced_under_the_thread_dispatcher() -> None:
     try:
         result = await _run(t, ConcurrencyLimits(groups={"api": 3}))
     finally:
-        dispatcher.shutdown(wait=False)
+        await dispatcher.shutdown(wait=False)
 
     # Assert
     assert result.succeeded

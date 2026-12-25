@@ -45,13 +45,16 @@ class InvocationIdentity:
       per instance even when CPython reuses a freed object's address (PIR-852).
       This covers a :class:`~pirn.connectors.connector_base.ConnectorBase`
       (HTTP LLM and embedding providers, HTTP, MCP and SQL connectors) too,
-      whose default ``__pirn_canonical__`` returns the identity token rather
-      than its per-class audit form (PIR-848).  A type that defines its own
-      ``__pirn_canonical__`` gets a true content hash instead.  Known gap
-      (PIR-853): inside a pydantic model literal, a value is hashed through
-      ``model_dump`` and so its audit form, which for a connector is a
-      per-class constant; such a literal can still false-match;
-    * a fully opaque object with no pydantic schema canonicalises to
+      whose ``__pirn_canonical__`` returns the identity token rather than its
+      per-class audit form (PIR-848).  A type that defines its own
+      ``__pirn_canonical__`` gets a true content hash instead; a
+      :class:`~pirn.core.declarable_resource.DeclarableResource` (every
+      connector, and the agents package's stores, backends, clients, sandboxes
+      and providers) gets one once the operator declares its identity, and
+      replays across processes under it (PIR-851).  The same holds for such a
+      value inside a pydantic model literal (PIR-853);
+    * a fully opaque object with no pydantic schema, alone or inside a model
+      literal, canonicalises to
       ``sha256:unhashable:<Type>``, which is **equal for two different
       instances**.  That produces a false *match*, which is not safe: a
       recorded output would be served for a knot configured with a different

@@ -18,7 +18,9 @@ class ReplayValueUnavailableError(ReplayError):
 
     Replay reports that as its own condition rather than as a mismatch —
     nothing about the computation changed, the bytes are simply no longer
-    there — and never falls back to executing the knot.
+    there — and never falls back to executing the knot.  (A row marked
+    ``value_stored=False`` is different: the value was withheld on purpose,
+    and replay recomputes and verifies it instead of raising this; PIR-885.)
 
     Attributes:
         knot_id: The knot whose recorded output could not be read.

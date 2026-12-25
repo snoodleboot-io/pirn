@@ -470,16 +470,40 @@ Three protocols (all `@runtime_checkable`):
 - `query_lineage_by_knot_id(knot_id)` — all runs of a specific knot.
 
 **`DataStore`** — content-addressed value store
-- `put(content_hash, value)` — store a value.
+- `put(content_hash, value) -> bool` — store a value; returns `False` when the store declines it as larger than its `max_value_bytes`.
 - `get(content_hash)` — retrieve; raises `KeyError` if absent.
 - `has(content_hash)` — check existence.
 - `scrub(content_hash)` — remove value; lineage referencing it remains intact.
+- `retention` — a `ValueRetention` declaring the backend's count ceiling (`max_values`, PIR-839) and per-value size limit (`max_value_bytes`, PIR-885).
+
+**Value retention (PIR-885).** By default the engine puts every successful knot output into the `DataStore`. That is what lets `ReplaySession` serve a recorded run without executing anything. It also means a pipeline with large intermediates stores every one of them on every run. Two controls change that:
+
+- **Per knot:** `KnotConfig(value_retention=ValueRetentionMode.RECOMPUTE)` skips the write. `STORE` is the default.
+- **Per store:** every built-in backend accepts `max_value_bytes=N`. A value whose serialized form is larger is declined: `put` returns `False`. The size is the encoded length before signing. Durable stores serialize anyway, so the check costs nothing extra. `InMemoryDataStore` encodes once to measure, and only when a limit is set.
+
+Either way, the lineage row still records `output_hash`. It also records `value_stored=False`, the "value not stored" marker, and `extra["value_not_stored"]` says why (`"recompute"` or `"store_declined"`). Every `RunHistory` backend persists the marker: in-memory, the SQLite and DuckDB `lineage.value_stored` column (SQLite schema version 5), and the Postgres one (schema version 5).
+
+On replay, `ReplaySession.resolve` first tries the store, because content addressing means an equal value may be there from another run. If the value is absent and the row is marked not stored, the engine re-executes the knot on its replayed inputs. `verify_recomputed` then compares the new output's hash with the recorded `output_hash`. A match is served. A mismatch raises `ReplayMismatchError`, naming the knot as nondeterministic. Topological dispatch makes a chain of recompute-only knots work: each link is rebuilt and verified before its children see it. A value that *was* stored and has since gone still raises `ReplayValueUnavailableError`; a knot that was never declared safe to re-run is never re-run.
+
+Recomputing is only sound for a deterministic knot: same inputs, same output, and no side effect that must not repeat. pirn has no determinism or side-effect declaration on knots, so `RECOMPUTE` is not refused at construction; the always-on hash check is the guard. A nondeterministic knot set to `RECOMPUTE` (or whose value the store declined) records normally and fails loudly on replay, never silently serving a different value. Two more rules close the remaining gaps. A value whose hash is only an identity token (no canonical form) is stored even under `RECOMPUTE`, because a recompute of it could never be verified. And `value_retention` is excluded from `knot_config_hash`: where a value is kept is not part of what the knot computes, so changing the setting does not invalidate existing recordings.
+
+**Native value formats (PIR-885).** The serializing stores (`LocalDiskDataStore`, `S3DataStore`, `GCSDataStore`, `AzureBlobDataStore`, `ValKeyDataStore`) encode values through `ValueCodec`, which uses `SerializerRegistry.native()`:
+
+| Value | Format |
+|-------|--------|
+| `numpy.ndarray` (non-object dtype, not a subclass) | `.npy` |
+| `pyarrow.Table` | Arrow IPC stream |
+| `polars.DataFrame` | Arrow IPC (polars writer) |
+| `pandas.DataFrame` (string column labels, no `object` columns) | Arrow IPC with pandas metadata, verified exact on write |
+| anything else, or a value a native serializer refuses | cloudpickle |
+
+A native value must round-trip exactly: dtype, shape and memory order; index type, names and `freq`; column labels and dtypes. The pandas serializer reads its own output back and compares it with `pandas.testing.assert_frame_equal(check_exact=True)` plus `attrs`. Anything Arrow would change (a `DatetimeIndex` `freq`, say) falls back to pickle. A native payload is `PIRNV\x01` + type name + body. A bare cloudpickle stream starts with `0x80`, so values written before this change still read back. HMAC signing wraps the whole encoding, header included, so `allow_unsigned` and `Signer` behave exactly as before. Reading a native payload never unpickles, and the header can only select one of the registered native serializers. The encoder and decoder copy a large array's data once each, the same as pickle.
 
 **`SubscribableStore`** (optional extension of `TapestryStore`, `pirn/backends/base/subscribable_store.py`)
 - `subscribe(callback)` → token — fire callback on each new knot registration.
 - `unsubscribe(token)` — remove subscription.
 
-Adjacent layers interface: `Tapestry` holds references to all three stores. It passes them to `Engine.execute`. The engine writes to `DataStore` (via `data_store.put`) and reads via `_bind_parameters` only for Parameters. After a run, `history.record_run(run_result)` persists the full `RunResult` including all `KnotLineage` records.
+Adjacent layers interface: `Tapestry` holds references to all three stores. It passes them to `Engine.execute`. The engine writes to `DataStore` (via `ValuePersistence.persist`, which calls `data_store.put` unless the knot is `RECOMPUTE`) and reads from it only on replay, through `ReplaySession`. After a run, `history.record_run(run_result)` persists the full `RunResult` including all `KnotLineage` records.
 
 ### 3.5 Observability Layer
 
@@ -1018,13 +1042,13 @@ Optionally implement `subscribe`/`unsubscribe` to support `extensible=True` mid-
 
 ```python
 class GCSDataStore:
-    async def put(self, content_hash: str, value: Any) -> None: ...
+    async def put(self, content_hash: str, value: Any) -> bool: ...  # False = declined
     async def get(self, content_hash: str) -> Any: ...
     async def has(self, content_hash: str) -> bool: ...
     async def scrub(self, content_hash: str) -> None: ...
 ```
 
-Note: values are arbitrary Python objects. The store is responsible for serialization. All built-in stores use `pickle` or JSON depending on the backend.
+Note: values are arbitrary Python objects. The store is responsible for serialization. The built-in serializing stores use `ValueCodec`: native `.npy` / Arrow IPC for arrays and frames, cloudpickle for everything else. `put` returns `True` once the value is written. Return `False` only to decline a value, for example one over your store's size limit; the engine then marks it for recompute on replay.
 
 ### 9.3 Custom Dispatchers
 
@@ -1285,7 +1309,7 @@ sequenceDiagram
                 K-->>D: Ok(value) | Err(record)
                 D-->>E: Result
                 E->>E: _rebind_err → ExceptionManager.record()
-                E->>DS: await data_store.put(content_hash, value)
+                E->>DS: await data_store.put(content_hash, value) (unless RECOMPUTE)
                 E->>EM: StatusManager fires → on_status (async task)
             else Skipped or synthetic Err
                 E->>E: record directly, no dispatch

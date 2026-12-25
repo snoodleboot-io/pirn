@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS lineage (
     payload_json VARCHAR NOT NULL,
     PRIMARY KEY (run_id, knot_id)
 );
+ALTER TABLE lineage ADD COLUMN IF NOT EXISTS value_stored BOOLEAN DEFAULT TRUE;
 CREATE TABLE IF NOT EXISTS lineage_inputs (
     run_id VARCHAR NOT NULL,
     knot_id VARCHAR NOT NULL,
@@ -145,7 +146,11 @@ CREATE TABLE IF NOT EXISTS knot_sources (
         )
         for rec, rec_json in zip(result.lineage, lineage_json, strict=True):
             self._conn.execute(
-                "INSERT OR REPLACE INTO lineage VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                """INSERT OR REPLACE INTO lineage
+                   (run_id, knot_id, knot_class, knot_config_hash, output_hash,
+                    outcome, error_record_id, skip_reason, dispatcher,
+                    started_at, finished_at, value_stored, payload_json)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     rec.run_id,
                     rec.knot_id,
@@ -158,6 +163,7 @@ CREATE TABLE IF NOT EXISTS knot_sources (
                     rec.dispatcher,
                     rec.started_at,
                     rec.finished_at,
+                    rec.value_stored,
                     rec_json,
                 ),
             )

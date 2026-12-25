@@ -11,6 +11,14 @@ the validated arguments by keyword.  ``McpTool`` is the
 to the server's ``tools/call`` through the bound :class:`McpClient` and maps
 the raw ``CallToolResult`` to a plain Python value.  One call is one knot:
 ``factory.for_call(call)``; the engine records its ``Result``.
+
+Replay identity (PIR-851): the capability hashes by its declaration, the
+remote tool name and its client's identity.  An undeclared client hashes by its
+per-instance token, so a recorded call refuses in another process; once the
+operator declares which server the client reaches
+(``client.declare_identity("mcp/issue-tracker@v2")``), the same tool on a
+client declaring the same identity replays, and one declaring another identity
+refuses.
 """
 
 from __future__ import annotations
@@ -21,6 +29,7 @@ from typing import Any
 from pirn_agents._internal.json_shape import JsonShape
 from pirn_agents.mcp.mcp_client import McpClient
 from pirn_agents.mcp.mcp_error import McpError
+from pirn_agents.tools.definition_reference import DefinitionReference
 from pirn_agents.tools.tool_factory import ToolFactory
 
 
@@ -111,6 +120,26 @@ class McpTool(ToolFactory):
     def _clear_credentials(self) -> None:
         """Drop the client reference so any held session becomes GC-able."""
         self._client = None
+
+    def _content_form(self) -> dict[str, Any] | None:
+        """The declaration, the remote tool name and the client's identity, or ``None``.
+
+        The generated knot class has no process-independent name (it is built
+        around this instance's :meth:`_call_remote`), so the form names this
+        class instead and adds what ``_call_remote`` reads: the remote name and
+        the client.  The client contributes its content hash, which is its
+        operator-declared identity when it has one and its per-instance token
+        otherwise.  A tool whose client was cleared stays identity-keyed.
+        """
+        client = self._client
+        reference = DefinitionReference.of(type(self))
+        if client is None or reference is None:
+            return None
+        form = self._declared_form(reference)
+        hashes = ToolFactory._declared_hashes({"client": client})
+        if form is None or hashes is None:
+            return None
+        return {**form, "remote_name": self._remote_name, "client": hashes["client"]}
 
     @staticmethod
     def _map_tool_result(raw: Mapping[str, Any]) -> Any:

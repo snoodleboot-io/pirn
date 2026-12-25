@@ -71,6 +71,51 @@ class TestGraph:
         assert "tensorflow" not in extras
         assert "sqlite" in extras
 
+    def test_image_extras_drop_only_the_heavy_ones(self, workspace: WorkspacePackages) -> None:
+        extras = workspace.image_extras("pirn-core")
+        assert "all-domains" in extras
+        assert {"pytorch", "tensorflow", "tflite"}.isdisjoint(extras)
+        assert set(workspace.test_extras("pirn-core")) == set(extras) - {"all-domains"}
+
+    def test_environment_distributions_follow_pirn_pulling_extras(
+        self, workspace: WorkspacePackages
+    ) -> None:
+        # pirn-core's image bakes `all-domains`, so every package is in its environment.
+        assert workspace.environment_distributions("pirn-core") == _ALL
+        assert workspace.environment_distributions("pirn-ml") == [
+            "pirn-core",
+            "pirn-data",
+            "pirn-ml",
+        ]
+
+    def test_companion_and_ci_requirements(self, workspace: WorkspacePackages) -> None:
+        assert workspace.companion_requirements("pirn-agents") == ["pirn-core[http]"]
+        assert workspace.companion_requirements("pirn-data") == ["pirn-core[sqlite]"]
+        assert workspace.companion_requirements("pirn-core") == []
+        assert workspace.ci_requirements("lint") == ["ruff==0.15.22", "pyright==1.1.411"]
+        assert "pytest-timeout" in workspace.ci_requirements("test")
+        with pytest.raises(KeyError):
+            workspace.ci_requirements("docs")
+
+    @pytest.mark.parametrize(
+        ("argv", "expected"),
+        [
+            (["companion-requirements", "pirn-agents"], "pirn-core[http]"),
+            (["ci-requirements", "lint"], "ruff==0.15.22 pyright==1.1.411"),
+        ],
+    )
+    def test_cli_prints_the_declarations(
+        self, argv: list[str], expected: str, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert WorkspacePackagesCli.main(argv, _REPO) == 0
+        assert capsys.readouterr().out.strip() == expected
+
+    def test_cli_prints_image_extras(
+        self, workspace: WorkspacePackages, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert WorkspacePackagesCli.main(["image-extras", "pirn-core"], _REPO) == 0
+        assert capsys.readouterr().out.strip() == ",".join(workspace.image_extras("pirn-core"))
+
 
 class TestAffected:
     def test_a_diff_touching_every_package_affects_every_package(
@@ -356,7 +401,28 @@ class TestWorkflowWiring:
             assert f"cd {tree}" in block, tree
         assert any("ruff check ." in line for line in block)
         assert any("ruff format --check ." in line for line in block)
-        assert any("ruff==0.15.22" in line for line in block)
+        assert any("workspace_packages.py ci-requirements lint" in line for line in block)
+
+    def test_ci_installs_come_from_the_one_declaration(self) -> None:
+        # PIR-847: the local sync installs from scripts/workspace_packages.py, so CI
+        # must too — a pin or a companion extra written out here would be a second list.
+        lines = self._code_lines()
+        assert [line for line in lines if "ruff==" in line or "pyright==" in line] == []
+        assert [line for line in lines if 'cte="pirn-core[' in line] == []
+        blocks = self._job_blocks()
+        assert any("ci-requirements lint" in line for line in blocks["lint"])
+        for job in ("test", "slow-tests"):
+            assert any("ci-requirements test" in line for line in blocks[job]), job
+            assert any("companion-requirements" in line for line in blocks[job]), job
+
+    def test_the_ci_image_bakes_the_declared_extras(self) -> None:
+        dockerfile = (_REPO / "Dockerfile.ci").read_text(encoding="utf-8")
+        trigger = (_REPO / ".github/workflows/build-ci-image.yml").read_text(encoding="utf-8")
+
+        assert "workspace_packages.py image-extras" in dockerfile
+        assert "pytorch" not in dockerfile
+        assert "scripts/workspace_packages.py" in trigger
+        assert "scripts/workspace_packages_cli.py" in trigger
 
     def test_change_detection_uses_the_script_not_a_grep_pipeline(self) -> None:
         lines = self._code_lines()

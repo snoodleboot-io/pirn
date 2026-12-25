@@ -142,10 +142,16 @@ async def test_postgres_history_record_run_inserts_lineage_rows():
     await history.record_run(result)
 
     insert_lineage = [
-        (q, rows) for q, rows in pool.executemany_calls if "INSERT INTO lineage VALUES" in q
+        (q, rows)
+        for q, rows in pool.executemany_calls
+        if "INSERT INTO lineage" in q and "lineage_inputs" not in q
     ]
     assert len(insert_lineage) == 1
     assert len(insert_lineage[0][1]) == len(result.lineage)
+    # The value-not-stored marker (PIR-885) is written to its own column.
+    query, rows = insert_lineage[0]
+    assert "value_stored" in query
+    assert [row[11] for row in rows] == [rec.value_stored for rec in result.lineage]
 
 
 async def test_postgres_history_record_run_inserts_lineage_inputs():

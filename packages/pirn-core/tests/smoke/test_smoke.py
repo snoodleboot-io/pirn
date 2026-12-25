@@ -56,7 +56,7 @@ def test_backend_public_surface():
     assert isinstance(InMemoryDataStore(), DataStore)
 
 
-def test_dispatcher_public_surface():
+async def test_dispatcher_public_surface():
     from pirn.engine.dispatchers.dispatcher import Dispatcher
     from pirn.engine.dispatchers.local_dispatcher import LocalDispatcher
     from pirn.engine.dispatchers.thread_dispatcher import ThreadDispatcher
@@ -66,7 +66,7 @@ def test_dispatcher_public_surface():
     try:
         assert isinstance(d, Dispatcher)
     finally:
-        d.shutdown()
+        await d.shutdown()
 
 
 def test_yaml_public_surface():

@@ -1,4 +1,4 @@
-"""ValueRetention — how many values a data-store backend promises to keep."""
+"""ValueRetention — how many values, and how large, a data-store backend keeps."""
 
 from __future__ import annotations
 
@@ -30,11 +30,20 @@ class ValueRetention(BaseModel):
     stay within its ceiling, so an open-ended loop on an ephemeral backend has
     a *bounded* working set rather than an unbounded one.  See PIR-839.
 
+    It also declares the largest single value the backend accepts
+    (PIR-885).  A value whose serialised form exceeds ``max_value_bytes`` is
+    not written: ``DataStore.put`` returns ``False``, the engine marks the
+    lineage row as not stored, and a replay recomputes the value from its
+    inputs and verifies it by hash, exactly as for a knot configured with
+    ``ValueRetentionMode.RECOMPUTE``.
+
     Attributes:
         max_values: Maximum number of values the backend retains, least
             recently used evicted first once the bound is reached.  ``None``
             means unbounded — the backend is durable and keeps everything
             until it is explicitly scrubbed.
+        max_value_bytes: Largest serialised value, in bytes, the backend
+            writes.  ``None`` (the default) accepts any size.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -43,6 +52,11 @@ class ValueRetention(BaseModel):
         default=None,
         gt=0,
         description="Retained-value ceiling; None for a durable, unbounded backend.",
+    )
+    max_value_bytes: int | None = Field(
+        default=None,
+        gt=0,
+        description="Largest serialised value the backend writes; None for no size limit.",
     )
 
     @property

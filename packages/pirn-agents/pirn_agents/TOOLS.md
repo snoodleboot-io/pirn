@@ -146,15 +146,18 @@ then covers the class reference, the declared name, description and parameters,
 and the content hash of each bound input and default. Equal capabilities hash
 equal in every process, so their recorded calls replay.
 
-A bound store, index, client, dataclass or other object without
+A bound index, client, dataclass or other object without
 `__pirn_canonical__` keeps the capability identity-keyed, because its content
 hash would only be its audit summary (a `SimilarityIndex` audits as its size)
-and two different collaborators would hash equal. A connector defines
-`__pirn_canonical__` as its per-instance identity token, so a capability bound
-to one also never replays in another process. Anything else is
-**identity-keyed**: its hash is unique to the instance and the process, so replay
-elsewhere refuses (`ReplayMismatchError`). That is the safe direction for any
-capability whose behaviour depends on something the hash can't see.
+and two different collaborators would hash equal. A live resource — a SQL
+connector, memory store, search backend, MCP client, sandbox executor, LLM
+provider or any `ConnectorBase` — is a
+`pirn.core.declarable_resource.DeclarableResource`: undeclared, it hashes by its
+per-instance identity token, so a capability bound to one never replays in
+another process either (see "Declaring a resource's identity" below). Anything
+else is **identity-keyed**: its hash is unique to the instance and the process,
+so replay elsewhere refuses (`ReplayMismatchError`). That is the safe direction
+for any capability whose behaviour depends on something the hash can't see.
 
 | Capability | Identity |
 |------------|----------|
@@ -163,8 +166,11 @@ capability whose behaviour depends on something the hash can't see.
 | `HttpRequestTool.bind(client=...)` or `resolver=...` | identity (an injected client has no content form) |
 | `ExtractionTool` | content: its declaration is its whole config |
 | `@ToolDecorator.decorate` functions | content, under the conditions below |
-| `AgentTool`, `McpTool`, `StubTool` | identity |
-| A capability bound to a connector, store, index, client or session (`RetrieverTool`, `SqlQueryTool`, `PythonExecTool`, …) | identity |
+| `McpTool` | content: class, declaration, remote tool name and the client's identity |
+| `AgentTool` | content: declaration, agent class and knot id, the agent's literal inputs, provider, budget (an exact `RunBudget`) and `max_depth` |
+| `StubTool` | identity |
+| A capability bound to a live resource (`SqlQueryTool`, `RetrieverTool`, `RagTool`, `WebSearchTool`, `PythonExecTool`, `ShellTool`, `McpTool`, an `AgentTool` whose agent holds one) | identity, until every resource it holds is declared; then content |
+| A capability bound to an index, client or session that is not a `DeclarableResource` | identity |
 | A class defined inside a function (`<locals>`), a shadowed class, a file-less `__main__` class, or a class generated around a callable (`schema_declared_class`, `@KnotFactory.knot`) | identity |
 
 A decorated function is content-identified only when all of these hold:
@@ -191,6 +197,67 @@ A decorated function is content-identified only when all of these hold:
 `Toolset` and `RouteCandidate` hash through their capabilities' own identities;
 their audit forms (tool names) are unchanged.
 
+### Declaring a resource's identity (PIR-851)
+
+Nothing in a live resource proves that two instances reach the same thing: two
+`SqliteConnector`s may hold different databases, two stores different corpora. So
+a resource hashes by its per-instance token, and every tool bound to it refuses to
+replay in another process. When you know what a resource is, say so:
+
+```python
+connector = SqliteConnector(connection=conn).declare_identity("prod-db@v3")
+store = VectorMemoryStore(embedder=embedder).declare_identity("kb/handbook@2026-12")
+client.declare_identity("mcp/issue-tracker@v2")      # an McpClient
+llm.declare_identity("chat/local-llama@v1")          # any LLMProvider
+
+sql = SqlQueryTool.bind(connector=connector)
+```
+
+`declare_identity` is on every `DeclarableResource`: `SqlConnector`,
+`MemoryStore`, `SearchBackend`, `McpClient`, `SandboxExecutor`, `LLMProvider` and
+`ConnectorBase` (so `SqlServiceConnector`, `McpConnector`, `HttpConnector`, the HTTP
+LLM and embedding providers). It returns the resource, so it can follow
+construction directly.
+
+What it means:
+
+- **The declared string, with the resource's class, becomes the resource's
+  identity.** A run recorded in one process replays in another that declares the
+  same identity on a resource of the same class. A different identity, a different
+  class, or an undeclared resource refuses (`ReplayMismatchError`). Nothing else
+  about the resource is hashed: not its connection, endpoint, configuration or
+  data.
+- **You own the claim.** pirn cannot check it. Two databases declared
+  `"prod-db@v3"` match even if their rows differ, and replay serves one's
+  recording to the other. Bump the identity whenever what the resource returns can
+  change: a migration, a re-index, new documents, another model, another sandbox
+  image. For a `SandboxExecutor` the identity covers its backend, opt-in flag,
+  timeout and output cap.
+- **A tool replays only when every resource it holds is declared.** A `RagTool`
+  needs both its store and its `llm` declared. An `AgentTool` needs every resource
+  among its agent's literal inputs (its `llm`, its tools' stores and connectors)
+  and its pooled `provider`.
+- **It replaces the provider's own content identity.** A declared
+  `OpenAICompatibleProvider` hashes by the declaration, not by its model and
+  endpoint.
+- **Declare once.** Declaring the same string again is a no-op; a different one
+  raises `PirnConfigError`, so an identity cannot change under a run. A copy of a
+  declared resource carries the declaration.
+- **Never a secret.** The identity is a name: 1-256 characters of letters, digits
+  and `._:/@+-`, starting with a letter or digit, so a key-value DSN or a query
+  string cannot be declared. Anything shaped like userinfo is refused
+  (`scheme://user@host`, or `user:password@host` — a `:` before an `@` in one
+  `/`-separated segment, so write `kb/handbook@v3`, not `kb:handbook@v3`). A
+  connector refuses an identity containing its credential, and an
+  `HttpSearchConnector` one containing its HTTP credential or a string extra query
+  parameter. The refused string is never echoed in the error.
+
+Proved across two interpreters by
+`tests/tools/test_cross_process_declared_identity_replay.py` (SQL, retriever,
+RAG, MCP, `AgentTool`, web search and sandbox tools) and, for a plain knot holding
+a declared connector, by pirn-core's
+`tests/end_to_end/test_cross_process_declared_resource_replay.py`.
+
 Accepted limits: the function or `process()` body and any module globals it reads
 are not hashed. An edited body, or a changed global, at an unchanged module path or
 script path still matches and serves the older result, the same as for any knot.
@@ -215,7 +282,10 @@ the directory it resolves to. None of these refuse until PIR-887 lands.
    every key it was given; a mapping with other keys, or `None`, keeps the
    capability identity-keyed.
 2. A `ToolFactory` subclass is identity-keyed until it defines `_content_form`
-   itself; the base form is not inherited.
+   itself; the base form is not inherited. A live resource the subclass holds
+   outside its bound inputs (`McpTool`'s client) goes into the form through
+   `ToolFactory._declared_hashes`, so it contributes its declared identity or its
+   per-instance token, never a summary.
 3. Never return a credential, token, header, or URL userinfo/query string.
 4. Add a case to `tests/tools/test_tool_identity_gate.py`. The gate varies each
    input and fails if the hash doesn't change. It also fails for any class in the

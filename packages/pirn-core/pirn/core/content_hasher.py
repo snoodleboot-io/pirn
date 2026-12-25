@@ -7,10 +7,12 @@ process / machine / Python session computed it.  We therefore use a
 same bytes.
 
 For Pydantic models we use the model's own JSON serialisation (deterministic
-field order).  For everything else we recurse into containers and fall back
-to ``repr`` for opaque types — repr is not perfectly stable across Python
-versions, but it is stable within a deployment, which is the lineage scope
-that matters in practice.
+field order), plus the identity of every value inside it that defines
+``__pirn_canonical__``, which the dump reduces to its audit view (PIR-853, see
+:class:`~pirn.core.hooked_value_collector.HookedValueCollector`).  For
+everything else we recurse into containers; a value with no canonical form is
+unhashable.  A value the model dump cannot serialise is rendered by
+:meth:`ContentHasher._opaque_fallback`, which never hashes an object address.
 
 Arrays and dataframes (numpy, pandas, polars, Arrow) are identified by dtype,
 shape and a digest of their raw bytes — see
@@ -47,6 +49,7 @@ from typing import Any, ClassVar
 from pydantic import BaseModel, TypeAdapter
 
 from pirn.core.columnar_canonicaliser import ColumnarCanonicaliser
+from pirn.core.hooked_value_collector import HookedValueCollector
 from pirn.core.shape_guard import ShapeGuard
 from pirn.core.unhashable_error import UnhashableError
 from pirn.exceptions.unhashable_value_error import UnhashableValueError
@@ -75,6 +78,10 @@ class ContentHasher:
     #: int of up to 2000 bits keeps the hash it had before.
     _max_plain_int_bits: ClassVar[int] = 2000
 
+    #: What CPython's default ``repr`` (and that of functions, locks,
+    #: generators, ...) puts before an object's address.
+    _address_marker: ClassVar[str] = " at 0x"
+
     @staticmethod
     def hash(value: Any, *, strict: bool = False) -> str:
         """Return a stable hex sha256 of ``value`` suitable for lineage joins.
@@ -100,7 +107,13 @@ class ContentHasher:
         Stability rules
         ---------------
         * Pydantic models: hash of the model's JSON serialisation with sorted
-          keys.  Two structurally identical models hash the same.
+          keys.  Two structurally identical models hash the same.  A value
+          inside the model that defines ``__pirn_canonical__`` (in a field, a
+          nested model, a container, a dataclass or an opaque wrapper's state)
+          adds that canonical form, since the dump renders only its audit view.
+          Which fields can hold one is decided once per model class
+          (:class:`~pirn.core.identity_field_plan.IdentityFieldPlan`); a model
+          none of whose fields can hashes exactly its dump.
         * Mappings (dict): keys are sorted (lexicographic on str(key)) before
           serialisation.
         * Sequences (list, tuple): element order is preserved (it is part of
@@ -116,9 +129,10 @@ class ContentHasher:
         * numpy / pandas / polars / Arrow values: dtype, shape and a digest of
           the raw bytes (:class:`~pirn.core.columnar_canonicaliser.ColumnarCanonicaliser`).
         * Bytes: hex-encoded then JSON-wrapped (so they round-trip).
-        * Anything else: ``repr(value)`` — best-effort.  Returns ``UNHASHABLE``
-          prefix to signal the caller can't reliably compare across processes,
-          unless ``strict=True``.
+        * Anything else has no canonical form: the ``sha256:unhashable:<type>``
+          sentinel, or :class:`~pirn.exceptions.unhashable_value_error.UnhashableValueError`
+          when ``strict=True``.  That includes a model holding an object whose
+          only rendering is a ``repr`` carrying its address.
 
         Args:
             value: The value to hash.
@@ -196,15 +210,36 @@ class ContentHasher:
 
     @staticmethod
     def _opaque_fallback(opaque_value: Any) -> Any:
-        """Fallback used when a Pydantic model dumps an opaque payload field.
+        """Render a value a Pydantic model dump cannot serialise natively.
 
-        Prefers the established ``_pirn_audit_dict()`` contract; falls back
-        to ``repr`` for values that don't declare it — the same last-resort
-        ``ContentHasher._canonicalise`` itself uses for truly opaque values.
+        In order:
+
+        * the established ``_pirn_audit_dict()`` contract;
+        * an array or dataframe: its canonical form (dtype, shape, digest), not
+          its ``repr``, which elides the middle of a large array;
+        * a value with ``__pirn_canonical__``: its canonical form;
+        * any other value: its ``repr``, unless that repr carries an object
+          address (``<Foo object at 0x...>``, a function, a lock).  An address
+          is not an identity: CPython hands a freed object's address to the
+          next allocation, so two different objects would hash alike
+          (PIR-853).  Such a value is unhashable instead, exactly as it is
+          when hashed on its own, and replay refuses rather than matching.
+
+        Raises:
+            UnhashableError: For a value whose only rendering is an address.
         """
         if hasattr(opaque_value, "_pirn_audit_dict"):
             return opaque_value._pirn_audit_dict()
-        return repr(opaque_value)
+        columnar = ColumnarCanonicaliser.canonical(opaque_value, ContentHasher._canonicalise)
+        if columnar is not None:
+            return columnar
+        # A dynamic hook by design, looked up by name.
+        if getattr(opaque_value, "__pirn_canonical__", None) is not None:
+            return ContentHasher._canonicalise(opaque_value)
+        rendered = repr(opaque_value)
+        if ContentHasher._address_marker in rendered:
+            raise UnhashableError(type_name=type(opaque_value).__name__)
+        return rendered
 
     @staticmethod
     def _is_builtin_container(value: object) -> bool:
@@ -294,16 +329,21 @@ class ContentHasher:
             # Pass a fallback to handle opaque payload types (PirnOpaqueValue
             # dataclasses with np.ndarray fields) that pydantic's runtime
             # dict[str, Any] serialiser cannot reach via __get_pydantic_core_schema__
-            # alone.  _pirn_audit_dict() is the established contract; repr is the
-            # last-resort fallback that _canonicalise itself uses for truly opaque
-            # values.
-            return {
+            # alone; see _opaque_fallback for what it renders and what it refuses.
+            form: dict[str, object] = {
                 "__model__": value.__class__.__name__,
                 "data": ContentHasher._canonicalise(
                     value.model_dump(mode="json", fallback=ContentHasher._opaque_fallback),
                     strict=strict,
                 ),
             }
+            # The dump renders a hook-bearing value as its audit view; add the
+            # identities it left out.  Only when there are any, so every other
+            # model keeps the hash it always had.
+            hooked = HookedValueCollector.of_model(value, recurse)
+            if hooked:
+                form["hooked"] = hooked
+            return form
         # Pydantic-aware fallback for non-``BaseModel`` types declaring a
         # custom core schema. Excludes containers so the dedicated branches
         # below remain authoritative. ``TypeAdapter`` instances are cached
@@ -317,18 +357,24 @@ class ContentHasher:
                 if adapter is None:
                     adapter = TypeAdapter(value_type)
                     ContentHasher._type_adapter_cache[value_type] = adapter
-                return ContentHasher._canonicalise(
-                    adapter.dump_python(value, mode="json"), strict=strict
-                )
+                dumped = adapter.dump_python(value, mode="json")
             except Exception:
                 # Fall through to the container/Mapping/Sequence branches
                 # below; if those also fail we end up at ``UnhashableError``.
                 ContentHasher._logger.warning(
                     "ContentHasher: TypeAdapter.dump_python failed for %s; "
-                    "falling back to container/repr canonicalisation",
+                    "falling back to container canonicalisation",
                     value_type,
                     exc_info=True,
                 )
+            else:
+                dumped_form = ContentHasher._canonicalise(dumped, strict=strict)
+                # A wrapper's audit view may embed a connector's audit view;
+                # add the identities of the hook-bearing values it holds.
+                hooked = HookedValueCollector.of_opaque(value, recurse)
+                if hooked:
+                    return {"__opaque__": dumped_form, "hooked": hooked}
+                return dumped_form
         if ShapeGuard.is_mapping(value):
             return ContentHasher._container_form(value, strict=strict, by_content=by_content)
         if ShapeGuard.is_abstract_set(value):

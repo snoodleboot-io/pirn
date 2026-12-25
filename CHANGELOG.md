@@ -11,6 +11,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+#### Every dispatcher honours `Dispatcher` and declares its capacity
+`RayDispatcher`, `DaskDispatcher` and `CeleryDispatcher` now subclass `Dispatcher`, so code typed against the base, such as `MapAgent`, accepts them. `Dispatcher` has a new `capacity` property: an `int` the dispatcher enforces, or `None` when it has no cap of its own or a cluster decides. `ThreadDispatcher()` now declares its pool size: it resolves `max_workers` at construction to `ThreadDispatcher.default_max_workers()`, the size `ThreadPoolExecutor` would pick, `min(32, cpus + 4)`, and reports it as `max_workers` and `capacity`. `Dispatcher.shutdown()` is now async and idempotent on every dispatcher, so `ThreadDispatcher.shutdown()` and `RayDispatcher.shutdown()` must be awaited. A run's `ConcurrencyLimits` do not reach an inner run started on a Ray, Dask or Celery worker, and the docs now say so (PIR-850).
+
+#### pyright and the CI jobs read one declaration of what CI installs (PIR-847)
+Each package's pyright now resolves imports against `packages/<pkg>/.venv` instead of the workspace-root `.venv`, which nothing kept in step with CI. A missing extra there had let pyright pass a type error CI rejected. `scripts/workspace_packages.py` is now the only declaration of the extras, linter pins, pytest plugins and companion extras that `Dockerfile.ci` and the CI jobs install.
+
 #### A `Payload` hashes by its data as well as its frame; the engine hashes each value once per run (PIR-884, PIR-886)
 
 `ContentHasher.hash(payload)` used to see only the payload's audit view — the frame — so two payloads with equal frames and different data hashed equal. The engine keys its `DataStore` by that hash and replay serves by it, so a replay (or any read by hash) could hand a knot another knot's array.
@@ -58,6 +64,24 @@ ADR agents-speaks-core WS6b, enforced by `tests/types/test_types_are_payload_or_
 
 ### Fixed
 
+#### Wide, flat graphs no longer cost quadratic time before a knot runs (PIR-854)
+`Shed.topological_order` re-sorted its whole ready list every time it took a knot, so a graph with many knots ready at once spent O(n²) time ordering them: 2.6 s of a 16,000-knot run and 99 s of a 64,000-knot run. The ready set is now a heap. The order is exactly the same, so lineage, exceptions, skips and outputs are reported in the same order as before. A 64,000-knot flat run drops from 118 s to 15 s.
+
+#### A run no longer blocks the event loop to read the git commit
+`RunContext` ran `git rev-parse --short HEAD` synchronously on every run, including every nested run and loop iteration. The engine now gets the commit from `VcsCommitResolver`, which runs git on a worker thread once per process and working directory, then reuses the answer. `runtime_info["vcs_commit"]` is recorded as before, and is `""` when it cannot be read. If running git raises, the warning is now logged once per process rather than on every run. `RunContext` takes the commit as a required `vcs_commit` keyword argument.
+
+#### Eight timing-sensitive tests wait on events instead of fixed sleeps
+Tests in the file-tail source, knot cancellation, retry backoff, trigger cancellation, cross-loop admission, mid-run extension, webhook close and emitter suites used to sleep a guessed interval before acting. On a slow runner that could lose the file-tail test's lines, or let a test pass without exercising its code. Each now waits on an event or condition set by the code under test.
+
+#### A connector inside a pydantic model literal hashes by its identity; replay no longer serves one connector's recording to another (PIR-853)
+
+`ContentHasher.hash` honoured `__pirn_canonical__` for a value passed directly or in a plain list, tuple, set or dict, but hashed a pydantic model through `model_dump`, which renders such a value as its audit view. Two connectors of one class share an audit view, so `Settings(connector=a)` and `Settings(connector=b)` hashed alike, and replay served the recording made with `a` to a run configured with `b`. The same held in a nested model, a `deque`, a stdlib or pydantic dataclass field, model extras, and an opaque wrapper whose audit view embeds a connector's.
+
+- **A model's hash adds the identities its dump leaves out.** When a model holds a value with `__pirn_canonical__` anywhere in its fields, its hashed form gains a `"hooked"` list of those values' canonical forms. A model that holds none hashes exactly as before, so existing recordings of such models still replay. A field whose `field_serializer` or `PlainSerializer`/`WrapSerializer` decides its form, or that is excluded from the dump, is left to its serializer.
+- `pirn/core/identity_field_plan.py` — `IdentityFieldPlan` decides once per model or dataclass class, from its annotations, which fields can hold such a value (`Any`, `object`, opaque and hook-bearing classes, bare containers, and models or dataclasses that reach one). A model of plain data, e.g. `Row(id: int, name: str, tags: list[str])`, is never walked.
+- `pirn/core/hooked_value_collector.py` — `HookedValueCollector` walks those fields. Leaf types are classified once per type, and trees of builtin dicts, lists and tuples are cleared level by level in C before any per-element Python runs. With no hook-bearing value present the hash costs about 2% more for 100k floats in an `Any` field, about 5% more for 5000 JSON-like rows in a `list[dict[str, Any]]` field and about 9% more for a 200-deep chain of `child: Any` models; a model with concrete field types costs nothing measurable.
+- **No object address stands in for an identity.** A model holding a value whose only rendering is a `repr` carrying its address (`<Foo object at 0x...>`, a function, a lock) now hashes to the `sha256:unhashable:<Model>` sentinel, or raises `UnhashableValueError` with `strict=True`, as the value does on its own. Before, it hashed by that `repr`, so an object allocated at a freed object's address matched it. Replay now refuses such a knot instead of matching it. A numpy array or dataframe inside a model now hashes by its canonical form, not by its `repr`, which elides the middle of a large array.
+
 #### `PostgresStore` and `ValKeyStore` keep and report their background registrations (PIR-872)
 
 `register()` called inside a running event loop writes the knot in a background task. `PostgresStore` dropped that task (`asyncio.ensure_future` with nothing holding it), so it could be garbage-collected mid-write, `close()` did not wait for it, and a failed write was lost. `ValKeyStore` held its tasks but `close()` discarded their exceptions (`gather(..., return_exceptions=True)`).
@@ -71,6 +95,15 @@ ADR agents-speaks-core WS6b, enforced by `tests/types/test_types_are_payload_or_
 - `PostgresStore.register()` raises `DuplicateKnotError` for a different instance under a used id from inside a running loop too. It used to overwrite the first knot silently.
 
 ### Added
+
+#### Per-knot value retention and verified recompute on replay (PIR-885)
+`KnotConfig(value_retention=ValueRetentionMode.RECOMPUTE)` keeps a knot's output out of the `DataStore`, and every built-in store accepts `max_value_bytes=N` to decline larger values. `DataStore.put` now returns whether it stored the value. Lineage still records the output hash and marks the value as not stored (`KnotLineage.value_stored`), and every history backend persists the marker (SQLite and Postgres schema version 5). On replay, such a knot is re-executed on its replayed inputs and served only if its output hashes to the recorded value; otherwise `ReplayMismatchError` names it as nondeterministic. The setting does not change `knot_config_hash`. Serialising stores now write numpy arrays as `.npy` and pyarrow, polars and pandas frames as Arrow IPC instead of pickle, with signing unchanged and older pickled values still readable.
+
+#### Operator-declared replay identity for live resources (PIR-851)
+A live resource can now be given a replay identity by the operator with `resource.declare_identity("prod-db@v3")`. This covers SQL connectors, memory stores, search backends, MCP clients, sandbox executors, LLM providers and every `ConnectorBase`. The resource then hashes by its class and that string, so tool calls recorded in one process replay in another that declares the same identity, and refuse when the identity differs. An undeclared resource still hashes by its per-instance token and refuses to replay in another process, as before. The operator owns the claim: pirn can't check that two resources declared alike hold the same data. The identity must be a short name. Anything shaped like userinfo is refused, and so is any identity that contains the resource's credential. `McpTool` and `AgentTool` are now content-identified, so they replay when every resource they hold is declared. The mechanism lives in core, in `pirn.core.declarable_resource.DeclarableResource`.
+
+#### Local environments that match CI, and a check that they do (PIR-847)
+Local virtual environments can now be built to match CI and checked against it. `python3 scripts/sync_dev_env.py <pkg>` creates `packages/<pkg>/.venv` with what CI installs: every extra the package's CI image bakes, this checkout's wheels for its other pirn packages, and the pinned ruff, pyright and pytest plugins. It names any extra that cannot be built on the host instead of skipping it. `python3 scripts/check_dev_env.py <pkg>` fails, offline and in under a second, when the venv is missing an extra or a dependency of one; it also runs as the `dev-env-parity` pre-commit hook. `docs/contributing/local-gate.md` documents the local gate and how to run it in the CI image instead.
 
 #### `Knot._annotation_imports` — optional-engine types without an import-time engine (PIR-872)
 

@@ -214,3 +214,50 @@ async def test_yaml_with_map():
 def test_yaml_top_level_must_be_mapping():
     with pytest.raises(ValueError, match="mapping"):
         PipelineLoader.load_yaml("- just a list")
+
+
+async def test_yaml_value_retention_recompute_is_honoured():
+    # PIR-885: `value_retention: recompute` reaches KnotConfig; the value is
+    # computed and recorded but not stored.
+    yaml_text = """
+    name: retention
+    nodes:
+      - id: x
+        type: parameter
+        type_: int
+        has_default: true
+        default: 4
+      - id: doubled
+        type: knot
+        callable: double
+        value_retention: recompute
+        parents:
+          x: x
+    """
+    tapestry = PipelineLoader.load_yaml(yaml_text, known_callables={"double": double})
+    result = await tapestry.run(RunRequest())
+    rows = {row.knot_id: row for row in result.lineage}
+    assert result.outputs["doubled"] == 8
+    assert rows["doubled"].value_stored is False
+    assert rows["doubled"].output_hash is not None
+    assert not await tapestry.data_store.has(rows["doubled"].output_hash)
+
+
+async def test_yaml_unknown_value_retention_is_refused():
+    yaml_text = """
+    name: retention
+    nodes:
+      - id: x
+        type: parameter
+        type_: int
+        has_default: true
+        default: 4
+      - id: doubled
+        type: knot
+        callable: double
+        value_retention: sometimes
+        parents:
+          x: x
+    """
+    with pytest.raises(ValueError, match="sometimes"):
+        PipelineLoader.load_yaml(yaml_text, known_callables={"double": double})
