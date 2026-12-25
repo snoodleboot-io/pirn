@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import unittest
 from datetime import UTC, datetime
 
 from pirn.core.content_hasher import ContentHasher
 
+from pirn_health.clinical.phi_hasher import PhiHasher
 from pirn_health.types.clinical_trial_record import ClinicalTrialRecord
 
 
@@ -59,7 +61,10 @@ class TestAuditDict(unittest.TestCase):
 
         assert "subject_id" not in d
         assert "SUBJ-0012" not in repr(d)
-        assert d["subject_id_hash"] == ContentHasher.hash("SUBJ-0012")
+        assert d["subject_id_hash"] == PhiHasher.lineage_pseudonym("SUBJ-0012")
+        # Not a plain hash of the identifier: hashing candidates would recover it (PIR-899).
+        assert d["subject_id_hash"] != ContentHasher.hash("SUBJ-0012")
+        assert hashlib.sha256(b"SUBJ-0012").hexdigest() not in repr(d)
 
     def test_two_subjects_stay_distinguishable_in_lineage(self) -> None:
         when = datetime(2026, 1, 1, tzinfo=UTC)

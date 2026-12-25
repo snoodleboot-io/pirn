@@ -21,7 +21,14 @@ surviving knot. These tests pin exactly that, on real SQLite pools:
 from __future__ import annotations
 
 import unittest
+from contextlib import asynccontextmanager
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+from pirn.connectors.database_connection_pool import DatabaseConnectionPool
 from pirn.connectors.databases.sqlite_config import SqliteConfig
 from pirn.connectors.databases.sqlite_pool import SqlitePool
 from pirn.core.knot_config import KnotConfig
@@ -333,3 +340,85 @@ class TestCurrentColumnsReplaceScdType7Hybrid(unittest.IsolatedAsyncioTestCase):
                 column_names=("id", "tier"),
                 current_columns={},
             )
+
+
+class TestRowHashModeVersionsDriverTypedValues(unittest.IsolatedAsyncioTestCase):
+    """A change to a ``datetime`` or ``Decimal`` column is a new version (PIR-898).
+
+    The row hash was a non-strict ``ContentHasher.hash``, which gave every row
+    holding either type one shared sentinel: the stored hash always matched,
+    and the change was dropped while the knot reported success. SQLite stores
+    neither type, so the pool here is a recording double.
+    """
+
+    @staticmethod
+    def _pool(current_rows: list[tuple[Any, ...]]) -> MagicMock:
+        pool = MagicMock(spec=DatabaseConnectionPool)
+        pool.fetch_all = AsyncMock(return_value=current_rows)
+        pool.execute_many = AsyncMock(return_value=None)
+
+        @asynccontextmanager
+        async def transaction() -> Any:
+            yield pool
+
+        pool.transaction = transaction
+        return pool
+
+    @staticmethod
+    async def _merge(pool: MagicMock, rows: list[tuple[Any, ...]]) -> dict[str, int]:
+        return await ScdType2._merge(  # pyright: ignore[reportPrivateUsage]  # the merge step is the unit under test; process() only validates and delegates
+            rows,
+            pool,
+            "dim",
+            ("id",),
+            ("id", "seen_at", "amount"),
+            "valid_from",
+            "valid_to",
+            "is_current",
+            "row_hash",
+        )
+
+    async def _stored_after_first_load(self, row: tuple[Any, ...]) -> tuple[Any, ...]:
+        """Load ``row`` into an empty target; return it as the target would select it."""
+        pool = self._pool([])
+        assert (await self._merge(pool, [row]))["rows_inserted"] == 1
+        inserted = pool.execute_many.await_args.args[1][0]
+        return (*row, inserted[-1])
+
+    async def test_a_changed_datetime_is_versioned(self) -> None:
+        stored = await self._stored_after_first_load((1, datetime(2020, 1, 1), Decimal("1.50")))
+
+        result = await self._merge(
+            self._pool([stored]), [(1, datetime(2021, 1, 1), Decimal("1.50"))]
+        )
+
+        assert result == {"rows_inserted": 1, "rows_expired": 1}
+
+    async def test_a_changed_decimal_is_versioned(self) -> None:
+        stored = await self._stored_after_first_load((1, datetime(2020, 1, 1), Decimal("1.50")))
+
+        result = await self._merge(
+            self._pool([stored]), [(1, datetime(2020, 1, 1), Decimal("9.99"))]
+        )
+
+        assert result == {"rows_inserted": 1, "rows_expired": 1}
+
+    async def test_an_unchanged_row_is_still_skipped(self) -> None:
+        stored = await self._stored_after_first_load((1, datetime(2020, 1, 1), Decimal("1.50")))
+
+        result = await self._merge(
+            self._pool([stored]), [(1, datetime(2020, 1, 1), Decimal("1.50"))]
+        )
+
+        assert result == {"rows_inserted": 0, "rows_expired": 0}
+
+    async def test_two_rows_for_one_key_in_a_batch_are_refused(self) -> None:
+        pool = self._pool([])
+
+        with pytest.raises(ValueError, match="more than one row for primary key"):
+            await self._merge(
+                pool,
+                [(1, datetime(2020, 1, 1), Decimal("1")), (1, datetime(2021, 1, 1), Decimal("2"))],
+            )
+
+        pool.execute_many.assert_not_awaited()

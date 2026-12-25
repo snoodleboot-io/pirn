@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import unittest
 
 from pirn.core.content_hasher import ContentHasher
 
+from pirn_health.clinical.phi_hasher import PhiHasher
 from pirn_health.types.genomics_record import GenomicsRecord
 
 
@@ -54,7 +56,10 @@ class TestAuditDict(unittest.TestCase):
 
         assert "sample_id" not in d
         assert "NA12878" not in repr(d)
-        assert d["sample_id_hash"] == ContentHasher.hash("NA12878")
+        assert d["sample_id_hash"] == PhiHasher.lineage_pseudonym("NA12878")
+        # Not a plain hash of the identifier: hashing candidates would recover it (PIR-899).
+        assert d["sample_id_hash"] != ContentHasher.hash("NA12878")
+        assert hashlib.sha256(b"NA12878").hexdigest() not in repr(d)
 
     def test_two_samples_stay_distinguishable_in_lineage(self) -> None:
         """Dropping the identifier outright would collapse these two into one hash."""

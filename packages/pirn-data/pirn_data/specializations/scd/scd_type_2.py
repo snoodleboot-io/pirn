@@ -30,10 +30,15 @@ Change detection has two modes:
 * **row hash** — set ``row_hash_column`` to the name of a column holding a
   content hash of the non-key values (dbt's ``dbt_scd_id`` idiom). The hash is
   written on every insert and compared on every subsequent run. The hash is
-  :class:`~pirn.core.content_hasher.ContentHasher`'s SHA-256 over the canonical
-  form of the value tuple, not a delimiter-joined ``str()`` of it: joining on a
-  separator collides whenever a value contains the separator, so ``("a|b", "c")``
-  and ``("a", "b|c")`` hashed identically and a real change went undetected.
+  :class:`~pirn_data.row_hasher.RowHasher`'s, which tells any two value tuples
+  apart, ``datetime`` and ``Decimal`` values included, and raises on a value it
+  cannot encode. A delimiter-joined ``str()`` of the tuple does not: joining on
+  a separator collides whenever a value contains the separator, so
+  ``("a|b", "c")`` and ``("a", "b|c")`` hashed identically and a real change
+  went undetected.
+
+A batch holding two rows for one primary key is refused with ``ValueError``:
+both would become current versions of that key.
 
 Algorithm:
     1. Validate the pools, identifiers, ``primary_keys ⊆ column_names``, and
@@ -55,8 +60,8 @@ References:
         https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/type-2/
     [2] dbt — snapshot strategies (the ``row_hash_column`` mode):
         https://docs.getdbt.com/docs/build/snapshots
-    [3] pirn — ContentHasher (collision-free canonical hashing):
-        pirn/core/content_hasher.py
+    [3] pirn-data — RowHasher (collision-free row hashing):
+        pirn_data/row_hasher.py
 """
 
 from __future__ import annotations
@@ -66,11 +71,11 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pirn.connectors.database_connection_pool import DatabaseConnectionPool
-from pirn.core.content_hasher import ContentHasher
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 from pirn_data.pool_validator import PoolValidator
+from pirn_data.row_hasher import RowHasher
 from pirn_data.specializations.pool_merge_knot import PoolMergeKnot
 from pirn_data.specializations.scd.scd_type_2_queries import ScdType2Queries
 
@@ -115,13 +120,34 @@ class ScdType2(PoolMergeKnot):
     def _row_hash(non_key_values: tuple[Any, ...]) -> str:
         """Content hash of a row's non-key values, for hash-based change detection.
 
-        Delegates to :class:`~pirn.core.content_hasher.ContentHasher`, whose
-        canonical serialisation is injective over the value tuple. A
-        ``"|".join(str(v) for v in values)`` digest is not: any value containing
-        the separator aliases onto a different tuple, so a changed row could
-        hash to its predecessor and never be versioned.
+        Delegates to :class:`~pirn_data.row_hasher.RowHasher`, which tells any
+        two value tuples apart and raises on a value it cannot encode.  Two
+        earlier digests did not: ``"|".join(str(v) for v in values)`` aliases
+        any value containing the separator, and a non-strict
+        ``ContentHasher.hash`` gave every row holding a ``datetime`` or
+        ``Decimal`` one shared sentinel, so those rows' changes were never
+        versioned (PIR-898).
         """
-        return ContentHasher.hash(non_key_values)
+        return RowHasher.hash(non_key_values)
+
+    @staticmethod
+    def _reject_duplicate_keys(
+        source_rows: Sequence[tuple[Any, ...]], key_indices: tuple[int, ...]
+    ) -> None:
+        """Raise if two source rows share a primary key.
+
+        Each would be inserted as a current row, leaving the key with two
+        current versions and no order between them.
+        """
+        seen: set[tuple[Any, ...]] = set()
+        for row in source_rows:
+            key = tuple(row[i] for i in key_indices)
+            if key in seen:
+                raise ValueError(
+                    f"ScdType2: the batch holds more than one row for primary key {key!r}; "
+                    "deduplicate the source so each key appears once"
+                )
+            seen.add(key)
 
     @staticmethod
     async def _merge(
@@ -154,6 +180,7 @@ class ScdType2(PoolMergeKnot):
         )
         existing_rows = await target_pool.fetch_all(select_q)
         key_indices = tuple(column_tuple.index(k) for k in primary_key_tuple)
+        ScdType2._reject_duplicate_keys(source_rows, key_indices)
         non_key_columns = tuple(c for c in column_tuple if c not in primary_key_tuple)
         non_key_indices = tuple(column_tuple.index(c) for c in non_key_columns)
         existing_by_key = ScdType2._index_rows_by_key(existing_rows, key_indices)
