@@ -9,7 +9,8 @@ alike and replay served one's recording to the other (PIR-853).
 
 This collector walks a model's raw field values, guided by
 :class:`~pirn.core.identity_field_plan.IdentityFieldPlan`, and returns the
-canonical form of every hook-bearing value it meets, in dump order.  The hasher
+canonical form of every hook-bearing value it meets, in dump order; a mapping's
+are bound to their keys and sorted, because the dump sorts its keys.  The hasher
 appends that list to the model's dumped form when it is not empty.  The dump
 still records everything else, and where each opaque value sat; the list adds
 which value it was.  Nothing is merged into the dump, so there is no shape to
@@ -40,9 +41,10 @@ class HookedValueCollector:
 
     * a pydantic model: the fields in its plan, and any extra fields;
     * a dataclass (stdlib or pydantic): the fields in its plan;
-    * a mapping (keys and values), a sequence such as a ``list``, ``tuple`` or
-      ``deque``, and a set, whose contributions are sorted so element order
-      does not matter;
+    * a mapping (keys and values), whose contributions are recorded with their
+      key and sorted, since the dump sorts keys; a sequence such as a ``list``,
+      ``tuple`` or ``deque``; and a set, whose contributions are sorted so
+      element order does not matter;
     * an opaque value with its own ``_pirn_audit_dict`` but no
       ``__pirn_canonical__`` (a wrapper whose audit view may embed a
       connector's audit view): its instance attributes.
@@ -361,21 +363,45 @@ class HookedValueCollector:
 
     def _items(self, value: Mapping[object, object]) -> None:
         leaves = HookedValueCollector._leaf_types
-        if leaves.issuperset(map(type, value)):
-            # Plain keys, the usual case: only the values can contribute, in
-            # the same order the interleaved loop below would give.
-            values = value.values()
-            if leaves.issuperset(map(type, values)):
-                return
-            for item in values:
-                if type(item) not in leaves:
-                    self._value(item, sweep=False)
+        if leaves.issuperset(map(type, value)) and leaves.issuperset(map(type, value.values())):
             return
-        for key, item in value.items():
-            if type(key) not in leaves:
-                self._value(key, sweep=False)
-            if type(item) not in leaves:
-                self._value(item, sweep=False)
+        self._keyed(value.items())
+
+    def _keyed(self, pairs: Iterable[tuple[object, object]]) -> None:
+        """Collect from a mapping's entries, each bound to its key.
+
+        The hasher dumps a mapping with sorted keys, so contributions listed in
+        insertion order would lose which key held which value:
+        ``{"x": a, "y": b}`` and ``{"x": b, "y": a}`` would hash alike, and the
+        same mapping built in another order would not (PIR-895).  Each entry
+        that contributes is recorded with its key and sorted, like :meth:`_set`.
+        """
+        leaves = HookedValueCollector._leaf_types
+        entries: list[list[object]] = []
+        for key, item in pairs:
+            key_found = self._sub(key) if type(key) not in leaves else []
+            item_found = self._sub(item) if type(item) not in leaves else []
+            if key_found or item_found:
+                entries.append([HookedValueCollector._key_label(key), key_found, item_found])
+        if entries:
+            entries.sort(key=HookedValueCollector._sort_key)
+            self._found.append({"__map__": entries})
+
+    def _sub(self, value: object) -> list[object]:
+        """What ``value`` alone contributes, sharing this walk's cycle guard."""
+        element = HookedValueCollector(self._canonicalise)
+        element._open = self._open
+        element._value(value, sweep=False)
+        return element._found
+
+    @staticmethod
+    def _key_label(key: object) -> object:
+        """A JSON-safe label for a mapping key; ``None`` for a key that is not a leaf."""
+        if type(key) not in HookedValueCollector._leaf_types:
+            return None
+        if isinstance(key, bytes):
+            return ["bytes", key.hex()]
+        return [type(key).__name__, key]
 
     def _elements(self, value: Sequence[object]) -> None:
         leaves = HookedValueCollector._leaf_types
@@ -427,8 +453,7 @@ class HookedValueCollector:
                     self._model(item)  # pyright: ignore[reportArgumentType]  # classified as a BaseModel
                     opened.discard(key)
             if extra:
-                for item in extra.values():
-                    self._value(item)
+                self._keyed(extra.items())
             current = tail
         for key in tail_keys:
             opened.discard(key)
@@ -451,15 +476,13 @@ class HookedValueCollector:
     def _set(self, value: Set[object]) -> None:
         entries: list[list[object]] = []
         for item in value:
-            element = HookedValueCollector(self._canonicalise)
-            element._open = self._open
-            element._value(item)
-            if element._found:
-                entries.append(element._found)
+            found = self._sub(item)
+            if found:
+                entries.append(found)
         if entries:
             entries.sort(key=HookedValueCollector._sort_key)
             self._found.append({"__set__": entries})
 
     @staticmethod
     def _sort_key(entry: list[object]) -> str:
-        return json.dumps(entry, separators=(",", ":"))
+        return json.dumps(entry, separators=(",", ":"), sort_keys=True, default=repr)

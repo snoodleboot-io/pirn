@@ -64,6 +64,12 @@ ADR agents-speaks-core WS6b, enforced by `tests/types/test_types_are_payload_or_
 
 ### Fixed
 
+#### A mapping in a model binds each connector to its key
+A pydantic model holding a mapping of connectors, such as `{"x": db_a, "y": db_b}`, hashed the same as one holding `{"x": db_b, "y": db_a}`, so replay could serve one connector's recording to the other. The same mapping built in another insertion order also hashed differently. Each connector in a mapping, or in a model's extra fields, is now recorded with its key, sorted the way the dump sorts keys. Hashes of models that hold connectors inside a mapping change once (PIR-895).
+
+#### A pandas frame is pickled when pyarrow is missing
+With pandas installed but not pyarrow, as `pirn-ml[ml]` installs, every store that serializes values aborted the run on a `DataFrame` with an `ImportError`. The native Arrow format now declines the frame, which is pickled instead (PIR-896).
+
 #### Wide, flat graphs no longer cost quadratic time before a knot runs (PIR-854)
 `Shed.topological_order` re-sorted its whole ready list every time it took a knot, so a graph with many knots ready at once spent O(n²) time ordering them: 2.6 s of a 16,000-knot run and 99 s of a 64,000-knot run. The ready set is now a heap. The order is exactly the same, so lineage, exceptions, skips and outputs are reported in the same order as before. A 64,000-knot flat run drops from 118 s to 15 s.
 
