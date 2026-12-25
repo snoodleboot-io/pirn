@@ -72,10 +72,13 @@ class PandasFrameSerializer(Serializer):
         Refused, and so pickled: a subclass, a frame with non-string or
         duplicate column labels or a column ``MultiIndex``, and a frame with an
         ``object`` column — Arrow infers a type for those from the values, and
-        either fails or changes the dtype.
+        either fails or changes the dtype.  Refused too when pyarrow is not
+        installed (pandas without the ``arrow`` extra), so the frame is pickled
+        instead of failing the run (PIR-896).
         """
         try:
             pd = OptionalDependency.require("pandas", extra="data", package="pirn-data")
+            OptionalDependency.require("pyarrow", extra="arrow")
         except ImportError:
             return False
         if type(value) is not pd.DataFrame:

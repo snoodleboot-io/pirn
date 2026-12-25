@@ -20,6 +20,7 @@ from pirn.backends.base.value_codec import ValueCodec
 from pirn.backends.local_disk_data_store import LocalDiskDataStore
 from pirn.backends.signer import Signer
 from pirn.core.content_hasher import ContentHasher
+from pirn.core.optional_dependency import OptionalDependency
 from pirn.core.transport.serializers.serialiser_error import SerialiserError
 from pirn.exceptions.data_integrity_error import DataIntegrityError
 
@@ -171,6 +172,30 @@ def test_a_pandas_frame_arrow_cannot_carry_falls_back_to_pickle() -> None:
 
 
 # ----------------------------------------------------------------- arrow / polars
+
+
+def test_a_pandas_frame_without_pyarrow_installed_falls_back_to_pickle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange — pandas installed without the arrow extra, as pirn-ml[ml] does
+    # (PIR-896): the native serialiser must refuse, not abort the run.
+    pd = pytest.importorskip("pandas")
+    real_require = OptionalDependency.require
+
+    def require_without_pyarrow(module: str, *, extra: str, package: str = "pirn-core") -> Any:
+        if module == "pyarrow":
+            raise ImportError("No module named 'pyarrow'", name="pyarrow")
+        return real_require(module, extra=extra, package=package)
+
+    monkeypatch.setattr(OptionalDependency, "require", staticmethod(require_without_pyarrow))
+    frame = pd.DataFrame({"a": [1, 2], "b": [0.5, 1.5]})
+
+    # Act
+    payload, restored = _round_trip(frame)
+
+    # Assert
+    assert not payload.startswith(_magic)
+    pd.testing.assert_frame_equal(restored, frame)
 
 
 def test_an_arrow_table_round_trips_natively_with_its_schema_metadata() -> None:

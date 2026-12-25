@@ -514,3 +514,51 @@ def test_a_cycle_in_builtin_containers_behind_an_opaque_value_ends() -> None:
 
     # Assert
     assert ContentHasher.hash(first) != ContentHasher.hash(second)
+
+
+# --- a mapping binds each connector to its key (PIR-895) -------------------------
+
+
+class ByName(BaseModel):
+    connectors: dict[str, Any]
+
+
+@pytest.mark.parametrize(
+    ("label", "build"),
+    [
+        ("dict field", lambda pairs: ByName(connectors=dict(pairs))),
+        ("Any field", lambda pairs: LooseSettings(connector=dict(pairs))),
+        ("model extra", lambda pairs: ExtraSettings(**dict(pairs))),
+        ("dict in a list field", lambda pairs: LooseSettings(connector=[dict(pairs)])),
+    ],
+)
+def test_swapping_which_key_holds_which_connector_changes_the_hash(label: str, build: Any) -> None:
+    # Arrange — the dump sorts keys; contributions in insertion order lost the pairing.
+    a, b = _connector(), _connector()
+
+    # Act
+    x_a = ContentHasher.hash(build([("x", a), ("y", b)]))
+    x_b = ContentHasher.hash(build([("y", a), ("x", b)]))
+
+    # Assert
+    assert x_a != x_b, label
+
+
+@pytest.mark.parametrize(
+    ("label", "build"),
+    [
+        ("dict field", lambda pairs: ByName(connectors=dict(pairs))),
+        ("Any field", lambda pairs: LooseSettings(connector=dict(pairs))),
+        ("model extra", lambda pairs: ExtraSettings(**dict(pairs))),
+    ],
+)
+def test_the_same_mapping_hashes_alike_whatever_its_insertion_order(label: str, build: Any) -> None:
+    # Arrange
+    a, b = _connector(), _connector()
+
+    # Act
+    forward = ContentHasher.hash(build([("x", a), ("y", b)]))
+    backward = ContentHasher.hash(build([("y", b), ("x", a)]))
+
+    # Assert
+    assert forward == backward, label
