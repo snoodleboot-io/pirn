@@ -1,42 +1,23 @@
 """``FourierFeatureGenerator`` — add sin/cos features for periodic time series.
 
-Appends ``<column>_sin_<period>`` and ``<column>_cos_<period>`` feature names
-for each (column, period) combination. Typical periods: hour-of-day (24),
-day-of-week (7), month-of-year (12).
-
-Algorithm:
-    1. Receive ``split`` (SplitManifest), ``columns`` (Sequence[str]), and
-       ``periods`` (Sequence[int]) via process().
-    2. Validate columns and periods.
-    3. For each (column, period) pair, append sin and cos feature names.
-    4. Return updated SplitManifest.
-
-Math:
-    For column x and period P:
-        x_sin_P = sin(2 * pi * x / P)
-        x_cos_P = cos(2 * pi * x / P)
-
-    Typical periods: 24 (hour-of-day), 7 (day-of-week), 12 (month-of-year).
-
-References:
-    N/A — pirn-native implementation.
+Not implemented yet. ``process()`` validates its inputs and then raises
+``NotImplementedError``; the real knot needs the time-column values to compute sin/cos terms for each period.
+No synthetic result is produced.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
 from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_ml.types.dataset_manifest import DatasetManifest
 from pirn_ml.types.split_manifest import SplitManifest
 
 
 class FourierFeatureGenerator(Knot):
-    """Append sin/cos Fourier feature names for periodic columns."""
+    """Append sin/cos Fourier feature names for periodic columns; not implemented, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -62,7 +43,7 @@ class FourierFeatureGenerator(Knot):
         periods: Sequence[int] = (),
         **_: Any,
     ) -> SplitManifest:
-        """Append sin/cos feature names for each (column, period) combination to every partition.
+        """Validate inputs, then raise ``NotImplementedError`` (real implementation pending).
 
         Args:
             split: SplitManifest whose partitions receive the Fourier feature names.
@@ -70,11 +51,11 @@ class FourierFeatureGenerator(Knot):
             periods: Non-empty sequence of integer periods; each must be >= 2.
 
         Returns:
-            SplitManifest with ``<column>_sin_<period>`` and ``<column>_cos_<period>``
-            feature names appended to every partition.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             ValueError: If columns or periods are invalid.
+            NotImplementedError: Always, once inputs validate.
         """
         column_tuple = tuple(columns)
         if not column_tuple:
@@ -92,38 +73,7 @@ class FourierFeatureGenerator(Knot):
                 raise TypeError("FourierFeatureGenerator: every period must be an int")
             if period < 2:
                 raise ValueError("FourierFeatureGenerator: every period must be >= 2")
-        now = datetime.now(UTC)
-        return SplitManifest(
-            train=self._add_fourier_features(split.train, column_tuple, period_tuple, now),
-            test=self._add_fourier_features(split.test, column_tuple, period_tuple, now),
-            validation=(
-                self._add_fourier_features(split.validation, column_tuple, period_tuple, now)
-                if split.validation is not None
-                else None
-            ),
-        )
-
-    def _add_fourier_features(
-        self,
-        dataset: DatasetManifest,
-        columns: tuple[str, ...],
-        periods: tuple[int, ...],
-        fetched_at: datetime,
-    ) -> DatasetManifest:
-        features = list(dataset.feature_names)
-        for col in columns:
-            for period in periods:
-                sin_name = f"{col}_sin_{period}"
-                cos_name = f"{col}_cos_{period}"
-                if sin_name not in features:
-                    features.append(sin_name)
-                if cos_name not in features:
-                    features.append(cos_name)
-        return DatasetManifest(
-            name=f"{dataset.name}:fourier",
-            feature_names=tuple(features),
-            target_name=dataset.target_name,
-            row_count=dataset.row_count,
-            source_uri=dataset.source_uri,
-            fetched_at=fetched_at,
+        raise NotImplementedError(
+            "FourierFeatureGenerator: real implementation needs the time-column values to compute "
+            "sin/cos terms for each period; no synthetic result is produced"
         )

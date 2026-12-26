@@ -64,7 +64,6 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="tfidf"),
             )
         result = await t.run(RunRequest())
-        split = result.outputs["tfidf"]
-        self.assertIsInstance(split, SplitManifest)
-        for i in range(3):
-            self.assertIn(f"tfidf_{i}", split.train.feature_names)
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "TFIDFExtractor: " in messages

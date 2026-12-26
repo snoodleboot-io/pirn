@@ -11,7 +11,6 @@ from pirn.tapestry import Tapestry
 from pirn_ml.specializations.production.full_train_deploy_pipeline import (
     FullTrainDeployPipeline,
 )
-from pirn_ml.types.eval_report_payload import EvalReportPayload
 from tests._stubs.recording_database_pool import (
     RecordingDatabasePool,
 )
@@ -84,11 +83,9 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="train-deploy"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["train-deploy"]
-        assert isinstance(out["model_id"], str)
-        assert out["model_id"].startswith("logistic:")
-        assert isinstance(out["eval_report"], EvalReportPayload)
-        # Model registered with lineage + object store
-        assert any(event[0] == "model_registered" for event in lineage.events)
-        assert any(key.startswith("models/") for key in store.put_calls)
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert (
+            "FullTrainDeployPipeline: " in messages
+            and "no synthetic result is produced" in messages
+        )

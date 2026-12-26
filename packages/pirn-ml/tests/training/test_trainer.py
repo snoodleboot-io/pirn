@@ -11,7 +11,6 @@ from pirn.tapestry import Tapestry
 
 from pirn_ml.training.trainer import Trainer
 from pirn_ml.types.dataset_manifest import DatasetManifest
-from pirn_ml.types.model_manifest import ModelManifest
 from pirn_ml.types.split_manifest import SplitManifest
 
 
@@ -33,14 +32,9 @@ class TestTrainerHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="train"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out: ModelManifest = result.outputs["train"]
-        assert isinstance(out, ModelManifest)
-        assert out.algorithm == "random_forest"
-        assert out.feature_names == ("a", "b")
-        assert out.target_name == "y"
-        assert out.model_id.startswith("random_forest:")
-        assert dict(out.hyperparameters) == {"n_estimators": 100}
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "Trainer: " in messages
 
 
 class TestTrainerConstruction(unittest.IsolatedAsyncioTestCase):

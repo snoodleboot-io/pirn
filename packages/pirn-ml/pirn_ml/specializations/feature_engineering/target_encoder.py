@@ -6,18 +6,16 @@ all partitions of the input :class:`SplitManifest`. The ``smoothing``
 parameter blends per-category means with the global target mean to
 guard against high-variance categories with few rows.
 
-The orchestration layer composes :class:`Encoder` (with
-``method="target"``) on the configured column. Concrete subclasses are
-responsible for materialising the actual fit/transform; this knot's
-output is a :class:`SplitManifest` whose feature lists are tagged
-``encoded_target``.
+The pipeline composes :class:`Encoder` (with ``method="target"``) on the
+configured column. :class:`Encoder` is not implemented yet and raises
+``NotImplementedError``, so running this pipeline raises as well.
 
 Algorithm:
     1. Receive ``split`` (SplitManifest), ``categorical_column``, ``target_column``,
        and ``smoothing`` via process().
     2. Validate all inputs.
     3. Wire Encoder (method="target") in an inner Tapestry.
-    4. Run via _run_inner() and return the encoded SplitManifest.
+    4. Run via _run_inner(); the Encoder step raises ``NotImplementedError``.
 
 Math:
     Smoothed target encoding for category c:

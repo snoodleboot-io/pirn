@@ -13,7 +13,6 @@ from pirn_ml.specializations.experiments.kfold_cross_validator import (
     KFoldCrossValidator,
 )
 from pirn_ml.types.dataset_manifest import DatasetManifest
-from pirn_ml.types.eval_report_payload import EvalReportPayload
 
 
 @KnotFactory.knot
@@ -70,14 +69,9 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="cv"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        report = result.outputs["cv"]
-        assert isinstance(report, EvalReportPayload)
-        assert "accuracy_mean" in report.data.scores
-        assert "accuracy_std" in report.data.scores
-        assert report.data.details["k"] == 3
-        per_fold = report.data.details["per_fold_metrics"]
-        assert isinstance(per_fold, list) and len(per_fold) == 3
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages
 
     async def test_default_k_is_five(self) -> None:
         with Tapestry() as t:
@@ -89,7 +83,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="cv"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        report = result.outputs["cv"]
-        assert report.data.details["k"] == 5
-        assert len(report.data.details["per_fold_metrics"]) == 5
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

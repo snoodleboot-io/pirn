@@ -1,10 +1,10 @@
 """``EnsembleBuilder`` — combine multiple :class:`ModelManifest` parents
 into a meta-model reference.
 
-The base-class implementation produces a deterministic
-:class:`ModelManifest` whose ``model_id`` hashes the children's
-``model_id``s plus the strategy. Concrete subclasses override
-:meth:`process` to perform a real stacking / blending fit.
+Not implemented yet. ``process()`` validates the strategy and the child
+manifests and then raises ``NotImplementedError``. The real knot will fit a
+stacking / blending / voting meta-learner over the children. A manifest whose
+id merely hashes the children is not an ensemble, so none is produced.
 
 Algorithm:
     1. The constructor wires the caller's model knots behind a single
@@ -14,23 +14,15 @@ Algorithm:
     2. ``process()`` receives that resolved tuple directly (Rule 2) and
        validates it has at least two elements, all ``ModelManifest``.
     3. Validate the strategy is one of the known ensemble strategies.
-    4. Derive a deterministic model_id from SHA-256(strategy + child model_ids).
-    5. Return a ModelManifest with algorithm ``"ensemble:<strategy>"``.
-
-Math:
-    model_id = "ensemble:<strategy>:" + sha256(strategy || child_ids)[0:16]
+    4. Raise ``NotImplementedError``.
 
 References:
-    N/A — pirn-native implementation.
+    - Wolpert (1992) Stacked Generalization.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Sequence
-from datetime import UTC, datetime
-from types import MappingProxyType
 from typing import Any, ClassVar
 
 from pirn.core.knot import Knot
@@ -79,12 +71,13 @@ class EnsembleBuilder(Knot):
             strategy: Ensemble strategy; must be one of ``valid_strategies``.
 
         Returns:
-            ModelManifest whose ``model_id`` is a deterministic digest of the
-            child model ids and ensemble strategy.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             ValueError: If strategy is not valid or fewer than two models provided.
             TypeError: If any element of ``models`` is not a ModelManifest.
+            NotImplementedError: Always, once inputs validate; a real ensemble needs a
+                fitted meta-learner over the child models.
         """
         if strategy not in self.valid_strategies:
             raise ValueError(
@@ -95,24 +88,9 @@ class EnsembleBuilder(Knot):
                 raise TypeError("EnsembleBuilder: every model must resolve to a ModelManifest")
         if len(models) < 2:
             raise ValueError("EnsembleBuilder: at least two models are required")
-        children = list(models)
-        algorithm = f"ensemble:{strategy}"
-        feature_names = children[0].feature_names
-        target_name = children[0].target_name
-        model_id = EnsembleBuilder._derive_model_id(children, strategy)
-        merged_hyperparameters = MappingProxyType(
-            {
-                "strategy": strategy,
-                "child_model_ids": [child.model_id for child in children],
-            }
-        )
-        return ModelManifest(
-            model_id=model_id,
-            algorithm=algorithm,
-            hyperparameters=merged_hyperparameters,
-            feature_names=feature_names,
-            target_name=target_name,
-            created_at=datetime.now(UTC),
+        raise NotImplementedError(
+            "EnsembleBuilder: a real ensemble needs a meta-learner fitted over the child "
+            "models' predictions; no synthetic result is produced"
         )
 
     @staticmethod
@@ -120,16 +98,3 @@ class EnsembleBuilder(Knot):
         """Order ``model_<n>`` kwargs by their numeric index (Aggregator combine callback)."""
         indexed = [(int(key.split("_", 1)[1]), value) for key, value in kwargs.items()]
         return tuple(value for _, value in sorted(indexed))
-
-    @staticmethod
-    def _derive_model_id(children: Sequence[ModelManifest], strategy: str) -> str:
-        payload = json.dumps(
-            {
-                "strategy": strategy,
-                "child_model_ids": [child.model_id for child in children],
-            },
-            sort_keys=True,
-            default=str,
-        )
-        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-        return f"ensemble:{strategy}:{digest[:16]}"

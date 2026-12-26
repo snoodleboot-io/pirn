@@ -49,15 +49,10 @@ from pirn_ml.types.split_manifest import SplitManifest
 
 @KnotFactory.knot
 async def _holdout_features(split: SplitManifest) -> list[Mapping[str, Any]]:
-    # Emit one placeholder feature row per holdout test row so the
-    # downstream :class:`Predictor` has something to score. The orchestration
-    # layer never materialises actual data here; concrete subclasses replace
-    # this with a real feature loader.
-    rows: list[Mapping[str, Any]] = []
-    for index in range(int(split.test.row_count)):
-        row: dict[str, Any] = {feature: float(index) for feature in split.test.feature_names}
-        rows.append(row)
-    return rows
+    raise NotImplementedError(
+        "FullTrainDeployPipeline: holdout feature rows must be loaded from the dataset "
+        "(a manifest holds no rows); no synthetic rows are produced"
+    )
 
 
 @KnotFactory.knot

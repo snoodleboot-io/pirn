@@ -64,9 +64,8 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="bt"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["bt"]
-        assert len(out["window_scores"]) == 3
-        assert out["metric"] == "mape"
-        assert isinstance(out["mean_score"], float)
-        assert isinstance(out["std_score"], float)
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert (
+            "BacktestingEvaluator: " in messages and "no synthetic result is produced" in messages
+        )

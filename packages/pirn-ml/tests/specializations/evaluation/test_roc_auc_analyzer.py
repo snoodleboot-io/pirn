@@ -40,9 +40,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="roc"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["roc"]
-        assert "fpr" in out and "tpr" in out
-        assert "auc" in out and "optimal_threshold" in out
-        assert len(out["fpr"]) == len(out["tpr"])
-        assert 0.0 <= out["auc"] <= 1.0
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "ROCAUCAnalyzer: " in messages

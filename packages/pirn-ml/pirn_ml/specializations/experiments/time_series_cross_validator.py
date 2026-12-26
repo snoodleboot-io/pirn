@@ -1,7 +1,10 @@
 """``TimeSeriesCrossValidator`` — expanding-window time series cross-validation.
 
 Each fold adds one period of training data and evaluates on the next
-period. Returns a single :class:`EvalMetadata` with mean metrics across folds.
+period. The split is positional: the source rows are assumed to already be in
+chronological order, and each partition carries its member positions in
+``row_indices``. Returns a single :class:`EvalMetadata` with mean metrics
+across folds.
 
 Algorithm:
     1. Receive ``dataset`` (DatasetManifest), ``algorithm``, ``metrics``, and
@@ -161,12 +164,18 @@ class TimeSeriesCrossValidator(KFoldValidatorBase):
     def _expanding_window_fold(dataset: DatasetManifest, fold_index: int, n_splits: int) -> Knot:
         train_rows = (fold_index + 1) * max(1, dataset.row_count // (n_splits + 1))
         test_rows = max(1, dataset.row_count // (n_splits + 1))
+        train_idx = tuple(range(train_rows))
+        test_idx = tuple(range(train_rows, train_rows + test_rows))
+        if dataset.row_indices:
+            train_idx = tuple(dataset.row_indices[row] for row in train_idx)
+            test_idx = tuple(dataset.row_indices[row] for row in test_idx)
         train_ds = DatasetManifest(
             name=f"{dataset.name}:ts_train_{fold_index}",
             feature_names=dataset.feature_names,
             target_name=dataset.target_name,
             row_count=train_rows,
             source_uri=dataset.source_uri,
+            row_indices=train_idx,
         )
         test_ds = DatasetManifest(
             name=f"{dataset.name}:ts_test_{fold_index}",
@@ -174,6 +183,7 @@ class TimeSeriesCrossValidator(KFoldValidatorBase):
             target_name=dataset.target_name,
             row_count=test_rows,
             source_uri=dataset.source_uri,
+            row_indices=test_idx,
         )
         fold = SplitManifest(train=train_ds, test=test_ds)
         return Parameter(

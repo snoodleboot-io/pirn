@@ -1,19 +1,21 @@
 """``ShadowDeployer`` — record a shadow deployment of a new model alongside
 an existing one.
 
-Pirn does not actually serve traffic here; the knot writes a
-``shadow_deployment`` event to the configured :class:`LineageStore` and
-returns the deployment id so downstream knots can reference it.
+This knot is a record keeper, not a serving layer: it does not route
+traffic. It writes a ``shadow_deployment`` event to the configured
+:class:`LineageStore` and returns the generated deployment id so downstream
+knots can reference the record. The id is an opaque identifier (a digest of
+the model id and the UTC timestamp), not a computed result.
 
 Algorithm:
     1. Receive ``model`` (ModelManifest) and ``registry`` (LineageStore) via process().
     2. Validate that model is a ModelManifest.
     3. Record the current UTC timestamp as deployed_at.
-    4. Derive a deterministic deployment_id from SHA-256(model_id + deployed_at).
+    4. Derive an opaque deployment_id from SHA-256(model_id + deployed_at).
     5. Log a ``shadow_deployment`` lineage event.
     6. Return the deployment_id string.
 
-Math:
+Identifier:
     deployment_id = "shadow:" + sha256(model_id || deployed_at_iso)[:16]
 
 References:
@@ -55,7 +57,7 @@ class ShadowDeployer(Knot):
             registry: LineageStore used to log the shadow deployment event.
 
         Returns:
-            Deterministic deployment_id string prefixed with ``"shadow:"``.
+            Opaque deployment_id string prefixed with ``"shadow:"``.
 
         Raises:
             TypeError: If model does not resolve to a ModelManifest.

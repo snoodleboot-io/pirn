@@ -12,6 +12,8 @@ from pirn.tapestry import Tapestry
 from pirn_ml.specializations.experiments.ablation_study_pipeline import (
     AblationStudyPipeline,
 )
+from pirn_ml.types.dataset_manifest import DatasetManifest
+from pirn_ml.types.split_manifest import SplitManifest
 
 
 class _KnotStub(Knot):
@@ -84,4 +86,26 @@ class TestProcessValidation(unittest.IsolatedAsyncioTestCase):
                 algorithm="logistic",
                 feature_groups={"g1": ["a"]},
                 metrics=[],
+            )
+
+    def test_leave_out_arm_split_drops_the_group_columns(self) -> None:
+        train = DatasetManifest(name="d:train", feature_names=("a", "b", "c"), row_count=8)
+        test = DatasetManifest(name="d:test", feature_names=("a", "b", "c"), row_count=2)
+        arm = AblationStudyPipeline._without_columns(  # pyright: ignore[reportPrivateUsage]  # exercises the per-arm feature mask directly
+            SplitManifest(train=train, test=test), ("b",)
+        )
+        assert arm.train.feature_names == ("a", "c")
+        assert arm.test.feature_names == ("a", "c")
+        assert arm.train.row_count == 8
+
+    async def test_rejects_group_column_that_is_not_a_feature(self) -> None:
+        knot = self._make_knot()
+        train = DatasetManifest(name="d:train", feature_names=("a",), row_count=8)
+        test = DatasetManifest(name="d:test", feature_names=("a",), row_count=2)
+        with self.assertRaisesRegex(ValueError, "not features of the train partition"):
+            await knot.process(
+                split=SplitManifest(train=train, test=test),
+                algorithm="logistic",
+                feature_groups={"g1": ["zzz"]},
+                metrics=["accuracy"],
             )

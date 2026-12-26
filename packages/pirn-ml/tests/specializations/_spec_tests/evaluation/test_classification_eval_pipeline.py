@@ -13,7 +13,6 @@ from pirn_ml.specializations.evaluation.classification_eval_pipeline import (
     ClassificationEvalPipeline,
 )
 from pirn_ml.types.dataset_manifest import DatasetManifest
-from pirn_ml.types.eval_report_payload import EvalReportPayload
 from pirn_ml.types.model_manifest import ModelManifest
 from pirn_ml.types.split_manifest import SplitManifest
 
@@ -68,15 +67,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="eval-pipeline"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        report: EvalReportPayload = result.outputs["eval-pipeline"]
-        assert isinstance(report, EvalReportPayload)
-        assert set(report.data.scores.keys()) == {
-            "accuracy",
-            "precision",
-            "recall",
-            "f1",
-            "roc_auc",
-            "confusion_matrix",
-        }
-        assert report.metadata.model_id == "m1"
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

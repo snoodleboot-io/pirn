@@ -64,7 +64,6 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="he"),
             )
         result = await t.run(RunRequest())
-        split = result.outputs["he"]
-        self.assertIsInstance(split, SplitManifest)
-        for i in range(4):
-            self.assertIn(f"cat_col_hash_{i}", split.train.feature_names)
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "HashEncoder: " in messages

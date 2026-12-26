@@ -86,9 +86,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="ab"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["ab"]
-        assert out["winner"] in ("a", "b", "tie")
-        assert isinstance(out["significant"], bool)
-        assert 0.0 <= out["p_value"] <= 1.0
-        assert out["primary_metric"] == "accuracy"
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "NotImplementedError" in messages

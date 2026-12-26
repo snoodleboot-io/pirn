@@ -78,9 +78,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="fsr"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["fsr"]
-        assert isinstance(out, SplitManifest)
-        assert "revenue" in out.train.feature_names
-        assert "tenure" in out.test.feature_names
-        assert store.requested  # provider was probed
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

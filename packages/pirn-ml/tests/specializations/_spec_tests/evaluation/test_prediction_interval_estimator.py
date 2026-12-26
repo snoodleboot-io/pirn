@@ -80,8 +80,9 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="pie"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["pie"]
-        assert "coverage" in out
-        assert "mean_interval_width" in out
-        assert "empirical_coverage" in out
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert (
+            "PredictionIntervalEstimator: " in messages
+            and "no synthetic result is produced" in messages
+        )

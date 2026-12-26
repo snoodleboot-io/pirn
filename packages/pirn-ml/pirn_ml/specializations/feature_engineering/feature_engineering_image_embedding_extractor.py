@@ -5,6 +5,10 @@ to every partition of a :class:`SplitManifest` via an
 Mirrors :class:`TextEmbeddingExtractor` but operates over image bytes
 through an :class:`ImageEncoderProvider`.
 
+Note:
+    The inner :class:`ImageEncoderExtractor` step is not implemented yet and raises
+    ``NotImplementedError``, so running this pipeline raises as well.
+
 Algorithm:
     1. Receive ``split`` (SplitManifest), ``image_column`` (str), and
        ``image_encoder`` (ImageEncoderProvider) via process().

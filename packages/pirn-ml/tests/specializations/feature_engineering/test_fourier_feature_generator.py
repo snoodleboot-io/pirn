@@ -65,7 +65,9 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="ffg"),
             )
         result = await t.run(RunRequest())
-        split = result.outputs["ffg"]
-        self.assertIsInstance(split, SplitManifest)
-        self.assertIn("hour_sin_24", split.train.feature_names)
-        self.assertIn("hour_cos_24", split.train.feature_names)
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert (
+            "FourierFeatureGenerator: " in messages
+            and "no synthetic result is produced" in messages
+        )

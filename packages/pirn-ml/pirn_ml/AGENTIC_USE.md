@@ -24,6 +24,21 @@ Each stage is a `Knot`. Wire them in a `Tapestry` context; pirn handles executio
 
 ---
 
+## Implementation status
+
+Knots in this package either compute their real result or raise `NotImplementedError`; none returns a fabricated score, prediction, id or row count. Wiring (constructors, input validation, Tapestry graphs) works for all of them; the unimplemented ones fail when they run.
+
+**Base classes you subclass.** `Evaluator` (override `_score`), `Trainer` (override `process`), `HyperparamSearch` (override `_score_candidate`; the `bayesian` strategy is unimplemented and raises). There is no bundled concrete trainer or evaluator.
+
+**Not implemented yet (raise `NotImplementedError` after validating inputs).**
+`Explainer`, `FairnessAudit`, `EnsembleBuilder`, `Predictor`, `Encoder`, `Imputer`, `Scaler`, `PolynomialFeatures`, `EmbeddingExtractor`, `ImageEmbeddingExtractor`; `ModelSerializer` for every format except `json`; `Sampler` with `stratify_column`.
+In `specializations`: every `evaluation` analyzer (adversarial robustness, backtesting, calibration, confusion matrix, fairness auditor, NLG, prediction interval, ranking, residual, ROC/AUC, threshold optimizer), the drift and explanation knots (`ConceptDriftDetector`, `DataDriftDetector`, `DriftMonitor`, `PredictionDriftMonitor`, `SHAPExplainer`, `LIMEExplainer`), `CanaryDeployer`, `BatchInferencePipeline`, the A/B significance step of `ABTestDeployer` and `ABTestPipeline`, `HyperbandTuner`, and the ten manifest-only feature-engineering knots (`FeatureStoreReaderKnot`, `FourierFeatureGenerator`, `FrequencyEncoder`, `HashEncoder`, `ImageEncoderExtractor`, `InteractionFeatureGenerator`, `LagAppendKnot`, `NGramExtractor`, `RollingStatisticsGenerator`, `TFIDFExtractor`).
+Pipelines and task pipelines composed from these (training, evaluation, experiments, task pipelines) raise when the unimplemented step runs.
+
+**Real at the manifest level.** `TrainTestSplit` and `Sampler` partition row positions with a seeded shuffle and record them in `DatasetManifest.row_indices`; `FeatureStore` writes one partition-metadata row per partition (not feature values); `ShadowDeployer` and `ModelLineageTracker` record events in the `LineageStore` and do not serve traffic.
+
+---
+
 ## Install
 
 ```bash
@@ -305,7 +320,7 @@ For dynamic registry sweeps (e.g. evaluating N models in sequence without knowin
 
 ### Using `ModelSerializer` expecting actual fitted-model bytes
 
-The default `ModelSerializer.process()` serialises only the `ModelManifest` metadata fields (model id, algorithm, hyperparameters, feature names) to JSON — it does not serialise the fitted estimator object. Subclass `ModelSerializer` and override `process()`, or use a format connector directly (`JoblibFormat`, `OnnxFormat`, etc.) alongside your own persistence logic.
+`ModelSerializer` implements only `format="json"`, which serialises the `ModelManifest` metadata fields (model id, algorithm, hyperparameters, feature names) — not the fitted estimator object. Every artifact format (`joblib`, `pickle`, `onnx`, `xgboost-json`, `pytorch`) raises `NotImplementedError`. Subclass `ModelSerializer` and override `process()`, or use a format connector directly (`JoblibFormat`, `OnnxFormat`, etc.) alongside your own persistence logic.
 
 To persist the fitted estimator itself, use a format connector (`JoblibFormat`, `SafetensorsFormat`, etc.) to serialise to bytes first, then pass the bytes to `ModelSerializer` or directly to `ModelRegistrar`.
 

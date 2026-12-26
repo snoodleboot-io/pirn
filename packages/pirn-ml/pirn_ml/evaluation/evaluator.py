@@ -1,19 +1,16 @@
 """``Evaluator`` — compute metrics for a :class:`ModelManifest` on a
 :class:`SplitManifest.test` slice.
 
-The base class returns a deterministic :class:`EvalMetadata` so the
-orchestration plan is well-formed offline. Concrete subclasses override
-:meth:`_score` to perform a real fit/predict/score loop.
+``Evaluator`` is a base class. The metric computation lives in the
+:meth:`_score` hook, which concrete subclasses must override with a real
+fit/predict/score loop. The base hook raises ``NotImplementedError``; no
+synthetic score is ever produced.
 
 Algorithm:
     1. Receive ``model`` (ModelManifest), ``split`` (SplitManifest), and ``metrics``
        (sequence of str) via process().
     2. Validate that metrics is non-empty and all elements are non-empty strings.
-    3. For each metric, compute a deterministic score via SHA-256(model_id + metric + split).
-    4. Wrap scores in an EvalMetadata and return.
-
-Math:
-    score[metric] = sha256(model_id || metric || test_name || test_row_count)[0:8] as uint64 / 2^64
+    3. Call ``_score`` once per metric and wrap the scores in an EvalMetadata.
 
 References:
     N/A — pirn-native implementation.
@@ -21,8 +18,6 @@ References:
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from types import MappingProxyType
@@ -67,6 +62,7 @@ class Evaluator(Knot):
 
         Raises:
             ValueError: If metrics is empty or any element is not a non-empty string.
+            NotImplementedError: If the subclass does not override ``_score``.
         """
         metric_tuple = tuple(metrics)
         if not metric_tuple:
@@ -95,15 +91,12 @@ class Evaluator(Knot):
         )
 
     def _score(self, model: ModelManifest, split: SplitManifest, metric: str) -> float:
-        payload = json.dumps(
-            {
-                "model_id": model.model_id,
-                "metric": metric,
-                "test_name": split.test.name,
-                "test_row_count": split.test.row_count,
-            },
-            sort_keys=True,
-            default=str,
+        """Score ``model`` on ``split.test`` for ``metric``; subclasses must override.
+
+        Raises:
+            NotImplementedError: Always in the base class.
+        """
+        raise NotImplementedError(
+            "Evaluator: the base class has no scoring backend; a concrete subclass must "
+            "override _score with a real fit/predict/score loop; no synthetic result is produced"
         )
-        digest = hashlib.sha256(payload.encode("utf-8")).digest()
-        return int.from_bytes(digest[:8], "big") / float(2**64)

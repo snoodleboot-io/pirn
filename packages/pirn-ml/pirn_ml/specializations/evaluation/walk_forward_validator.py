@@ -1,11 +1,14 @@
 """``WalkForwardValidator`` — SubTapestry that performs walk-forward
 cross-validation for time-series models.
 
-The window slides forward in fixed-size steps. At each step the
-validator carves an in-sample partition of ``train_window`` rows and an
-out-of-sample partition of ``test_window`` rows from the upstream
-:class:`DatasetManifest`, trains a model on the in-sample partition, and
-evaluates on the out-of-sample partition.
+The window slides forward by ``test_window`` rows per step. At step ``s``
+the validator carves an in-sample partition of ``train_window`` rows starting
+at position ``s * test_window`` and the following ``test_window`` rows as the
+out-of-sample partition, recording the member positions in ``row_indices``.
+The source rows are assumed to already be ordered by ``time_column`` (the name
+is not used to sort). Training and scoring are done by the :class:`Trainer`
+and :class:`Evaluator` knots, which raise ``NotImplementedError`` in their
+base classes until concrete subclasses are supplied.
 
 The output is the per-step list of :class:`EvalMetadata`s, one per fold.
 
@@ -129,8 +132,9 @@ class WalkForwardValidator(SubTapestry):
         now = datetime.now(UTC)
         eval_nodes: list[Knot] = []
         for step in range(n_steps):
-            train_partition = self._mk(dataset, step, "train", train_window, now)
-            test_partition = self._mk(dataset, step, "test", test_window, now)
+            start = step * test_window
+            train_partition = self._mk(dataset, step, "train", start, train_window, now)
+            test_partition = self._mk(dataset, step, "test", start + train_window, test_window, now)
             split_value = SplitManifest(
                 train=train_partition,
                 test=test_partition,
@@ -170,9 +174,13 @@ class WalkForwardValidator(SubTapestry):
         source: DatasetManifest,
         step: int,
         partition: str,
+        start: int,
         count: int,
         fetched_at: datetime,
     ) -> DatasetManifest:
+        rows = tuple(range(start, start + count))
+        if source.row_indices:
+            rows = tuple(source.row_indices[row] for row in rows)
         return DatasetManifest(
             name=f"{source.name}:walk{step}:{partition}",
             feature_names=source.feature_names,
@@ -180,6 +188,7 @@ class WalkForwardValidator(SubTapestry):
             row_count=count,
             source_uri=source.source_uri,
             fetched_at=fetched_at,
+            row_indices=rows,
         )
 
     @staticmethod

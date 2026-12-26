@@ -36,12 +36,9 @@ class TestScalerHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="scaler"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out: SplitManifest = result.outputs["scaler"]
-        assert out.train.name.endswith(":scaled_standardise")
-        assert out.test.name.endswith(":scaled_standardise")
-        assert out.train.row_count == 80
-        assert out.test.row_count == 20
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "Scaler: " in messages
 
 
 class TestScalerConstruction(unittest.IsolatedAsyncioTestCase):

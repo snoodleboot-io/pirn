@@ -44,8 +44,9 @@ class TestExplainerHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="explain"),
             )
         result = await t.run(RunRequest())
-        out = result.outputs["explain"]
-        assert set(out.keys()) == {"a", "b"}
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "Explainer: " in messages
 
 
 class TestExplainerProcess(unittest.IsolatedAsyncioTestCase):

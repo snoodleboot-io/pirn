@@ -64,8 +64,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="fair"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["fair"]
-        assert "gender" in out["demographic_parity"]
-        assert "age" in out["equalized_odds"]
-        assert isinstance(out["individual_fairness"], float)
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "FairnessAuditor: " in messages

@@ -76,3 +76,19 @@ class TestSamplerProcess(unittest.IsolatedAsyncioTestCase):
         s = self._make_knot()
         with self.assertRaises((TypeError, ValueError)):
             await s.process(dataset=_make_dataset())
+
+    async def test_sample_is_seeded_distinct_row_positions(self) -> None:
+        sampler = self._make_knot()
+        first = await sampler.process(dataset=_make_dataset(50), n=10, random_seed=1)
+        again = await sampler.process(dataset=_make_dataset(50), n=10, random_seed=1)
+        other = await sampler.process(dataset=_make_dataset(50), n=10, random_seed=2)
+        assert first.row_count == 10
+        assert len(set(first.row_indices)) == 10
+        assert all(0 <= row < 50 for row in first.row_indices)
+        assert first.row_indices == again.row_indices
+        assert first.row_indices != other.row_indices
+
+    async def test_stratify_column_raises_not_implemented(self) -> None:
+        sampler = self._make_knot()
+        with self.assertRaisesRegex(NotImplementedError, "Sampler: stratified sampling"):
+            await sampler.process(dataset=_make_dataset(50), n=10, stratify_column="a")

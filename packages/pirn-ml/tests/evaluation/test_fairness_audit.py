@@ -11,7 +11,6 @@ from pirn.tapestry import Tapestry
 
 from pirn_ml.evaluation.fairness_audit import FairnessAudit
 from pirn_ml.types.dataset_manifest import DatasetManifest
-from pirn_ml.types.eval_report_payload import EvalReportPayload
 from pirn_ml.types.model_manifest import ModelManifest
 from pirn_ml.types.split_manifest import SplitManifest
 
@@ -45,11 +44,9 @@ class TestFairnessAuditHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="audit"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out: EvalReportPayload = result.outputs["audit"]
-        assert isinstance(out, EvalReportPayload)
-        assert "parity_gender" in out.data.scores
-        assert "parity_race" in out.data.scores
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "FairnessAudit: " in messages
 
 
 class TestFairnessAuditProcess(unittest.IsolatedAsyncioTestCase):

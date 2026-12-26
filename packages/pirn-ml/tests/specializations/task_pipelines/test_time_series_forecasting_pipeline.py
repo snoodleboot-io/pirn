@@ -11,7 +11,6 @@ from pirn.tapestry import Tapestry
 from pirn_ml.specializations.task_pipelines.time_series_forecasting_pipeline import (
     TimeSeriesForecastingPipeline,
 )
-from pirn_ml.types.eval_report_payload import EvalReportPayload
 from tests._stubs.recording_database_pool import (
     RecordingDatabasePool,
 )
@@ -71,6 +70,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="tsfp"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        report: EvalReportPayload = result.outputs["tsfp"]
-        assert isinstance(report, EvalReportPayload)
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

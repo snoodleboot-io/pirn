@@ -61,8 +61,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="lime"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["lime"]
-        assert set(out["feature_importance"].keys()) == {"a", "b"}
-        assert out["n_samples"] == 50
-        assert out["n_explained"] == 20
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "LIMEExplainer: " in messages

@@ -8,7 +8,7 @@ The check evaluates both models with the same metric set on the same
 * ``challenger_wins``: boolean — ``True`` when
   ``challenger.metrics[primary_metric] - champion.metrics[primary_metric]
   >= min_improvement``.
-* ``comparison``: a synthetic :class:`EvalMetadata` whose ``metrics`` map
+* ``comparison``: a comparison :class:`EvalReportPayload` whose ``metrics`` map
   reports ``champion_<metric>``, ``challenger_<metric>``, and
   ``delta_<metric>`` for every metric scored.
 

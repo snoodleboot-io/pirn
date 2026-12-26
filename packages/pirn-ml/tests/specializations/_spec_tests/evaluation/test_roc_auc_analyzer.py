@@ -46,15 +46,15 @@ def _fixtures():
 
 class TestProcess(unittest.IsolatedAsyncioTestCase):
     async def test_accepts_valid_inputs(self) -> None:
-        """ROCAUCAnalyzer.process() with valid inputs should not raise."""
+        """ROCAUCAnalyzer.process() with valid inputs raises NotImplementedError."""
         with Tapestry():
             k = ROCAUCAnalyzer.__new__(ROCAUCAnalyzer)
             object.__setattr__(k, "_config", KnotConfig(id="x"))
         model, split = _fixtures()
-        result = await k.process(model=model, split=split)
-        assert "auc" in result
-        assert "fpr" in result
-        assert "tpr" in result
+        with self.assertRaisesRegex(
+            NotImplementedError, "ROCAUCAnalyzer: .*no synthetic result is produced"
+        ):
+            await k.process(model=model, split=split)
 
 
 class TestHappyPath(unittest.IsolatedAsyncioTestCase):
@@ -68,9 +68,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="roc"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["roc"]
-        assert "fpr" in out
-        assert "tpr" in out
-        assert "auc" in out
-        assert "optimal_threshold" in out
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "ROCAUCAnalyzer: " in messages

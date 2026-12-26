@@ -2,6 +2,10 @@
 :class:`FeatureStoreProvider` and join the feature names onto every
 partition of a :class:`SplitManifest`.
 
+Note:
+    The inner :class:`FeatureStoreReaderKnot` step is not implemented yet and raises
+    ``NotImplementedError``, so running this pipeline raises as well.
+
 Algorithm:
     1. Receive ``split`` (SplitManifest), ``feature_store`` (FeatureStoreProvider),
        ``entity_keys`` (Sequence[str]), and ``feature_names`` (Sequence[str]) via process().

@@ -65,10 +65,12 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="cont"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["cont"]
-        assert out["skipped"] is False
-        assert isinstance(out["model_id"], str)
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert (
+            "ContinuousTrainingPipeline: " in messages
+            and "no synthetic result is produced" in messages
+        )
 
 
 class _UnavailableLineageStore(RecordingLineageStore):

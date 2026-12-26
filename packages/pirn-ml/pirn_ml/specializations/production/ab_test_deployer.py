@@ -1,24 +1,27 @@
-"""``ABTestDeployer`` — SubTapestry that splits traffic 50/50 between two
-model versions, collects metrics, runs a statistical significance test,
-and returns the comparison result.
+"""``ABTestDeployer`` — SubTapestry that compares two model versions on the same
+test split and tests the difference for statistical significance.
+
+The two models are evaluated independently by :class:`Evaluator` knots. The
+significance test is not implemented: it needs per-sample metric values for
+each model (a scalar metric per model carries no variance), which the
+evaluators do not yet produce. The combine step raises
+``NotImplementedError`` rather than inventing a variance. No traffic is split
+or routed by this knot.
 
 Algorithm:
     1. Receive ``model_a``, ``model_b``, ``split``, ``primary_metric``,
        and ``alpha`` via process().
     2. Validate all inputs.
     3. Wire two Evaluator knots (one per model) in an inner Tapestry.
-    4. Run via _run_inner() and return winner, scores, p_value, significant.
-
-Math:
-    Pooled t-test approximation using erfc for p-value.
+    4. The combine step raises ``NotImplementedError``.
 
 References:
-    N/A — pirn-native implementation.
+    - Welch (1947) The generalization of "Student's" problem when several
+      different population variances are involved.
 """
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from typing import Any
 
@@ -42,32 +45,15 @@ async def _build_ab_test_result(
     primary_metric: str,
     alpha: float,
 ) -> Mapping[str, Any]:
-    score_a = float(report_a.data.scores[primary_metric])
-    score_b = float(report_b.data.scores[primary_metric])
-    effect = score_a - score_b
-    sample_count = max(2, int(split.test.row_count))
-    pooled_var = max(1e-9, (abs(score_a) + abs(score_b)) / float(sample_count))
-    t_stat = effect / math.sqrt(pooled_var * 2.0 / float(sample_count))
-    p_value = math.erfc(abs(t_stat) / math.sqrt(2.0))
-    significant = p_value < alpha
-    if not significant:
-        winner = "tie"
-    elif effect > 0.0:
-        winner = "a"
-    else:
-        winner = "b"
-    return {
-        "winner": winner,
-        "score_a": score_a,
-        "score_b": score_b,
-        "p_value": p_value,
-        "significant": significant,
-        "primary_metric": primary_metric,
-    }
+    raise NotImplementedError(
+        "ABTestDeployer: a significance test needs per-sample metric values for each model "
+        "(e.g. scipy.stats.ttest_ind over per-row scores); a scalar metric has no variance, "
+        "so no synthetic result is produced"
+    )
 
 
 class ABTestDeployer(SubTapestry):
-    """50/50 A/B traffic split with statistical significance testing."""
+    """A/B comparison of two models with a significance test (not implemented; raises)."""
 
     def __init__(
         self,
@@ -99,19 +85,17 @@ class ABTestDeployer(SubTapestry):
         alpha: float = 0.05,
         **_: Any,
     ) -> Any:
-        """Evaluate both models on equal 50/50 traffic, run a significance test, and return the winner.
+        """Wire the two evaluations and the (unimplemented) significance test.
 
         Args:
-            model_a: First ModelManifest in the A/B experiment.
-            model_b: Second ModelManifest in the A/B experiment.
-            split: SplitManifest used to simulate traffic and evaluate both variants.
+            model_a: First ModelManifest in the A/B comparison.
+            model_b: Second ModelManifest in the A/B comparison.
+            split: SplitManifest whose test partition both models are evaluated on.
             primary_metric: Non-empty metric name to compare.
             alpha: Significance level; must be in (0, 1).
 
         Returns:
-            Mapping with ``winner`` (``"a"``, ``"b"``, or ``"tie"``),
-            ``score_a``, ``score_b``, ``p_value``, ``significant`` (bool),
-            and ``primary_metric``.
+            A wired graph whose combine step raises ``NotImplementedError`` when run.
 
         Raises:
             ValueError: If primary_metric is empty or alpha is out of range.

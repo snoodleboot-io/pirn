@@ -73,9 +73,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="emb"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["emb"]
-        assert isinstance(out, SplitManifest)
-        assert "img_embedding" in out.train.feature_names
-        assert "img_embedding" in out.test.feature_names
-        assert encoder.calls
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

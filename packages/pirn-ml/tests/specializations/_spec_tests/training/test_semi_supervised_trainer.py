@@ -13,8 +13,6 @@ from pirn_ml.specializations.training.semi_supervised_trainer import (
     SemiSupervisedTrainer,
 )
 from pirn_ml.types.dataset_manifest import DatasetManifest
-from pirn_ml.types.eval_report_payload import EvalReportPayload
-from pirn_ml.types.model_manifest import ModelManifest
 from pirn_ml.types.split_manifest import SplitManifest
 
 
@@ -65,9 +63,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="ss"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["ss"]
-        assert isinstance(out, dict)
-        assert isinstance(out["model"], ModelManifest)
-        assert isinstance(out["eval_report"], EvalReportPayload)
-        assert out["pseudo_labeled_rows"] == 200
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

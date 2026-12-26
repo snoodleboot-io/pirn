@@ -75,9 +75,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="drift"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["drift"]
-        assert set(out["scores"].keys()) == {"a", "b"}
-        assert isinstance(out["drift_detected"], bool)
-        for score in out["scores"].values():
-            assert 0.0 <= score <= 1.0
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "DriftMonitor: " in messages

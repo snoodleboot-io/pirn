@@ -76,10 +76,9 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="ffg"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["ffg"]
-        assert isinstance(out, SplitManifest)
-        features = out.train.feature_names
-        assert "hour_of_day_sin_24" in features
-        assert "hour_of_day_cos_24" in features
-        assert "fourier" in out.train.name
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert (
+            "FourierFeatureGenerator: " in messages
+            and "no synthetic result is produced" in messages
+        )
