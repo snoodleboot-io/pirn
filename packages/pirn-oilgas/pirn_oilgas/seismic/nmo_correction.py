@@ -1,20 +1,8 @@
 """``NmoCorrection`` — apply normal-move-out correction to a gather.
 
-Algorithm:
-    1. Receive a CMP gather SegyVolume and a positive
-       ``stacking_velocity_m_s``.
-    2. Validate that ``stacking_velocity_m_s`` is a positive number.
-    3. For each trace, compute the NMO time shift at its offset.
-    4. Shift each trace to zero-offset time and return the corrected gather.
-
-Math:
-    NMO time correction for offset :math:`x`:
-
-    $$t_{NMO}(x) = \\sqrt{t_0^2 + \\frac{x^2}{v_{NMO}^2}}$$
-
-    Time shift applied to each sample:
-
-    $$\\Delta t = t_{NMO}(x) - t_0$$
+Not implemented yet. This knot will: apply normal-moveout correction to a CMP gather.
+``process()`` validates its inputs and then raises ``NotImplementedError``; no synthetic result
+is produced.
 
 References:
     - Dix, C.H. (1955). Seismic velocities from surface measurements.
@@ -30,11 +18,11 @@ from typing import Any
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_oilgas.types.segy_volume import SegyVolume
+from pirn_oilgas.types.segy_payload import SegyPayload
 
 
 class NmoCorrection(Knot):
-    """NMO-correct a CMP gather using a supplied stacking velocity."""
+    """NMO-correct a CMP gather using a supplied stacking velocity; not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -53,21 +41,29 @@ class NmoCorrection(Knot):
 
     async def process(
         self,
-        gather: SegyVolume,
+        gather: SegyPayload,
         stacking_velocity_m_s: float,
         **_: Any,
-    ) -> SegyVolume:
-        """Apply NMO correction to the CMP gather using the configured stacking velocity and return the corrected SegyVolume.
+    ) -> SegyPayload:
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
-            gather: CMP gather SegyVolume to apply NMO correction to.
+            gather: CMP gather SegyPayload to apply NMO correction to.
             stacking_velocity_m_s: Positive stacking velocity in metres per second.
 
         Returns:
-            SegyVolume of the NMO-corrected gather.
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            TypeError: If an input has the wrong type.
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         if not isinstance(stacking_velocity_m_s, (int, float)):
             raise TypeError("NmoCorrection: stacking_velocity_m_s must be numeric")
         if stacking_velocity_m_s <= 0.0:
             raise ValueError("NmoCorrection: stacking_velocity_m_s must be positive")
-        return SegyVolume(volume_id=f"{gather.volume_id}:nmo")
+        raise NotImplementedError(
+            "NmoCorrection: not implemented yet (applying normal-moveout time shifts to the traces of"
+            " a CMP gather); no synthetic result is produced"
+        )

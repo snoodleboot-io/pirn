@@ -1,23 +1,8 @@
 """``MigrationProcessor`` — pre- or post-stack migration of a seismic volume.
 
-Algorithm:
-    1. Receive a seismic volume and a ``method`` string selecting the
-       migration algorithm.
-    2. Validate that ``method`` is one of ``kirchhoff``, ``rtm``,
-       ``phase_shift``, or ``stolt``.
-    3. Apply the selected migration algorithm to collapse diffractions and
-       reposition dipping reflectors to their true subsurface positions.
-    4. Return a migrated SegyVolume reference.
-
-Math:
-    Stolt F-K migration dispersion relation:
-
-    $$k_z = \\sqrt{\\left(\\frac{2f}{v}\\right)^2 - k_x^2 - k_y^2}$$
-
-    Kirchhoff diffraction-stack summation:
-
-    $$u(\\mathbf{x}, t=0) = \\int_S \\frac{\\partial}{\\partial t}
-      \\frac{p(\\mathbf{\\xi}, t_s + t_r)}{\\cos\\theta} \\, dS$$
+Not implemented yet. This knot will: migrate a seismic volume to image reflectors at their true
+subsurface positions. ``process()`` validates its inputs and then raises
+``NotImplementedError``; no synthetic result is produced.
 
 References:
     - Stolt, R.H. (1978). Migration by Fourier transform. *Geophysics*,
@@ -35,11 +20,11 @@ from typing import Any
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_oilgas.types.segy_volume import SegyVolume
+from pirn_oilgas.types.segy_payload import SegyPayload
 
 
 class MigrationProcessor(Knot):
-    """Migrate a seismic volume using one of the supported algorithms."""
+    """Migrate a seismic volume using one of the supported algorithms; not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -51,8 +36,8 @@ class MigrationProcessor(Knot):
     ) -> None:
         super().__init__(volume=volume, method=method, _config=_config, **kwargs)
 
-    async def process(self, volume: SegyVolume, method: str, **_: Any) -> SegyVolume:
-        """Migrate the input seismic volume using the configured algorithm and return the migrated SegyVolume.
+    async def process(self, volume: SegyPayload, method: str, **_: Any) -> SegyPayload:
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             volume: Pre-stack or post-stack seismic volume to migrate.
@@ -60,9 +45,16 @@ class MigrationProcessor(Knot):
                 ``phase_shift``, or ``stolt``.
 
         Returns:
-            SegyVolume of the migrated image.
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         valid_methods: frozenset[str] = frozenset({"kirchhoff", "rtm", "phase_shift", "stolt"})
         if method not in valid_methods:
             raise ValueError(f"MigrationProcessor: method must be one of {sorted(valid_methods)}")
-        return SegyVolume(volume_id=f"{volume.volume_id}:migrated_{method}")
+        raise NotImplementedError(
+            "MigrationProcessor: not implemented yet (seismic migration (Kirchhoff, RTM, phase-shift "
+            "or Stolt) over the trace samples); no synthetic result is produced"
+        )

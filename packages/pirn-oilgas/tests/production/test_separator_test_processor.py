@@ -62,10 +62,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 separator_stages=2,
             )
 
-    async def test_returns_gor_wor_shrinkage(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(test_data=_TEST_DATA, separator_stages=2)
-        assert "gor_scf_bbl" in out
-        assert "wor_bbl_bbl" in out
-        assert "oil_shrinkage_factor" in out
-        assert out["gor_scf_bbl"] > 0.0
+        with self.assertRaisesRegex(NotImplementedError, "SeparatorTestProcessor"):
+            await knot.process(test_data=_TEST_DATA, separator_stages=2)

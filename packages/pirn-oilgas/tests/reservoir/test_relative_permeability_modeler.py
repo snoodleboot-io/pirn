@@ -27,8 +27,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "method"):
             await knot.process(pvt=_PVT, method="bogus")
 
-    async def test_returns_kr_params(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(pvt=_PVT, method="corey")
-        assert out["fluid_id"] == "f"
-        assert out["method"] == "corey"
+        with self.assertRaisesRegex(NotImplementedError, "RelativePermeabilityModeler"):
+            await knot.process(pvt=_PVT, method="corey")

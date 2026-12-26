@@ -1,20 +1,8 @@
 """``FaultDetector`` — detect faults from a coherence-style attribute volume.
 
-Algorithm:
-    1. Receive a coherence / discontinuity attribute volume and a
-       ``coherence_threshold`` in [0, 1].
-    2. Validate that ``coherence_threshold`` is a numeric value in [0, 1].
-    3. Threshold the attribute volume: voxels below the threshold are
-       classified as fault indicators.
-    4. Return a binary fault-mask SegyVolume reference.
-
-Math:
-    Fault mask indicator for voxel :math:`i`:
-
-    $$F_i = \\mathbb{1}\\bigl[C_i < \\tau\\bigr]$$
-
-    where :math:`C_i` is the coherence value at voxel :math:`i` and
-    :math:`\\tau` is ``coherence_threshold``.
+Not implemented yet. This knot will: threshold a coherence attribute volume into a fault mask.
+``process()`` validates its inputs and then raises ``NotImplementedError``; no synthetic result
+is produced.
 
 References:
     - Bahorich, M.S. & Farmer, S.L. (1995). 3-D seismic discontinuity for
@@ -32,11 +20,11 @@ from typing import Any
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_oilgas.types.segy_volume import SegyVolume
+from pirn_oilgas.types.segy_payload import SegyPayload
 
 
 class FaultDetector(Knot):
-    """Threshold a coherence / discontinuity attribute to highlight faults."""
+    """Threshold a coherence / discontinuity attribute to highlight faults; not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -55,11 +43,11 @@ class FaultDetector(Knot):
 
     async def process(
         self,
-        attribute_volume: SegyVolume,
+        attribute_volume: SegyPayload,
         coherence_threshold: float,
         **_: Any,
-    ) -> SegyVolume:
-        """Threshold the coherence attribute volume at the configured level and return a fault-mask SegyVolume.
+    ) -> SegyPayload:
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             attribute_volume: Coherence or discontinuity attribute volume to threshold.
@@ -67,10 +55,18 @@ class FaultDetector(Knot):
                 are classified as faults.
 
         Returns:
-            SegyVolume representing the binary fault mask.
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            TypeError: If an input has the wrong type.
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         if not isinstance(coherence_threshold, (int, float)):
             raise TypeError("FaultDetector: coherence_threshold must be numeric")
         if not 0.0 <= coherence_threshold <= 1.0:
             raise ValueError("FaultDetector: coherence_threshold must lie in [0, 1]")
-        return SegyVolume(volume_id=f"{attribute_volume.volume_id}:faults")
+        raise NotImplementedError(
+            "FaultDetector: not implemented yet (thresholding the coherence samples into a fault "
+            "mask); no synthetic result is produced"
+        )

@@ -1,14 +1,8 @@
 """``EclipseSmspecParser`` — parse an Eclipse SMSPEC summary file.
 
-Algorithm:
-    1. Receive ``smspec_path`` and ``vector_name`` strings.
-    2. Validate that both are non-empty strings.
-    3. Open the Eclipse SMSPEC binary file via ``resfo.read`` and read the
-       KEYWORDS / WGNAMES / DIMENS keywords to locate the requested vector.
-    4. Derive ``sample_count`` from the DIMENS record (field index 0 = num
-       ministeps) and ``sample_interval_sec`` from the STARTDAT header if
-       present; fall back to 86400 s (daily) when absent.
-    5. Return a :class:`ScadaTimeSeries` keyed by ``eclipse:<vector_name>``.
+Not implemented yet. This knot will: read an Eclipse summary vector's time axis from the SMSPEC
+and UNSMRY files with ``resfo``. ``process()`` validates its inputs and then raises
+``NotImplementedError``; no synthetic result is produced.
 
 References:
     - Schlumberger (2014). *ECLIPSE Reservoir Simulation Software Reference
@@ -25,13 +19,12 @@ from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
-from pirn.core.optional_dependency import OptionalDependency
 
 from pirn_oilgas.types.scada_time_series import ScadaTimeSeries
 
 
 class EclipseSmspecParser(Knot):
-    """Parse an Eclipse SMSPEC binary into a :class:`ScadaTimeSeries` reference."""
+    """Parse an Eclipse SMSPEC binary into a :class:`ScadaTimeSeries` reference; not implemented yet, raises ``NotImplementedError``."""
 
     @staticmethod
     def _decode_keyword(raw_value: Any) -> str:
@@ -58,67 +51,28 @@ class EclipseSmspecParser(Knot):
         vector_name: str,
         **_: Any,
     ) -> ScadaTimeSeries:
-        """Parse the Eclipse SMSPEC file and return a ScadaTimeSeries for the named vector.
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             smspec_path: Non-empty path to the Eclipse SMSPEC binary file.
             vector_name: Non-empty Eclipse summary vector name (e.g. ``WOPR:W1``).
 
         Returns:
-            ScadaTimeSeries keyed by ``eclipse:{vector_name}``.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
-            ValueError: If smspec_path or vector_name is empty.
-            ImportError: If ``resfo`` is not installed (install ``pirn[oilgas]``).
+            ValueError: If an input value is out of range.
             FileNotFoundError: If the SMSPEC file does not exist.
-            KeyError: If vector_name is not found in the SMSPEC index.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         if not isinstance(smspec_path, str) or not smspec_path:
             raise ValueError("EclipseSmspecParser: smspec_path must be a non-empty string")
         if not isinstance(vector_name, str) or not vector_name:
             raise ValueError("EclipseSmspecParser: vector_name must be a non-empty string")
-
-        resfo = OptionalDependency.require("resfo", extra="oilgas", package="pirn-oilgas")
-
         if not os.path.isfile(smspec_path):
             raise FileNotFoundError(f"EclipseSmspecParser: SMSPEC file not found: {smspec_path}")
-
-        records: dict[str, Any] = {
-            EclipseSmspecParser._decode_keyword(kw).strip(): arr
-            for kw, arr in resfo.read(smspec_path)
-        }
-
-        # KEYWORDS holds the summary mnemonic (e.g. "WOPR"), WGNAMES the
-        # well/group qualifier (e.g. "WELL1"). Reconstruct the combined key.
-        keywords = [
-            EclipseSmspecParser._decode_keyword(k).strip() for k in records.get("KEYWORDS", [])
-        ]
-        wgnames = [
-            EclipseSmspecParser._decode_keyword(w).strip() for w in records.get("WGNAMES", [])
-        ]
-
-        # Build index: "MNEMONIC:WGNAME" → position (drop empty wgnames)
-        kw_part, wg_part = vector_name.split(":", 1) if ":" in vector_name else (vector_name, "")
-        found = False
-        for kw, wg in zip(keywords, wgnames, strict=False):
-            if kw == kw_part and (not wg_part or wg == wg_part):
-                found = True
-                break
-        if not found:
-            raise KeyError(
-                f"EclipseSmspecParser: vector '{vector_name}' not found in {smspec_path}"
-            )
-
-        # DIMENS[0] = number of summary vectors, DIMENS[1] = reserved,
-        # DIMENS[2] = number of ministep records stored in UNSMRY.
-        dimens = records.get("DIMENS", [])
-        sample_count = int(dimens[2]) if len(dimens) >= 3 else 0
-
-        # Daily output is the Eclipse default; STARTDAT does not encode interval.
-        sample_interval_sec = 86400.0
-
-        return ScadaTimeSeries(
-            sensor_id=f"eclipse:{vector_name}",
-            sample_count=sample_count,
-            sample_interval_sec=sample_interval_sec,
+        raise NotImplementedError(
+            "EclipseSmspecParser: not implemented yet (reading the SMSPEC and the matching UNSMRY "
+            "file with 'resfo' (pirn-oilgas[oilgas]) to recover the vector's sample count and time "
+            "axis); no synthetic result is produced"
         )

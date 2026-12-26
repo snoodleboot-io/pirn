@@ -45,14 +45,13 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 max_dogleg_deg_per_30m=0.0,
             )
 
-    async def test_returns_well_path(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(
-            current_path=_PATH,
-            target_x=100.0,
-            target_y=200.0,
-            target_z=2500.0,
-            max_dogleg_deg_per_30m=3.0,
-        )
-        assert isinstance(out, WellPath3D)
-        assert out.well_id == "W"
+        with self.assertRaisesRegex(NotImplementedError, "WellPath3D"):
+            await knot.process(
+                current_path=_PATH,
+                target_x=100.0,
+                target_y=200.0,
+                target_z=2500.0,
+                max_dogleg_deg_per_30m=3.0,
+            )

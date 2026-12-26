@@ -52,7 +52,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
             las = LasObjectStoreAssembler(
                 body=body,
                 well_id="W",
-                curves=("GR", "PHI_density"),
+                curves=("GR", "PHI_density", "SW_archie"),
                 depth_unit="m",
                 _config=KnotConfig(id="i"),
             )
@@ -69,3 +69,13 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         out = result.outputs["p"]
         assert isinstance(out, LASPayload)
         assert "K_timur" in out.data
+
+    async def test_rejects_payload_without_sw_curve(self) -> None:
+        k = PermeabilityEstimator.__new__(PermeabilityEstimator)
+        object.__setattr__(k, "_config", KnotConfig(id="x"))
+        payload = LASPayload(
+            metadata=LASFile(well_id="W", curves=("PHI_density",)),
+            data={"PHI_density": np.full(5, 0.2)},
+        )
+        with self.assertRaisesRegex(ValueError, "water-saturation"):
+            await k.process(payload=payload, method="timur")

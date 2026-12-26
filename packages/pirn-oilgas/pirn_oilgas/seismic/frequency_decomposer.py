@@ -1,19 +1,8 @@
 """``FrequencyDecomposer`` — decompose a volume into frequency sub-bands.
 
-Algorithm:
-    1. Receive a seismic volume and a sequence of positive centre frequencies
-       in Hz.
-    2. Validate that ``center_frequencies_hz`` is non-empty and every value is
-       a positive number.
-    3. For each centre frequency, apply a Morlet or Ricker wavelet band-pass
-       filter centred at that frequency.
-    4. Return one SegyVolume reference per centre frequency.
-
-Math:
-    Gaussian band-pass filter centred at :math:`f_0` (Hz) with bandwidth
-    :math:`\\sigma`:
-
-    $$H(f; f_0) = \\exp\\!\\left(-\\frac{(f - f_0)^2}{2\\sigma^2}\\right)$$
+Not implemented yet. This knot will: decompose a seismic volume into frequency-band sub-volumes.
+``process()`` validates its inputs and then raises ``NotImplementedError``; no synthetic result
+is produced.
 
 References:
     - Partyka, G., Gridley, J. & Lopez, J. (1999). Interpretational
@@ -31,11 +20,11 @@ from typing import Any
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_oilgas.types.segy_volume import SegyVolume
+from pirn_oilgas.types.segy_payload import SegyPayload
 
 
 class FrequencyDecomposer(Knot):
-    """Decompose a seismic volume into a configured set of frequency bands."""
+    """Decompose a seismic volume into a configured set of frequency bands; not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -54,11 +43,11 @@ class FrequencyDecomposer(Knot):
 
     async def process(
         self,
-        volume: SegyVolume,
+        volume: SegyPayload,
         center_frequencies_hz: Sequence[float],
         **_: Any,
-    ) -> tuple[SegyVolume, ...]:
-        """Decompose the seismic volume into frequency-band sub-volumes and return one SegyVolume per configured centre frequency.
+    ) -> tuple[SegyPayload, ...]:
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             volume: 3-D seismic volume to decompose into frequency bands.
@@ -66,7 +55,11 @@ class FrequencyDecomposer(Knot):
                 frequencies in Hz.
 
         Returns:
-            Tuple of SegyVolumes, one per configured centre frequency in Hz.
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         freq_tuple = tuple(center_frequencies_hz)
         if not freq_tuple:
@@ -74,6 +67,8 @@ class FrequencyDecomposer(Knot):
         for f in freq_tuple:
             if not isinstance(f, (int, float)) or f <= 0.0:
                 raise ValueError("FrequencyDecomposer: every centre frequency must be positive")
-        return tuple(
-            SegyVolume(volume_id=f"{volume.volume_id}:band_{float(f):.1f}hz") for f in freq_tuple
+        raise NotImplementedError(
+            "FrequencyDecomposer: not implemented yet (spectral decomposition (e.g. short-time "
+            "Fourier or continuous wavelet transform) over the trace samples); no synthetic result is"
+            " produced"
         )

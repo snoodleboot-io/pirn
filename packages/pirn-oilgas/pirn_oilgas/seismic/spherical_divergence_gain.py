@@ -68,6 +68,10 @@ class SphericalDivergenceGain(Knot):
 
         Returns:
             Dict with same structure as input with corrected samples.
+
+        Raises:
+            TypeError: If an input has the wrong type.
+            ValueError: If an input is out of range or a trace lacks ``two_way_time_ms``.
         """
         if not isinstance(velocity_m_s, (int, float)):
             raise TypeError("SphericalDivergenceGain: velocity_m_s must be numeric")
@@ -81,7 +85,11 @@ class SphericalDivergenceGain(Knot):
             raise TypeError("SphericalDivergenceGain: data must be a dict")
         corrected_traces: list[dict[str, Any]] = []
         for trace in data.get("traces", []):
-            twt_ms = float(trace.get("two_way_time_ms", 1.0) or 1.0)
+            if "two_way_time_ms" not in trace:
+                raise ValueError(
+                    "SphericalDivergenceGain: required field 'two_way_time_ms' missing from trace"
+                )
+            twt_ms = float(trace["two_way_time_ms"])
             twt_s = twt_ms / 1000.0
             gain = (float(velocity_m_s) * twt_s) ** float(t_power)
             samples = [s * gain for s in trace.get("samples", [])]

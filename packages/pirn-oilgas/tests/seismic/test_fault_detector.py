@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import unittest
 
+import numpy as np
 from pirn.core.knot_config import KnotConfig
 
 from pirn_oilgas.seismic.fault_detector import FaultDetector
+from pirn_oilgas.types.segy_payload import SegyPayload
 from pirn_oilgas.types.segy_volume import SegyVolume
 
-_VOLUME = SegyVolume(volume_id="vol")
+_VOLUME = SegyPayload(metadata=SegyVolume(volume_id="vol"), data=np.zeros((1, 1), dtype=np.float32))
 
 
 class TestProcess(unittest.IsolatedAsyncioTestCase):
@@ -30,8 +32,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, r"\[0, 1\]"):
             await knot.process(attribute_volume=_VOLUME, coherence_threshold=2.0)
 
-    async def test_returns_fault_volume(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(attribute_volume=_VOLUME, coherence_threshold=0.5)
-        assert isinstance(out, SegyVolume)
-        assert out.volume_id.endswith(":faults")
+        with self.assertRaisesRegex(NotImplementedError, "FaultDetector"):
+            await knot.process(attribute_volume=_VOLUME, coherence_threshold=0.5)

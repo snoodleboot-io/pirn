@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import unittest
 
+import numpy as np
 from pirn.core.knot_config import KnotConfig
 
 from pirn_oilgas.seismic.velocity_analyzer import VelocityAnalyzer
+from pirn_oilgas.types.segy_payload import SegyPayload
 from pirn_oilgas.types.segy_volume import SegyVolume
 
-_GATHER = SegyVolume(volume_id="vol")
+_GATHER = SegyPayload(metadata=SegyVolume(volume_id="vol"), data=np.zeros((1, 1), dtype=np.float32))
 
 
 class TestProcess(unittest.IsolatedAsyncioTestCase):
@@ -30,7 +32,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "positive"):
             await knot.process(gather=_GATHER, initial_velocity_m_s=-1.0)
 
-    async def test_returns_initial_velocity(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(gather=_GATHER, initial_velocity_m_s=2200.0)
-        assert out == 2200.0
+        with self.assertRaisesRegex(NotImplementedError, "VelocityAnalyzer"):
+            await knot.process(gather=_GATHER, initial_velocity_m_s=2200.0)

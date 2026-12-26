@@ -72,6 +72,10 @@ class ProductionAllocationEngine(Knot):
         Returns:
             List of dicts with ``well_id``, ``allocated_oil_bopd``,
             ``allocated_gas_mmscfd``, and ``allocated_water_bwpd``.
+
+        Raises:
+            ValueError: If ``allocation_method`` is unknown or a fluid's well-test
+                total is not positive.
         """
         if allocation_method not in self.valid_methods:
             raise ValueError(
@@ -81,9 +85,19 @@ class ProductionAllocationEngine(Knot):
         field_oil = float(field_totals.get("oil_bopd", 0.0))
         field_gas = float(field_totals.get("gas_mmscfd", 0.0))
         field_water = float(field_totals.get("water_bwpd", 0.0))
-        total_test_oil = sum(float(w.get("test_oil_bopd", 0.0)) for w in well_tests) or 1.0
-        total_test_gas = sum(float(w.get("test_gas_mmscfd", 0.0)) for w in well_tests) or 1.0
-        total_test_water = sum(float(w.get("test_water_bwpd", 0.0)) for w in well_tests) or 1.0
+        total_test_oil = sum(float(w.get("test_oil_bopd", 0.0)) for w in well_tests)
+        total_test_gas = sum(float(w.get("test_gas_mmscfd", 0.0)) for w in well_tests)
+        total_test_water = sum(float(w.get("test_water_bwpd", 0.0)) for w in well_tests)
+        for label, total in (
+            ("test_oil_bopd", total_test_oil),
+            ("test_gas_mmscfd", total_test_gas),
+            ("test_water_bwpd", total_test_water),
+        ):
+            if total <= 0.0:
+                raise ValueError(
+                    f"ProductionAllocationEngine: total {label} over the well tests must be "
+                    "positive; allocation over a zero total is undefined"
+                )
         results: list[dict[str, Any]] = []
         for w in well_tests:
             results.append(

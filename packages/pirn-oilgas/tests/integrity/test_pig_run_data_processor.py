@@ -27,8 +27,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "run_path"):
             await knot.process(pipeline_id="P1", run_path="")
 
-    async def test_returns_summary_dict(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(pipeline_id="P1", run_path="/x")
-        assert out["pipeline_id"] == "P1"
-        assert "feature_count" in out
+        with self.assertRaisesRegex(NotImplementedError, "PigRunDataProcessor"):
+            await knot.process(pipeline_id="P1", run_path="/x")

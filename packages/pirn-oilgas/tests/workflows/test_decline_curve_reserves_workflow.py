@@ -71,9 +71,11 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 trial_count=0,
             )
 
-    async def test_inner_pipeline_runs(self) -> None:
+    async def test_inner_pipeline_surfaces_not_implemented_leaf(self) -> None:
         with Tapestry() as t:
             self._make_knot()
         result = await t.run(RunRequest())
-        assert result.succeeded
-        assert "wf" in result.outputs
+        assert not result.succeeded
+        [failure] = result.exceptions
+        assert failure.knot_id == "wf"
+        assert "monte_carlo: NotImplementedError: MonteCarloSimulator" in failure.message

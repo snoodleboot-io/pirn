@@ -266,7 +266,6 @@ Geospatial and geodetic knots.
 | Knot | Description |
 |---|---|
 | `CoordinateSystemTransformer` | Transforms well coordinates between CRS (via pyproj) |
-| `WellLocationProjector` | Projects surface locations onto a survey grid |
 | `FieldBoundaryDefiner` | Defines field boundaries from well header locations |
 | `LeaseBlockGrouper` | Groups wells by government lease block |
 | `BoundaryProximityChecker` | Checks well proximity to lease/regulatory boundaries |
@@ -296,7 +295,6 @@ End-to-end `SubTapestry` workflows.
 |---|---|
 | `DeclineCurveReservesWorkflow` | Full reserves estimation: load production → fit decline → P10/P50/P90 reserves |
 | `FieldProductionReportingWorkflow` | Field-level production reporting: ingest → aggregate → KPI → export |
-| `SeismicToWellTieWorkflow` | Seismic-to-well tie: load SEG-Y + LAS → synthetic seismogram → cross-correlation |
 | `WellborePetrophysicsWorkflow` | Full petrophysical evaluation: load LAS → QC → porosity → saturation → net-pay |
 
 ---

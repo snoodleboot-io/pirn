@@ -4,8 +4,10 @@ Algorithm:
     1. Receive a LASPayload, a ``method`` string, formation water
        resistivity ``rw``, and Archie exponents ``a``, ``m``, ``n``.
     2. Validate that ``method`` is supported and all numeric inputs are
-       positive.
-    3. Apply the selected saturation model to the resistivity and porosity
+       positive. ``indonesia`` and ``waxman_smits`` raise ``NotImplementedError``;
+       they are not silently computed with another model.
+    3. Apply the selected saturation model (``archie`` or ``simandoux``; Simandoux
+       requires a ``VSH`` curve and the ``shale_resistivity`` input) to the resistivity and porosity
        curves in ``curve_data``.
     4. Return a LASPayload augmented with the computed water-saturation curve.
 
@@ -84,12 +86,12 @@ class WaterSaturationCalculator(Knot):
         phi: np.ndarray,
         rt: np.ndarray,
         vsh: np.ndarray,
+        rsh: float,
         tortuosity_factor: float,
         rw: float,
         cementation_exponent: float,
         saturation_exponent: float,
     ) -> np.ndarray:
-        rsh = 4.0
         phi_m = phi**cementation_exponent
         term = vsh / (2.0 * rsh)
         discriminant = np.maximum(
@@ -109,6 +111,7 @@ class WaterSaturationCalculator(Knot):
         payload: Knot,
         method: Knot | str,
         rw: Knot | float,
+        shale_resistivity: Knot | float | None = None,
         tortuosity_factor: Knot | float = 1.0,
         cementation_exponent: Knot | float = 2.0,
         saturation_exponent: Knot | float = 2.0,
@@ -119,6 +122,7 @@ class WaterSaturationCalculator(Knot):
             payload=payload,
             method=method,
             rw=rw,
+            shale_resistivity=shale_resistivity,
             tortuosity_factor=tortuosity_factor,
             cementation_exponent=cementation_exponent,
             saturation_exponent=saturation_exponent,
@@ -131,6 +135,7 @@ class WaterSaturationCalculator(Knot):
         payload: LASPayload,
         method: str,
         rw: float,
+        shale_resistivity: float | None = None,
         tortuosity_factor: float = 1.0,
         cementation_exponent: float = 2.0,
         saturation_exponent: float = 2.0,
@@ -143,17 +148,33 @@ class WaterSaturationCalculator(Knot):
             method: Saturation model; must be one of ``archie``,
                 ``simandoux``, ``indonesia``, or ``waxman_smits``.
             rw: Positive formation water resistivity (ohm·m).
+            shale_resistivity: Positive shale resistivity Rsh (ohm·m); required when
+                ``method`` is ``simandoux``, unused otherwise. No default.
             tortuosity_factor: Positive Archie tortuosity factor (default 1.0).
             cementation_exponent: Positive cementation exponent (default 2.0).
             saturation_exponent: Positive saturation exponent (default 2.0).
 
         Returns:
             LASPayload with a water-saturation curve named ``SW_{method}`` appended.
+
+        Raises:
+            TypeError: If a numeric input is not numeric.
+            ValueError: If ``method`` is unknown, a numeric input is not positive, or a
+                required curve (porosity, ``RT``, and ``VSH`` for simandoux) is missing, or
+                ``shale_resistivity`` is missing or not positive for simandoux.
+            NotImplementedError: If ``method`` is ``indonesia`` or ``waxman_smits``.
         """
         _valid_methods = frozenset({"archie", "simandoux", "indonesia", "waxman_smits"})
         if method not in _valid_methods:
             raise ValueError(
                 f"WaterSaturationCalculator: method must be one of {sorted(_valid_methods)}"
+            )
+        if method in ("indonesia", "waxman_smits"):
+            raise NotImplementedError(
+                f"WaterSaturationCalculator: method {method!r} is not implemented yet "
+                "(Indonesia needs Rsh and Vsh in the Poupon-Leveaux form; Waxman-Smits needs "
+                "cation-exchange capacity Qv); only 'archie' and 'simandoux' are available and "
+                "no other model is substituted for it"
             )
         for label, value in (
             ("rw", rw),
@@ -166,6 +187,17 @@ class WaterSaturationCalculator(Knot):
             if value <= 0.0:
                 raise ValueError(f"WaterSaturationCalculator: {label} must be positive")
 
+        rsh = 0.0  # only read by simandoux, which requires shale_resistivity below
+        if method == "simandoux":
+            if shale_resistivity is None:
+                raise ValueError(
+                    "WaterSaturationCalculator: shale_resistivity is required for simandoux"
+                )
+            if not isinstance(shale_resistivity, (int, float)):
+                raise TypeError("WaterSaturationCalculator: shale_resistivity must be numeric")
+            if shale_resistivity <= 0.0:
+                raise ValueError("WaterSaturationCalculator: shale_resistivity must be positive")
+            rsh = float(shale_resistivity)
         curve_data = payload.data
         phi = WaterSaturationCalculator._find_porosity_curve(curve_data)
 
@@ -174,9 +206,21 @@ class WaterSaturationCalculator(Knot):
         rt = curve_data["RT"]
 
         if method == "simandoux":
-            vsh = curve_data.get("VSH", np.zeros_like(phi))
+            if "VSH" not in curve_data:
+                raise ValueError(
+                    "WaterSaturationCalculator: 'VSH' curve required in curve_data for simandoux; "
+                    "run VshaleCalculator first"
+                )
+            vsh = curve_data["VSH"]
             sw = WaterSaturationCalculator._simandoux(
-                phi, rt, vsh, tortuosity_factor, rw, cementation_exponent, saturation_exponent
+                phi,
+                rt,
+                vsh,
+                rsh,
+                tortuosity_factor,
+                rw,
+                cementation_exponent,
+                saturation_exponent,
             )
         else:
             sw = WaterSaturationCalculator._archie(

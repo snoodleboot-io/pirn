@@ -1,25 +1,8 @@
-"""``MonteCarloSimulator`` — Monte-Carlo OOIP / reserves uncertainty stub.
+"""``MonteCarloSimulator`` — Monte-Carlo OOIP / reserves uncertainty simulation.
 
-Algorithm:
-    1. Receive a deterministic estimate, a positive ``trial_count``, and a
-       random ``seed``.
-    2. Validate that ``trial_count`` is a positive integer.
-    3. Sample uncertain input parameters (e.g. porosity, area) from configured
-       distributions.
-    4. Run ``trial_count`` forward simulations.
-    5. Return the P10, P50, and P90 percentile estimates.
-
-Math:
-    For each trial :math:`i`, draw input parameters :math:`\\theta_i` from
-    their prior distributions and compute the output:
-
-    $$Q_i = f(\\theta_i)$$
-
-    Percentile estimates:
-
-    $$P_{10} = \\text{quantile}(\\{Q_i\\}, 0.10), \\quad
-      P_{50} = \\text{quantile}(\\{Q_i\\}, 0.50), \\quad
-      P_{90} = \\text{quantile}(\\{Q_i\\}, 0.90)$$
+Not implemented yet. This knot will: run a Monte-Carlo simulation over input parameter
+distributions to produce P10/P50/P90 estimates. ``process()`` validates its inputs and then
+raises ``NotImplementedError``; no synthetic result is produced.
 
 References:
     - SPE-PRMS-2018, Petroleum Resources Management System (Section 4.3 —
@@ -30,20 +13,14 @@ References:
 
 from __future__ import annotations
 
-import asyncio
-from typing import Any, ClassVar
+from typing import Any
 
-import numpy as np
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 
 class MonteCarloSimulator(Knot):
-    """Run a Monte-Carlo simulation over a configured number of trials."""
-
-    # Lognormal spread representing typical reservoir parameter uncertainty
-    # (±30% coefficient of variation is a common industry default for P10/P90 range).
-    _lognormal_sigma: ClassVar[float] = 0.3
+    """Run a Monte-Carlo simulation over a configured number of trials; not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -69,7 +46,7 @@ class MonteCarloSimulator(Knot):
         seed: int = 0,
         **_: Any,
     ) -> dict[str, float]:
-        """Run the Monte-Carlo simulation and return P10, P50, and P90 estimates.
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             deterministic_estimate: Central deterministic value around which
@@ -78,29 +55,19 @@ class MonteCarloSimulator(Knot):
             seed: Integer random seed for reproducibility (default 0).
 
         Returns:
-            Dict with keys ``p10``, ``p50``, ``p90``, and ``trial_count``.
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            TypeError: If an input has the wrong type.
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         if not isinstance(trial_count, int) or trial_count <= 0:
             raise ValueError("MonteCarloSimulator: trial_count must be a positive integer")
         if not isinstance(seed, int):
             raise TypeError("MonteCarloSimulator: seed must be an integer")
-
-        base = float(deterministic_estimate)
-        return await asyncio.to_thread(self._run, base, trial_count, seed)
-
-    @staticmethod
-    def _run(base: float, trial_count: int, seed: int) -> dict[str, float]:
-        rng = np.random.default_rng(seed)
-        # Lognormal distribution centred on the deterministic estimate with
-        # MonteCarloSimulator._lognormal_sigma capturing typical volumetric parameter spread.
-        trials = rng.lognormal(
-            mean=np.log(max(base, 1e-9)),
-            sigma=MonteCarloSimulator._lognormal_sigma,
-            size=trial_count,
+        raise NotImplementedError(
+            "MonteCarloSimulator: not implemented yet (sampling needs per-parameter input "
+            "distributions (e.g. area, thickness, porosity), not a single point estimate with an "
+            "assumed spread); no synthetic result is produced"
         )
-        return {
-            "p10": float(np.percentile(trials, 10)),
-            "p50": float(np.percentile(trials, 50)),
-            "p90": float(np.percentile(trials, 90)),
-            "trial_count": float(trial_count),
-        }

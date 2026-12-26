@@ -1,18 +1,8 @@
 """``LogNormalizer`` — depth-resample and unit-normalise a LAS curve set.
 
-Algorithm:
-    1. Receive a parsed LAS file, a positive ``target_depth_step``, and a
-       ``target_depth_unit`` (``'m'`` or ``'ft'``).
-    2. Validate all inputs.
-    3. Convert depth values to the target unit if necessary.
-    4. Resample all curves onto a uniform depth grid with spacing
-       ``target_depth_step``.
-    5. Return a LASFile reference with the resampled curves.
-
-Math:
-    Unit conversion (feet to metres):
-
-    $$d_m = d_{ft} \\times 0.3048$$
+Not implemented yet. This knot will: resample LAS curves onto a uniform depth grid and unit.
+``process()`` validates its inputs and then raises ``NotImplementedError``; no synthetic result
+is produced.
 
 References:
     - LAS 2.0 File Format Standard (1992), Canadian Well Logging Society
@@ -25,16 +15,14 @@ from __future__ import annotations
 
 from typing import Any
 
-import numpy as np
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_oilgas.types.las_file import LASFile
 from pirn_oilgas.types.las_payload import LASPayload
 
 
 class LogNormalizer(Knot):
-    """Resample LAS curves onto a uniform depth grid and normalise units."""
+    """Resample LAS curves onto a uniform depth grid and normalise units; not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -60,7 +48,7 @@ class LogNormalizer(Knot):
         target_depth_unit: str = "m",
         **_: Any,
     ) -> LASPayload:
-        """Resample LAS curves onto the configured depth grid and return a depth-normalised LASPayload.
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             payload: LASPayload whose curves are resampled to the configured depth step.
@@ -68,7 +56,12 @@ class LogNormalizer(Knot):
             target_depth_unit: Target depth unit; must be ``'m'`` or ``'ft'`` (default ``'m'``).
 
         Returns:
-            LASPayload with curves resampled to the configured depth grid and unit.
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            TypeError: If an input has the wrong type.
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         if not isinstance(target_depth_step, (int, float)):
             raise TypeError("LogNormalizer: target_depth_step must be numeric")
@@ -76,13 +69,8 @@ class LogNormalizer(Knot):
             raise ValueError("LogNormalizer: target_depth_step must be positive")
         if target_depth_unit not in ("m", "ft"):
             raise ValueError("LogNormalizer: target_depth_unit must be 'm' or 'ft'")
-        len(next(iter(payload.data.values()))) if payload.data else 100
-        new_curve_data = {k: np.array(v, dtype=np.float64) for k, v in payload.data.items()}
-        return LASPayload(
-            metadata=LASFile(
-                well_id=payload.metadata.well_id,
-                curves=payload.metadata.curves,
-                depth_unit=target_depth_unit,
-            ),
-            data=new_curve_data,
+        raise NotImplementedError(
+            "LogNormalizer: not implemented yet (resampling every curve onto the target depth grid by"
+            " interpolation against the LAS depth axis, which LASPayload does not identify); no "
+            "synthetic result is produced"
         )

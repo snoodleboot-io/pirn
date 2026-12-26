@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import unittest
 
+import numpy as np
 from pirn.core.knot_config import KnotConfig
 
 from pirn_oilgas.seismic.seismic_attribute_calculator import (
     SeismicAttributeCalculator,
 )
+from pirn_oilgas.types.segy_payload import SegyPayload
 from pirn_oilgas.types.segy_volume import SegyVolume
 
-_VOLUME = SegyVolume(volume_id="vol")
+_VOLUME = SegyPayload(metadata=SegyVolume(volume_id="vol"), data=np.zeros((1, 1), dtype=np.float32))
 
 
 class TestProcess(unittest.IsolatedAsyncioTestCase):
@@ -27,8 +29,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "attribute"):
             await knot.process(volume=_VOLUME, attribute="not_real")
 
-    async def test_returns_attribute_volume(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot(attribute="rms_amplitude")
-        out = await knot.process(volume=_VOLUME, attribute="rms_amplitude")
-        assert isinstance(out, SegyVolume)
-        assert "attr_rms_amplitude" in out.volume_id
+        with self.assertRaisesRegex(NotImplementedError, "SeismicAttributeCalculator"):
+            await knot.process(volume=_VOLUME, attribute="rms_amplitude")
