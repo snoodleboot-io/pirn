@@ -8,8 +8,11 @@ import unittest
 
 import pytest
 
-if importlib.util.find_spec("pydub") is None:
-    raise unittest.SkipTest("pydub not installed")
+# pydub imports the stdlib audioop (removed in Python 3.13) or its pyaudioop backport.
+if importlib.util.find_spec("pydub") is None or (
+    importlib.util.find_spec("audioop") is None and importlib.util.find_spec("pyaudioop") is None
+):
+    raise unittest.SkipTest("pydub or its audioop dependency not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
