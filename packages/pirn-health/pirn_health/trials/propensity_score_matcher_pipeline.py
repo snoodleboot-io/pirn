@@ -31,6 +31,7 @@ References:
 from __future__ import annotations
 
 import asyncio
+from bisect import bisect_left
 from collections.abc import Sequence
 from typing import Any, SupportsFloat, SupportsIndex
 
@@ -139,6 +140,69 @@ class PropensityScoreMatcherPipeline(Knot):
         return float(mean_diff / np.sqrt(pooled_var))
 
     @staticmethod
+    def _take_nearest(
+        sorted_ps: list[float],
+        sorted_idx: list[int],
+        ps_treated: float,
+        caliper: float,
+        matching_ratio: int,
+    ) -> list[int]:
+        """Remove and return the ``matching_ratio`` unused controls nearest ``ps_treated``.
+
+        ``sorted_ps`` / ``sorted_idx`` hold the unused controls ordered by
+        ``(propensity, cohort index)``. Candidates are those within ``caliper``; they are
+        returned ordered by ``(distance, cohort index)``, the order a stable sort of the
+        controls in cohort order by distance gives. The search walks outward from the
+        treated record's insertion point, so it touches only the chosen controls and the
+        first out-of-caliper neighbour on each side.
+        """
+        control_count = len(sorted_ps)
+        right = bisect_left(sorted_ps, ps_treated)
+        # The left side holds propensities below ps_treated, walked nearest-first one run of
+        # equal propensities at a time; each run is taken in ascending cohort index.
+        left_boundary = right
+        left_pos = 0
+        left_end = -1
+        left_open = True
+        right_open = True
+        chosen_positions: list[int] = []
+        while len(chosen_positions) < matching_ratio:
+            if left_open and left_pos > left_end:
+                if left_boundary == 0:
+                    left_open = False
+                else:
+                    left_end = left_boundary - 1
+                    left_pos = bisect_left(sorted_ps, sorted_ps[left_end], 0, left_end + 1)
+                    left_boundary = left_pos
+            left_key: tuple[float, int] | None = None
+            if left_open:
+                left_dist = abs(sorted_ps[left_pos] - ps_treated)
+                if left_dist <= caliper:
+                    left_key = (left_dist, sorted_idx[left_pos])
+                else:
+                    left_open = False
+            right_key: tuple[float, int] | None = None
+            if right_open and right < control_count:
+                right_dist = abs(sorted_ps[right] - ps_treated)
+                if right_dist <= caliper:
+                    right_key = (right_dist, sorted_idx[right])
+                else:
+                    right_open = False
+            if left_key is None and right_key is None:
+                break
+            if right_key is None or (left_key is not None and left_key < right_key):
+                chosen_positions.append(left_pos)
+                left_pos += 1
+            else:
+                chosen_positions.append(right)
+                right += 1
+        chosen = [sorted_idx[position] for position in chosen_positions]
+        for position in sorted(chosen_positions, reverse=True):
+            del sorted_ps[position]
+            del sorted_idx[position]
+        return chosen
+
+    @staticmethod
     def _run_psm(
         cohort: list[dict[str, Any]],
         treatment_col: str,
@@ -195,16 +259,17 @@ class PropensityScoreMatcherPipeline(Knot):
         matched_pairs: list[dict[str, Any]] = []
         n_matched = 0
 
+        # Controls sorted once by (propensity, cohort index); matched controls are deleted from
+        # these parallel lists, so each treated record only searches its caliper window.
+        ordered_controls = sorted(control_idx, key=lambda ctrl: (ps[ctrl], ctrl))
+        sorted_ps: list[float] = [float(ps[ctrl]) for ctrl in ordered_controls]
+        sorted_idx: list[int] = ordered_controls
+
         for treated_cohort_index in treated_idx:
-            ps_treated = ps[treated_cohort_index]
-            candidates = [
-                ctrl_cohort_index
-                for ctrl_cohort_index in control_idx
-                if ctrl_cohort_index not in used_controls
-                and abs(ps[ctrl_cohort_index] - ps_treated) <= caliper
-            ]
-            candidates.sort(key=lambda ctrl_cohort_index: abs(ps[ctrl_cohort_index] - ps_treated))
-            chosen = candidates[:matching_ratio]
+            ps_treated = float(ps[treated_cohort_index])
+            chosen = PropensityScoreMatcherPipeline._take_nearest(
+                sorted_ps, sorted_idx, ps_treated, caliper, matching_ratio
+            )
             if not chosen:
                 continue
             matched_pairs.append(

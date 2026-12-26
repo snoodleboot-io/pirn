@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from pirn_signal.nonlinear._chebyshev_match_count import ChebyshevMatchCount
+
 
 class SampleEntropy:
     """Sample entropy (SampEn) shared by ``pirn_signal.nonlinear`` knots."""
@@ -32,15 +34,8 @@ class SampleEntropy:
     @staticmethod
     def _match_count(signal_array: np.ndarray, m_val: int, tolerance: float) -> int:
         """Count template matches of length ``m_val`` (excluding self-matches)."""
-        signal_length = len(signal_array)
-        count = 0
-        for template_idx in range(signal_length - m_val):
-            template = signal_array[template_idx : template_idx + m_val]
-            for compare_idx in range(signal_length - m_val):
-                if (
-                    template_idx != compare_idx
-                    and np.max(np.abs(signal_array[compare_idx : compare_idx + m_val] - template))
-                    < tolerance
-                ):
-                    count += 1
-        return count
+        n_templates = len(signal_array) - m_val
+        counts = ChebyshevMatchCount.per_template(
+            signal_array, m_val, n_templates, tolerance, inclusive=False, exclude_self=True
+        )
+        return int(counts.sum())

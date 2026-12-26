@@ -202,14 +202,9 @@ class ARModelEstimator(Knot):
             lpc_coeffs = ARModelEstimator._levinson_durbin(signal_array, order)
             # The prediction polynomial is [1, a1, a2, ...]; negate to get AR coefficients
             ar_coeffs = [-float(c) for c in lpc_coeffs[1:]]
-            residual = signal_array.copy()
-            for sample_idx in range(order, len(signal_array)):
-                pred = sum(
-                    ar_coeffs[lag_idx] * signal_array[sample_idx - lag_idx - 1]
-                    for lag_idx in range(order)
-                )
-                residual[sample_idx] = signal_array[sample_idx] - pred
-            var = float(np.var(residual[order:]))
+            # pred[n] = sum_k ar_coeffs[k] * x[n - k - 1], i.e. a FIR filter with a one-sample delay.
+            predicted = np.convolve(signal_array, np.array([0.0, *ar_coeffs]))[: len(signal_array)]
+            var = float(np.var(signal_array[order:] - predicted[order:]))
             return ar_coeffs, var
 
         # ols
