@@ -1,9 +1,9 @@
 """``FunctionalConnectivityExtractor`` — extract functional connectivity matrix from resting-state fMRI.
 
 Algorithm:
-    1. Receive bold_timeseries dict, atlas, connectivity_measure, confound_strategy strings.
-    2. Validate atlas is non-empty, connectivity_measure is one of correlation/partial_correlation/tangent.
-    3. Validate confound_strategy is one of none/simple/full.
+    1. Receive bold_timeseries dict, connectivity_measure, confound_strategy strings.
+    2. Validate connectivity_measure is one of correlation/partial_correlation/tangent (tangent is not implemented).
+    3. Validate confound_strategy is one of none/simple/full (only none is implemented).
     4. Validate bold_timeseries is a dict.
     5. Compute pairwise connectivity between ROI timeseries and return the matrix.
 
@@ -39,7 +39,6 @@ class FunctionalConnectivityExtractor(Knot):
         self,
         *,
         bold_timeseries: Knot | dict[str, Any],
-        atlas: Knot | str,
         connectivity_measure: Knot | str,
         confound_strategy: Knot | str,
         _config: KnotConfig,
@@ -47,7 +46,6 @@ class FunctionalConnectivityExtractor(Knot):
     ) -> None:
         super().__init__(
             bold_timeseries=bold_timeseries,
-            atlas=atlas,
             connectivity_measure=connectivity_measure,
             confound_strategy=confound_strategy,
             _config=_config,
@@ -57,7 +55,6 @@ class FunctionalConnectivityExtractor(Knot):
     async def process(
         self,
         bold_timeseries: dict[str, Any],
-        atlas: str,
         connectivity_measure: str,
         confound_strategy: str,
         **_: Any,
@@ -67,7 +64,6 @@ class FunctionalConnectivityExtractor(Knot):
         Args:
             bold_timeseries: Dict with ``roi_timeseries`` (dict[str, list[float]]),
                 ``n_timepoints`` (int), and ``tr_sec`` (float).
-            atlas: Non-empty atlas identifier string.
             connectivity_measure: One of correlation, partial_correlation, tangent.
             confound_strategy: One of none, simple, full.
 
@@ -76,12 +72,12 @@ class FunctionalConnectivityExtractor(Knot):
 
         Raises:
             TypeError: If bold_timeseries is not a dict.
-            ValueError: If atlas is empty or measure/strategy are invalid.
+            ValueError: If measure/strategy are invalid.
+            NotImplementedError: If connectivity_measure is ``tangent`` or confound_strategy
+                is not ``none``.
         """
         if not isinstance(bold_timeseries, dict):
             raise TypeError("FunctionalConnectivityExtractor: bold_timeseries must be a dict")
-        if not isinstance(atlas, str) or not atlas:
-            raise ValueError("FunctionalConnectivityExtractor: atlas must be non-empty")
         if (
             not isinstance(connectivity_measure, str)
             or connectivity_measure not in self._valid_measures
@@ -97,6 +93,20 @@ class FunctionalConnectivityExtractor(Knot):
             raise ValueError(
                 f"FunctionalConnectivityExtractor: confound_strategy must be one of "
                 f"{sorted(self._valid_strategies)}"
+            )
+        if connectivity_measure == "tangent":
+            raise NotImplementedError(
+                "FunctionalConnectivityExtractor: measure 'tangent' is not implemented (real "
+                "implementation needs tangent-space connectivity, for example nilearn "
+                "ConnectivityMeasure); correlation and partial_correlation are available and no "
+                "other measure is substituted"
+            )
+        if confound_strategy != "none":
+            raise NotImplementedError(
+                f"FunctionalConnectivityExtractor: confound_strategy {confound_strategy!r} is not "
+                "implemented (real implementation needs confound regression, for example nilearn "
+                "signal.clean); only 'none' is available and the confounds are never silently "
+                "left in"
             )
         roi_timeseries: dict[str, list[float]] = bold_timeseries.get("roi_timeseries", {})
         matrix, roi_labels = await asyncio.to_thread(

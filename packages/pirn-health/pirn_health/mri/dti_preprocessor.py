@@ -1,20 +1,11 @@
 """``DTIPreprocessor`` — preprocess diffusion tensor imaging data.
 
-Algorithm:
-    1. Receive dwi_data, bvec_file, bval_file dicts, eddy_correct bool, denoise bool.
-    2. Validate all three data arguments are dicts.
-    3. If denoise, apply MP-PCA or Gibbs ringing correction.
-    4. If eddy_correct, apply eddy current and motion correction.
-    5. Return the preprocessed DWI metadata dict.
+Not implemented yet. It will denoise (MP-PCA) and eddy-correct the diffusion
+data and write the preprocessed DWI file. ``process()`` validates its inputs
+and then raises ``NotImplementedError``; no synthetic result is produced.
 
-Math:
-    MP-PCA denoising via Marchenko-Pastur noise floor threshold on singular values:
-
-    sigma^2_noise ≈ median(s_i)^2 / n_directions
-
-    threshold = sigma^2_noise * (1 + sqrt(n_voxels / n_directions))^2
-
-    Singular values s_i below the threshold are zeroed to suppress Rician noise.
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - Veraart et al. (2016) Denoising of diffusion MRI using random matrix theory.
@@ -30,7 +21,7 @@ from pirn.core.knot_config import KnotConfig
 
 
 class DTIPreprocessor(Knot):
-    """Preprocess DTI data: denoise, eddy correction, brain extraction."""
+    """Preprocess DTI data: denoise, eddy correction, brain extraction. Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -72,11 +63,11 @@ class DTIPreprocessor(Knot):
             denoise: Whether to apply MP-PCA denoising.
 
         Returns:
-            Dict with ``preprocessed_dwi_path``, ``n_directions``,
-            ``b_values``, and ``motion_outliers``.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             TypeError: If any data argument is not a dict or flags are not bools.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         if not isinstance(dwi_data, dict):
             raise TypeError("DTIPreprocessor: dwi_data must be a dict")
@@ -89,64 +80,8 @@ class DTIPreprocessor(Knot):
         if not isinstance(denoise, bool):
             raise TypeError("DTIPreprocessor: denoise must be a bool")
 
-        import numpy as np
-
-        b_values: list[float] = [float(v) for v in bval_file.get("bvals", [])]
-        bvecs: list[list[float]] = bval_file.get("bvecs", []) or bvec_file.get("bvecs", [])
-        n_directions = len(b_values) or len(bvecs)
-
-        # Voxel data: optional 2D array (n_voxels x n_directions)
-        raw: list[list[float]] | None = dwi_data.get("voxels")
-        motion_outliers: list[int] = []
-
-        if raw is not None and len(raw) > 0:
-            data = np.asarray(raw, dtype=np.float64)
-
-            if denoise:
-                # MP-PCA denoising: threshold singular values below the
-                # Marchenko-Pastur noise floor estimate.
-                if data.ndim == 2 and data.shape[1] > 1:
-                    left_singular, singular_values, right_singular = np.linalg.svd(
-                        data, full_matrices=False
-                    )
-                    n_voxels, n_directions_svd = data.shape
-                    sigma_sq = float(np.median(singular_values) ** 2 / n_directions_svd)
-                    mp_threshold = sigma_sq * (1.0 + np.sqrt(n_voxels / n_directions_svd)) ** 2
-                    singular_denoised = np.where(
-                        singular_values**2 > mp_threshold, singular_values, 0.0
-                    )
-                    data = left_singular @ np.diag(singular_denoised) @ right_singular
-
-            if eddy_correct and data.shape[1] > 1 if data.ndim == 2 else False:
-                # Flag volumes with variance > 2 std above mean as motion outliers
-                vol_vars = np.var(data, axis=0)
-                mean_var = float(np.mean(vol_vars))
-                std_var = float(np.std(vol_vars))
-                motion_outliers = [
-                    int(vol_index)
-                    for vol_index, vol_variance in enumerate(vol_vars)
-                    if vol_variance > mean_var + 2 * std_var
-                ]
-
-        dwi_path = dwi_data.get("path", "preprocessed_dwi.nii.gz")
-        suffix = (
-            "_denoised_eddy"
-            if denoise and eddy_correct
-            else "_denoised"
-            if denoise
-            else "_eddy"
-            if eddy_correct
-            else ""
+        raise NotImplementedError(
+            "DTIPreprocessor: real implementation needs MP-PCA denoising and eddy/motion "
+            "correction (dipy or FSL eddy) writing the preprocessed DWI; no synthetic result is "
+            "produced"
         )
-        preprocessed_path = (
-            str(dwi_path).replace(".nii.gz", f"{suffix}.nii.gz")
-            if dwi_path
-            else f"preprocessed_dwi{suffix}.nii.gz"
-        )
-
-        return {
-            "preprocessed_dwi_path": preprocessed_path,
-            "n_directions": n_directions,
-            "b_values": b_values,
-            "motion_outliers": motion_outliers,
-        }

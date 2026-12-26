@@ -65,3 +65,23 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
             )
         assert isinstance(out, Mapping)
         assert set(out.keys()) == {1, 2}
+
+
+class TestMissingLabel(unittest.IsolatedAsyncioTestCase):
+    async def test_label_without_voxels_raises(self) -> None:
+        knot = RegionOfInterestExtractor(
+            nifti_path="x.nii", atlas_label_path="a.nii", roi_labels=[9], _config=_CFG
+        )
+        mock_img = MagicMock()
+        mock_img.get_fdata.return_value = np.array([[[1.0, 2.0], [3.0, 4.0]]])
+        mock_atlas = MagicMock()
+        mock_atlas.get_fdata.return_value = np.array([[[1, 2], [1, 2]]])
+        mock_nib = MagicMock()
+        mock_nib.load.side_effect = [mock_img, mock_atlas]
+        with patch.object(
+            OptionalDependency,
+            "require",
+            side_effect=lambda module, **_: {"nibabel": mock_nib}[module],
+        ):
+            with self.assertRaisesRegex(ValueError, "label 9 has no voxels"):
+                await knot.process(nifti_path="x.nii", atlas_label_path="a.nii", roi_labels=[9])

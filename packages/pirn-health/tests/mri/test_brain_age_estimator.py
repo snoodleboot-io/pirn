@@ -42,12 +42,9 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "reference_population"):
             await knot.process(mri_features=_FEATURES, model_name="v1", reference_population="hcp")
 
-    async def test_returns_dict(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         knot = _make_knot()
-        out = await knot.process(
-            mri_features=_FEATURES, model_name="brain_age_v1", reference_population="ukbiobank"
-        )
-        assert isinstance(out, dict)
-        assert "predicted_brain_age" in out
-        assert "brain_age_gap" in out
-        assert "confidence_interval" in out
+        with self.assertRaisesRegex(NotImplementedError, "BrainAgeEstimator"):
+            await knot.process(
+                mri_features=_FEATURES, model_name="brain_age_v1", reference_population="ukbiobank"
+            )

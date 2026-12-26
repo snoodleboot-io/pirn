@@ -275,7 +275,7 @@ Passing `raw_bytes` directly to a downstream knot bypasses all PHI redaction. Al
 - **pydicom 3.x rename.** `pydicom>=3` renamed `write_like_original` to `enforce_file_format`. `DicomFormat` handles both transparently; do not pass either kwarg manually.
 - **defusedxml for XML formats.** `FhirXmlFormat` and `CdaXmlFormat` use `defusedxml` for safe parsing. Do not replace the parser with standard `xml.etree` in subclasses — doing so reintroduces XXE and billion-laughs attack surface.
 - **pybids is optional.** `BidsDatasetFormat` degrades silently to plain zip extraction when `pybids` is not installed. BIDS-level validation (entity keys, suffix rules, dataset_description.json) is skipped. Install `pybids` explicitly if validation matters.
-- **Sub-domain knots are importable stubs.** Heavy vendor SDKs (`pydicom`, `mne`, `nibabel`, `pyfaidx`, `pysam`, `fhir.resources`) are not imported at package load time. The `pirn_health.*` knot classes are importable without the extra installed, but calling `process()` will fail at runtime if the underlying SDK is missing.
+- **Sub-domain knots import without the SDKs.** Heavy vendor SDKs (`pydicom`, `mne`, `nibabel`, `pyfaidx`, `pysam`, `fhir.resources`) are not imported at package load time. The `pirn_health.*` knot classes are importable without the extra installed, but calling `process()` will fail at runtime if the underlying SDK is missing. Knots whose algorithm is not implemented yet (listed in each sub-domain `AGENTIC_USE.md`) validate their inputs and then raise `NotImplementedError`; they never return a made-up result.
 
 ---
 

@@ -1,12 +1,12 @@
 """``BIDSConverter`` — convert DICOM or NIfTI files to BIDS format.
 
-Algorithm:
-    1. Receive input_data dict, output_dir, modality, and subject_id strings.
-    2. Validate output_dir and subject_id are non-empty strings.
-    3. Validate modality is one of T1w/T2w/BOLD/DWI/FLAIR.
-    4. Validate input_data is a dict.
-    5. Construct BIDS path and return output metadata dict.
+Not implemented yet. It will convert the input to BIDS and write the NIfTI
+and JSON sidecar files under ``output_dir``. ``process()`` validates its
+inputs and then raises ``NotImplementedError``; no synthetic result is
+produced.
 
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - BIDS specification: https://bids-specification.readthedocs.io/
@@ -22,7 +22,7 @@ from pirn.core.knot_config import KnotConfig
 
 
 class BIDSConverter(Knot):
-    """Convert DICOM or NIfTI files to BIDS (Brain Imaging Data Structure) format."""
+    """Convert DICOM or NIfTI files to BIDS (Brain Imaging Data Structure) format. Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -60,11 +60,12 @@ class BIDSConverter(Knot):
             subject_id: Non-empty BIDS subject identifier string.
 
         Returns:
-            Dict with ``bids_path``, ``subject_id``, ``modality``, and ``session_id``.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             TypeError: If input_data is not a dict.
             ValueError: If output_dir or subject_id is empty, or modality is invalid.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         if not isinstance(input_data, dict):
             raise TypeError("BIDSConverter: input_data must be a dict")
@@ -75,30 +76,8 @@ class BIDSConverter(Knot):
             raise ValueError(f"BIDSConverter: modality must be one of {sorted(valid_modalities)}")
         if not isinstance(subject_id, str) or not subject_id:
             raise ValueError("BIDSConverter: subject_id must be non-empty")
-        metadata: dict[str, Any] = input_data.get("metadata", {}) or {}
-        session = str(metadata.get("session", "01")).zfill(2)
-
-        # BIDS datatype directory and filename suffix per modality
-        datatype_map = {
-            "T1w": ("anat", "T1w"),
-            "T2w": ("anat", "T2w"),
-            "FLAIR": ("anat", "FLAIR"),
-            "BOLD": ("func", "task-rest_bold"),
-            "DWI": ("dwi", "dwi"),
-        }
-        datatype, suffix = datatype_map[modality]
-
-        bids_root = f"sub-{subject_id}/ses-{session}/{datatype}"
-        filename = f"sub-{subject_id}_ses-{session}_{suffix}.nii.gz"
-        bids_path = f"{output_dir}/{bids_root}/{filename}"
-
-        sidecar = f"{output_dir}/{bids_root}/sub-{subject_id}_ses-{session}_{suffix}.json"
-
-        return {
-            "bids_path": bids_path,
-            "sidecar_path": sidecar,
-            "subject_id": subject_id,
-            "session_id": session,
-            "modality": modality,
-            "datatype": datatype,
-        }
+        raise NotImplementedError(
+            "BIDSConverter: real implementation needs conversion and writing of the BIDS-layout "
+            "NIfTI and JSON sidecar files (for example dcm2bids or pybids); no synthetic result "
+            "is produced"
+        )

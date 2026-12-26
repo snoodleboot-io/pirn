@@ -1,15 +1,19 @@
-"""``SleepStageClassifier`` — classify 30-second PSG epochs into sleep stages (W, N1, N2, N3, REM).
+"""``SleepStageClassifier`` — classify 30-second PSG epochs into sleep stages (W, N1, N2, N3).
+
+A rule-based classifier using fixed relative band-power thresholds (Welch
+delta, theta and alpha power on the first channel). It never emits REM and is
+not a validated sleep scorer; ``channels`` is validated but not used.
 
 Algorithm:
     1. Receive a HealthSignalPayload, epoch_duration_sec int, and channels tuple.
     2. Validate types and that epoch_duration_sec == 30 and channels is non-empty.
     3. Segment the signal into 30-second epochs.
-    4. For each epoch, compute band power (delta/theta/alpha/beta/gamma) via scipy.signal.welch.
-    5. Classify each epoch using heuristic thresholds:
-       - High delta power → N3 (deep sleep)
-       - High theta power → N1/N2
-       - High alpha power → Wake
-       - Otherwise → N2
+    4. For each epoch, compute delta, theta and alpha band power via scipy.signal.welch.
+    5. Classify each epoch from relative power over delta + theta + alpha:
+       - delta > 0.5 → N3
+       - alpha > 0.4 → W
+       - theta > 0.35 → N1
+       - otherwise → N2
     6. Return dict with epoch_stages, hypnogram, stage_labels, total_epochs, sleep_efficiency_pct.
 
 Math:
@@ -34,7 +38,7 @@ from pirn_health.types.health_signal_payload import HealthSignalPayload
 
 
 class SleepStageClassifier(Knot):
-    """Classify 30-second PSG epochs into sleep stages (W, N1, N2, N3, REM)."""
+    """Classify 30-second PSG epochs into W/N1/N2/N3 with fixed band-power thresholds (no REM)."""
 
     _valid_stages: ClassVar[frozenset[str]] = frozenset({"W", "N1", "N2", "N3", "REM"})
 

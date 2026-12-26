@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import unittest
-from collections.abc import Mapping
 
 from pirn.core.knot_config import KnotConfig
 
@@ -25,9 +24,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "ClinicalRecord"):
             await _KNOT.process(records=["x"])  # pyright: ignore[reportArgumentType]  # wrong element type on purpose: guard must reject it
 
-    async def test_returns_per_patient_score_mapping(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         records = (ClinicalRecord(patient_id="P1", observation_codes=("A", "B", "C")),)
-        out = await _KNOT.process(records=records)
-        assert isinstance(out, Mapping)
-        assert "P1" in out
-        assert 0.0 <= out["P1"] <= 1.0
+        with self.assertRaisesRegex(NotImplementedError, "ReadmissionRiskScorer"):
+            await _KNOT.process(records=records)

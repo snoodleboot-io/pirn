@@ -65,13 +65,20 @@ class ECGRPeakDetector(Knot):
 
         Raises:
             TypeError: If signal is not a HealthSignalPayload.
-            ValueError: If method is not one of the supported options.
+            ValueError: If method is not one of pan_tompkins/neurokit/elgendi.
+            NotImplementedError: If method is ``neurokit`` or ``elgendi``.
         """
         if not isinstance(signal, HealthSignalPayload):
             raise TypeError("ECGRPeakDetector: signal must be a HealthSignalPayload")
         if method not in ("pan_tompkins", "neurokit", "elgendi"):
             raise ValueError(
                 "ECGRPeakDetector: method must be one of pan_tompkins/neurokit/elgendi"
+            )
+        if method != "pan_tompkins":
+            raise NotImplementedError(
+                f"ECGRPeakDetector: method {method!r} is not implemented (only 'pan_tompkins' is; "
+                "real implementation needs the neurokit2 / Elgendi detectors); no other method's "
+                "result is substituted"
             )
         ecg = signal.data if signal.data.ndim == 1 else signal.data[0]
         fs = signal.metadata.sample_rate_hz

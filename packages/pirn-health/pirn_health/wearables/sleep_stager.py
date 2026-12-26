@@ -1,11 +1,16 @@
-"""``SleepStager`` — stage sleep epochs as wake / N1 / N2 / N3 / REM.
+"""``SleepStager`` — stage sleep epochs as wake / N1 / N2 / N3 (no REM).
+
+A rule-based stager on the first EEG channel: it never detects REM and emits
+only ``"wake"``, ``"N1"``, ``"N2"`` and ``"N3"``, from relative delta, theta
+and alpha power with fixed thresholds. It is not a validated sleep scorer.
 
 Algorithm:
     1. Receive signal (HealthSignalPayload) and epoch_length_sec float.
     2. Validate signal is a HealthSignalPayload and epoch_length_sec is positive numeric.
     3. Divide signal into fixed-length epochs.
-    4. Compute band power per epoch (delta, theta, alpha, beta via scipy.signal.welch).
-    5. Apply rule-based staging: high delta → N3, high theta → N2, high alpha → wake.
+    4. Compute delta, theta and alpha band power per epoch via scipy.signal.welch.
+    5. Apply fixed-threshold staging on relative power: delta > 0.5 → N3, theta > 0.4 → N2,
+       alpha > 0.3 → wake, otherwise N1. REM is never emitted.
 
 Math:
     Number of epochs:
@@ -33,7 +38,7 @@ from pirn_health.types.health_signal_payload import HealthSignalPayload
 
 
 class SleepStager(Knot):
-    """Stage sleep from a long PSG / single-channel EEG signal."""
+    """Stage sleep (wake/N1/N2/N3, no REM) from a long PSG / single-channel EEG signal."""
 
     def __init__(
         self,

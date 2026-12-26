@@ -1,8 +1,7 @@
 """``VCFFilter`` — quality / frequency filter over VCF rows.
 
-Production version streams a VCF via ``pysam.VariantFile`` and applies
-``min_qual`` / ``max_af`` thresholds. This stub keeps the orchestration
-shape: in-memory tuple of dicts → filtered tuple.
+Filters in-memory VCF-style row mappings by ``min_qual`` and ``max_af``. It
+does not read VCF files.
 
 Algorithm:
     1. Receive rows sequence, min_qual float, and max_af float.
@@ -19,19 +18,12 @@ Math:
 References:
     - VCF specification: https://samtools.github.io/hts-specs/VCFv4.3.pdf
     - pysam: https://pysam.readthedocs.io/
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -39,8 +31,6 @@ from pirn.core.knot_config import KnotConfig
 
 class VCFFilter(Knot):
     """Filter VCF-shaped row dicts by quality and allele-frequency bounds."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,

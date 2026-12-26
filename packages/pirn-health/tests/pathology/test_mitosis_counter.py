@@ -40,7 +40,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, r"\[0, 1\]"):
             await knot.process(tiles=(_PAYLOAD,), confidence_threshold=1.5)
 
-    async def test_returns_int(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(tiles=(_PAYLOAD,), confidence_threshold=0.5)
-        assert isinstance(out, int)
+        with self.assertRaisesRegex(NotImplementedError, "MitosisCounter"):
+            await knot.process(tiles=(_PAYLOAD,), confidence_threshold=0.5)

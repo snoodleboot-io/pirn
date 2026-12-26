@@ -73,17 +73,12 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 stain_type="unknown",
             )
 
-    async def test_returns_dict_with_required_keys(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         knot = _make_knot()
-        out = await knot.process(
-            image_tile=_TILE_DATA,
-            min_cell_diameter_um=5.0,
-            max_cell_diameter_um=30.0,
-            stain_type="hematoxylin",
-        )
-        assert isinstance(out, dict)
-        assert "cell_count" in out
-        assert "cell_masks" in out
-        assert "mean_cell_area_um2" in out
-        assert isinstance(out["cell_count"], int)
-        assert isinstance(out["cell_masks"], list)
+        with self.assertRaisesRegex(NotImplementedError, "CellSegmenter"):
+            await knot.process(
+                image_tile=_TILE_DATA,
+                min_cell_diameter_um=5.0,
+                max_cell_diameter_um=30.0,
+                stain_type="hematoxylin",
+            )

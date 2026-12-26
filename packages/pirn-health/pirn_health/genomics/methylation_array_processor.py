@@ -1,18 +1,12 @@
 """``MethylationArrayProcessor`` — process Illumina methylation array data.
 
-Algorithm:
-    1. Receive idat_data dict, array_type string, and normalization string.
-    2. Validate array_type is one of epic/450k/27k.
-    3. Validate normalization is one of ssnoob/quantile/noob/raw.
-    4. Normalize probe intensities using the selected normalization method.
-    5. Compute beta values and M values per CpG probe.
+Not implemented yet. It will read the IDAT intensities, apply the chosen
+normalisation (ssNoob / quantile / noob / raw) and compute beta values, M
+values and detection p-values per probe. ``process()`` validates its inputs
+and then raises ``NotImplementedError``; no synthetic result is produced.
 
-Math:
-    Beta value per probe:
-
-    $$\\beta_i = \\frac{M_i}{M_i + U_i + \\alpha}$$
-
-    where $M_i$ is methylated intensity, $U_i$ unmethylated, $\\alpha$ a pseudo-count offset.
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - Aryee et al. (2014) Minfi: a flexible and comprehensive Bioconductor package for the analysis of Infinium DNA methylation microarrays.
@@ -21,16 +15,14 @@ References:
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any, ClassVar
 
-import numpy as np
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 
 class MethylationArrayProcessor(Knot):
-    """Process Illumina methylation array data: normalize, QC, compute beta/M values."""
+    """Process Illumina methylation array data: normalize, QC, compute beta/M values. Not implemented yet: raises ``NotImplementedError``."""
 
     _valid_array_types: ClassVar[frozenset[str]] = frozenset({"epic", "450k", "27k"})
     _valid_normalizations: ClassVar[frozenset[str]] = frozenset(
@@ -70,12 +62,12 @@ class MethylationArrayProcessor(Knot):
             normalization: One of ssnoob, quantile, noob, raw.
 
         Returns:
-            Dict with ``sample_id``, ``n_probes``, ``beta_values``,
-            ``m_values``, and ``detection_p_values``.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             TypeError: If idat_data is not a dict.
             ValueError: If array_type or normalization is invalid.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         if not isinstance(idat_data, dict):
             raise TypeError("MethylationArrayProcessor: idat_data must be a dict")
@@ -89,32 +81,8 @@ class MethylationArrayProcessor(Knot):
                 f"MethylationArrayProcessor: normalization must be one of "
                 f"{sorted(self._valid_normalizations)}"
             )
-        return await asyncio.to_thread(self._compute_methylation, idat_data)
-
-    @staticmethod
-    def _compute_methylation(idat_data: dict[str, Any], alpha: float = 100.0) -> dict[str, Any]:
-        """Compute beta values and M values from red/green IDAT channel data."""
-        for required_field in ("sample_id", "red_channel", "green_channel"):
-            if required_field not in idat_data:
-                raise ValueError(
-                    f"MethylationArrayProcessor: required field '{required_field}' missing from "
-                    f"idat_data; got: {list(idat_data)}"
-                )
-        red = np.array(idat_data["red_channel"], dtype=float)
-        green = np.array(idat_data["green_channel"], dtype=float)
-        probe_count = min(len(red), len(green))
-        methylated = red[:probe_count]
-        unmethylated = green[:probe_count]
-
-        beta = np.clip(methylated / (methylated + unmethylated + alpha), 0.0, 1.0)
-        m_val = np.log2(np.maximum(methylated, 1e-6)) - np.log2(np.maximum(unmethylated, 1e-6))
-        detection_p = np.where((methylated + unmethylated) > 100.0, 0.01, 1.0).tolist()
-        probe_ids = [f"cg{probe_index:08d}" for probe_index in range(probe_count)]
-
-        return {
-            "sample_id": idat_data["sample_id"],
-            "n_probes": probe_count,
-            "beta_values": dict(zip(probe_ids, beta.tolist(), strict=False)),
-            "m_values": dict(zip(probe_ids, m_val.tolist(), strict=False)),
-            "detection_p_values": dict(zip(probe_ids, detection_p, strict=False)),
-        }
+        raise NotImplementedError(
+            "MethylationArrayProcessor: real implementation needs IDAT parsing and probe "
+            "annotation with minfi-style normalisation and detection p-values (for example minfi "
+            "or pyIDAT); no synthetic result is produced"
+        )

@@ -55,6 +55,7 @@ class HeartRateVariabilityAnalyzer(Knot):
 
         Raises:
             TypeError: If rr_intervals_ms is not list/tuple or contains non-numeric values.
+            ValueError: If fewer than two intervals are given or any interval is not positive.
         """
         if not isinstance(rr_intervals_ms, (list, tuple)):
             raise TypeError("HeartRateVariabilityAnalyzer: rr_intervals_ms must be list/tuple")
@@ -74,15 +75,15 @@ class HeartRateVariabilityAnalyzer(Knot):
         Returns:
             Dict with sdnn, rmssd, pnn50, and mean_hr_bpm.
         """
-        if rr_ms.size == 0:
-            return {"sdnn": 0.0, "rmssd": 0.0, "pnn50": 0.0, "mean_hr_bpm": 0.0}
-        sdnn = float(np.std(rr_ms, ddof=1)) if rr_ms.size > 1 else 0.0
-        if rr_ms.size > 1:
-            diffs = np.diff(rr_ms)
-            rmssd = float(np.sqrt(np.mean(diffs**2)))
-            pnn50 = float(np.mean(np.abs(diffs) > 50.0))
-        else:
-            rmssd = 0.0
-            pnn50 = 0.0
-        mean_hr_bpm = float(60000.0 / np.mean(rr_ms)) if np.mean(rr_ms) > 0 else 0.0
+        if rr_ms.size < 2:
+            raise ValueError(
+                "HeartRateVariabilityAnalyzer: at least two R-R intervals are required"
+            )
+        if np.any(rr_ms <= 0):
+            raise ValueError("HeartRateVariabilityAnalyzer: R-R intervals must be positive")
+        sdnn = float(np.std(rr_ms, ddof=1))
+        diffs = np.diff(rr_ms)
+        rmssd = float(np.sqrt(np.mean(diffs**2)))
+        pnn50 = float(np.mean(np.abs(diffs) > 50.0))
+        mean_hr_bpm = float(60000.0 / np.mean(rr_ms))
         return {"sdnn": sdnn, "rmssd": rmssd, "pnn50": pnn50, "mean_hr_bpm": mean_hr_bpm}

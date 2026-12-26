@@ -1,9 +1,10 @@
 """``ClinicalNLPExtractor`` — extract structured fields from clinical notes.
 
-Wraps an :class:`HealthLLMProvider`; the production path crafts a clinical-
-extraction prompt and parses the JSON response. The stub returns an
-empty mapping so downstream knots see the right shape without a live
-LLM call.
+Wraps a :class:`HealthLLMProvider`: sends a clinical-extraction prompt and
+parses the JSON reply into ``diagnoses``, ``medications`` and ``vitals``
+tuples. A reply that is not a JSON object raises ``ValueError``; no empty
+result is substituted. The extracted fields come from whatever model the
+provider calls and are not validated against a terminology.
 
 Algorithm:
     1. Receive the HealthLLMProvider and a note_text string.
@@ -12,25 +13,17 @@ Algorithm:
     4. Parse the JSON response into diagnoses / medications / vitals.
     5. Return the extracted structured fields as a mapping.
 
-
 References:
     - SNOMED CT: https://www.snomed.org/
     - ICD-10-CM: https://www.cdc.gov/nchs/icd/icd-10-cm.htm
     - RxNorm: https://www.nlm.nih.gov/research/umls/rxnorm/
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from typing import Any, ClassVar
+from typing import Any, cast
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -40,8 +33,6 @@ from pirn_health.health_llm_provider import HealthLLMProvider
 
 class ClinicalNLPExtractor(Knot):
     """Extract diagnoses / medications / vitals from a clinical note."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -76,7 +67,7 @@ class ClinicalNLPExtractor(Knot):
 
         Raises:
             TypeError: If provider is not an HealthLLMProvider or note_text is not a string.
-            ValueError: If note_text is empty.
+            ValueError: If note_text is empty, or the provider response is not a JSON object.
         """
         if not isinstance(provider, HealthLLMProvider):
             raise TypeError("ClinicalNLPExtractor: provider must be an HealthLLMProvider")
@@ -93,11 +84,14 @@ class ClinicalNLPExtractor(Knot):
         ]
         response = await provider.chat(messages)
         try:
-            data = json.loads(response.get("content", ""))
-            return {
-                "diagnoses": tuple(data.get("diagnoses", ())),
-                "medications": tuple(data.get("medications", ())),
-                "vitals": tuple(data.get("vitals", ())),
-            }
-        except (json.JSONDecodeError, TypeError, KeyError):
-            return {"diagnoses": (), "medications": (), "vitals": ()}
+            parsed: object = json.loads(response.get("content", ""))
+        except (json.JSONDecodeError, TypeError) as exc:
+            raise ValueError("ClinicalNLPExtractor: provider response is not valid JSON") from exc
+        if not isinstance(parsed, dict):
+            raise ValueError("ClinicalNLPExtractor: provider response must be a JSON object")
+        data = cast("dict[str, Any]", parsed)
+        return {
+            "diagnoses": tuple(data.get("diagnoses", ())),
+            "medications": tuple(data.get("medications", ())),
+            "vitals": tuple(data.get("vitals", ())),
+        }

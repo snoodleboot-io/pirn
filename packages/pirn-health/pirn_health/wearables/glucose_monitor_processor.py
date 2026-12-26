@@ -70,7 +70,8 @@ class GlucoseMonitorProcessor(Knot):
 
         Raises:
             TypeError: If readings is not list/tuple or contains non-Mapping items.
-            ValueError: If target_low_mg_dl >= target_high_mg_dl.
+            ValueError: If target_low_mg_dl >= target_high_mg_dl, or no reading carries
+                a ``glucose_mg_dl`` value.
         """
         if not isinstance(readings, (list, tuple)):
             raise TypeError("GlucoseMonitorProcessor: readings must be list/tuple")
@@ -107,14 +108,7 @@ class GlucoseMonitorProcessor(Knot):
             time_below_range_pct, and time_above_range_pct.
         """
         if readings.size == 0:
-            return {
-                "mean_glucose": 0.0,
-                "std_glucose": 0.0,
-                "cv": 0.0,
-                "time_in_range_pct": 0.0,
-                "time_below_range_pct": 0.0,
-                "time_above_range_pct": 0.0,
-            }
+            raise ValueError("GlucoseMonitorProcessor: no readings carry a 'glucose_mg_dl' value")
         mean_g = float(np.mean(readings))
         std_g = float(np.std(readings, ddof=1)) if readings.size > 1 else 0.0
         cv = (std_g / mean_g * 100.0) if mean_g > 0 else 0.0

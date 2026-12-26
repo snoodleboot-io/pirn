@@ -1,34 +1,26 @@
 """``GVCFCombiner`` — combine per-sample GVCFs into a multi-sample GVCF.
 
-Production version uses ``GATK CombineGVCFs`` or
-``bcftools merge --gvcf``; this stub validates inputs and returns the
-output path.
+Runs ``gatk CombineGVCFs`` through a subprocess and writes the combined GVCF
+to ``output_gvcf_path``. Requires the ``gatk`` executable on ``PATH``; a
+non-zero exit status raises ``RuntimeError``.
 
 Algorithm:
     1. Receive gvcf_paths sequence, reference_path, and output_gvcf_path strings.
     2. Validate gvcf_paths is a non-empty list/tuple of non-empty strings.
     3. Validate reference_path and output_gvcf_path are non-empty strings.
-    4. Merge per-sample GVCF records across shared genomic sites.
+    4. Run gatk CombineGVCFs over the per-sample GVCFs.
     5. Return the path to the combined multi-sample GVCF.
-
 
 References:
     - GATK CombineGVCFs: https://gatk.broadinstitute.org/hc/en-us/articles/360036883491
     - bcftools merge: https://samtools.github.io/bcftools/bcftools.html#merge
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Sequence
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -36,8 +28,6 @@ from pirn.core.knot_config import KnotConfig
 
 class GVCFCombiner(Knot):
     """Combine multiple GVCF paths into a single combined GVCF."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,

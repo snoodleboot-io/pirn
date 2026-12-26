@@ -71,18 +71,12 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 taxonomic_level="kingdom",
             )
 
-    async def test_returns_dict_with_required_keys(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         knot = _make_knot()
-        out = await knot.process(
-            sequence_data=_SEQUENCE_DATA,
-            classifier_model="silva",
-            confidence_threshold=0.8,
-            taxonomic_level="genus",
-        )
-        assert isinstance(out, dict)
-        assert "sample_id" in out
-        assert "classifications" in out
-        assert "diversity_index" in out
-        assert out["sample_id"] == "SAMP001"
-        assert isinstance(out["classifications"], list)
-        assert isinstance(out["diversity_index"], float)
+        with self.assertRaisesRegex(NotImplementedError, "TumorMicrobiotaClassifier"):
+            await knot.process(
+                sequence_data=_SEQUENCE_DATA,
+                classifier_model="silva",
+                confidence_threshold=0.8,
+                taxonomic_level="genus",
+            )

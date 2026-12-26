@@ -49,12 +49,9 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 bold_data=_BOLD, events=_EVENTS, tr_sec=2.0, hrf_model="spm", high_pass_hz=0.0
             )
 
-    async def test_returns_dict(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         knot = _make_knot()
-        out = await knot.process(
-            bold_data=_BOLD, events=_EVENTS, tr_sec=2.0, hrf_model="spm", high_pass_hz=0.01
-        )
-        assert isinstance(out, dict)
-        assert "contrast_maps" in out
-        assert out["n_volumes"] == 200
-        assert isinstance(out["conditions"], list)
+        with self.assertRaisesRegex(NotImplementedError, "TaskFMRIModeler"):
+            await knot.process(
+                bold_data=_BOLD, events=_EVENTS, tr_sec=2.0, hrf_model="spm", high_pass_hz=0.01
+            )

@@ -7,7 +7,7 @@ SNOMED CT terminology service.
 Algorithm:
     1. Receive a sequence of ICD code strings and a mapping.
     2. Validate that codes is a list/tuple of strings and mapping is a Mapping.
-    3. For each code, look up in the mapping (default empty string when unmapped).
+    3. For each code, look up in the mapping (``None`` when unmapped).
     4. Return the SNOMED CT identifier strings as a tuple.
 
 
@@ -48,7 +48,7 @@ class SnomedCTNormalizer(Knot):
         codes: Sequence[str],
         mapping: Mapping[str, str],
         **_: Any,
-    ) -> tuple[str, ...]:
+    ) -> tuple[str | None, ...]:
         """Look up each ICD code in the mapping and return the corresponding SNOMED CT identifier strings.
 
         Args:
@@ -56,7 +56,7 @@ class SnomedCTNormalizer(Knot):
             mapping: Mapping of ICD code to SNOMED CT identifier string.
 
         Returns:
-            A tuple of SNOMED CT identifier strings, one per input code, or empty string when unmapped.
+            A tuple of SNOMED CT identifier strings, one per input code, or ``None`` when unmapped.
 
         Raises:
             TypeError: If codes is not a list/tuple of strings or mapping is not a Mapping.
@@ -68,4 +68,4 @@ class SnomedCTNormalizer(Knot):
         for code in codes:
             if not isinstance(code, str):
                 raise TypeError("SnomedCTNormalizer: every code must be a string")
-        return tuple(mapping.get(code, "") for code in codes)
+        return tuple(mapping.get(code, None) for code in codes)

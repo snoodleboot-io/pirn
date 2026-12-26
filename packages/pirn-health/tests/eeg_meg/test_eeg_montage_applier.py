@@ -38,22 +38,6 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "reference"):
             await _KNOT.process(signal=_SIGNAL, montage_name="standard_1020", reference="unknown")
 
-    async def test_returns_dict_with_required_keys(self) -> None:
-        out = await _KNOT.process(signal=_SIGNAL, montage_name="standard_1020", reference="average")
-        assert isinstance(out, dict)
-        assert "montage_name" in out
-        assert "n_channels" in out
-        assert "channel_positions" in out
-        assert out["montage_name"] == "standard_1020"
-
-    async def test_drop_channels_reduces_count(self) -> None:
-        out_full = await _KNOT.process(
-            signal=_SIGNAL, montage_name="standard_1020", reference="average"
-        )
-        out_dropped = await _KNOT.process(
-            signal=_SIGNAL,
-            montage_name="standard_1020",
-            reference="average",
-            drop_channels=("Fp1",),
-        )
-        assert out_dropped["n_channels"] == out_full["n_channels"] - 1
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
+        with self.assertRaisesRegex(NotImplementedError, "EEGMontageApplier"):
+            await _KNOT.process(signal=_SIGNAL, montage_name="standard_1020", reference="average")

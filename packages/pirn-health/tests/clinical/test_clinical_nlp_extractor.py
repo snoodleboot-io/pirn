@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import unittest
-from collections.abc import Mapping
 
 from pirn.core.knot_config import KnotConfig
 
@@ -32,10 +31,25 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "non-empty"):
             await knot.process(provider=_PROVIDER, note_text="")
 
-    async def test_returns_mapping(self) -> None:
+    async def test_parses_json_reply_into_tuples(self) -> None:
+        provider = StubLLMProvider(
+            ['{"diagnoses": ["fever"], "medications": ["aspirin"], "vitals": ["T 38.5"]}']
+        )
+        knot = ClinicalNLPExtractor(provider=provider, note_text="note", _config=_CFG)
+        out = await knot.process(provider=provider, note_text="The patient has fever.")
+        assert out == {
+            "diagnoses": ("fever",),
+            "medications": ("aspirin",),
+            "vitals": ("T 38.5",),
+        }
+
+    async def test_non_json_reply_raises_value_error(self) -> None:
         knot = ClinicalNLPExtractor(provider=_PROVIDER, note_text="note", _config=_CFG)
-        out = await knot.process(provider=_PROVIDER, note_text="The patient has fever.")
-        assert isinstance(out, Mapping)
-        assert "diagnoses" in out
-        assert "medications" in out
-        assert "vitals" in out
+        with self.assertRaisesRegex(ValueError, "not valid JSON"):
+            await knot.process(provider=_PROVIDER, note_text="The patient has fever.")
+
+    async def test_non_object_json_reply_raises_value_error(self) -> None:
+        provider = StubLLMProvider(["[1, 2]"])
+        knot = ClinicalNLPExtractor(provider=provider, note_text="note", _config=_CFG)
+        with self.assertRaisesRegex(ValueError, "JSON object"):
+            await knot.process(provider=provider, note_text="The patient has fever.")

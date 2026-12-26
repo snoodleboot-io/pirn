@@ -1,41 +1,28 @@
 """``AtlasAligner`` — align an MRI to an anatomical atlas.
 
-Production version uses MNI152 / Talairach atlases via ANTs. This stub
-returns the requested output path.
+Not implemented yet. It will register the image to the named atlas (MNI152 /
+Talairach) with ANTs and return the path of the aligned image actually
+written. ``process()`` validates its inputs and then raises
+``NotImplementedError``; no synthetic result is produced.
 
-Algorithm:
-    1. Receive nifti_path, atlas_name, and output_aligned_path strings.
-    2. Validate that all are non-empty strings.
-    3. Compute affine + nonlinear warp from subject space to atlas space.
-    4. Apply the composite transform to the NIfTI volume.
-    5. Return the output aligned NIfTI path.
-
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - ANTs: https://github.com/ANTsX/ANTs
     - Avants et al. (2011) A reproducible evaluation of ANTs similarity metric performance in brain image registration.
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
-import asyncio
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 
 class AtlasAligner(Knot):
-    """Align an MRI volume to a named atlas."""
-
-    _is_stub: ClassVar[bool] = True
+    """Align an MRI volume to a named atlas. Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -69,10 +56,11 @@ class AtlasAligner(Knot):
             output_aligned_path: Non-empty path for the aligned NIfTI output.
 
         Returns:
-            Path string for the atlas-aligned NIfTI output file.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             ValueError: If any argument is empty or not a non-empty string.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         for label, value in (
             ("nifti_path", nifti_path),
@@ -81,27 +69,7 @@ class AtlasAligner(Knot):
         ):
             if not isinstance(value, str) or not value:
                 raise ValueError(f"AtlasAligner: {label} must be a non-empty string")
-        cmd = [
-            "antsRegistrationSyNQuick.sh",
-            "-d",
-            "3",
-            "-f",
-            nifti_path,
-            "-m",
-            f"{atlas_name}.nii.gz",
-            "-o",
-            output_aligned_path,
-        ]
-        await self._run_subprocess(cmd)
-        return output_aligned_path
-
-    @staticmethod
-    async def _run_subprocess(cmd: list[str]) -> None:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+        raise NotImplementedError(
+            "AtlasAligner: real implementation needs ANTs registration against the named atlas "
+            "and returning the aligned image actually written; no synthetic result is produced"
         )
-        _, stderr = await proc.communicate()
-        if proc.returncode != 0:
-            raise RuntimeError(f"{cmd[0]} failed: {stderr.decode()}")

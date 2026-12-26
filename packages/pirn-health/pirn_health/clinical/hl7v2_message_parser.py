@@ -1,9 +1,9 @@
 """``HL7v2MessageParser`` — parse a raw HL7v2 string into a clinical record.
 
-Production version would use ``hl7apy`` or ``python-hl7`` to parse the
-pipe-delimited segments. This stub validates the message string is
-non-empty and returns a deterministic :class:`ClinicalRecord` derived
-from a few easily-recovered fields.
+Parses a raw HL7v2 string with the standard library into a
+:class:`ClinicalRecord` (patient and encounter ids from PID-3 and PV1-19 /
+MSH-10 as salted tokens, OBX-3 observation codes, MSH-7 timestamp). It does
+not use ``hl7apy`` or ``python-hl7`` and reads only those fields.
 
 Algorithm:
     1. Receive a message string and a hashing salt.
@@ -26,19 +26,12 @@ PHI safety:
 References:
     - HL7 v2.x: https://www.hl7.org/implement/standards/product_brief.cfm?product_id=185
     - hl7apy: https://github.com/crs4/hl7apy
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta, timezone
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -49,8 +42,6 @@ from pirn_health.types.clinical_record import ClinicalRecord
 
 class HL7v2MessageParser(Knot):
     """Parse one HL7v2 message into a :class:`ClinicalRecord`."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,

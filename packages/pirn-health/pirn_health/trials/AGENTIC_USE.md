@@ -44,7 +44,6 @@ with Tapestry() as t:
     sdtm_adsl = Parameter("sdtm_adsl", dict) # ADSL source rows
 
     validated_ds = SDTMDomainValidator(
-        domain="DS",
         records=sdtm_ds,
         _config=KnotConfig(id="validate_ds"),
     )
@@ -53,7 +52,6 @@ with Tapestry() as t:
         _config=KnotConfig(id="meddra"),
     )
     adtte = ADaMDatasetBuilder(
-        dataset="ADTTE",
         ds=validated_ds,
         ae=normalised_ae,
         adsl=sdtm_adsl,
@@ -83,20 +81,20 @@ km_results = result.outputs["km_os"]
 
 ## Constraints and gotchas
 
-- MedDRA is a licensed terminology. You must hold a valid MedDRA licence and provide the release directory path; pirn does not bundle or distribute MedDRA content.
+- MedDRA is a licensed terminology. `MedDRANormalizer` looks verbatim terms up in a mapping you supply (`meddra_pt` is `None` for an unmapped term); pirn does not bundle or distribute MedDRA content.
 - `SurvivalAnalysisPipeline` uses `lifelines` for Kaplan-Meier and Cox PH, and `pymsm` for competing risks. Both are included in `pirn[trials]`; do not pin them separately as version conflicts can occur.
-- `EstimandAlignedAnalyzer` implements ICH E9(R1) strategies (treatment policy, hypothetical, composite, while on treatment, principal stratum). The estimand strategy must be specified in `KnotConfig.extra`; the default is treatment-policy.
-- `ADaMDatasetBuilder` supports ADSL, ADAE, ADTTE, ADCM, and ADLB dataset types. Requesting an unsupported dataset type raises `NotImplementedError`.
-- `DefineXMLGenerator` output is an XML bytes object conforming to CDISC Define-XML 2.0. Write it to disk before submission; do not pass it as input to other knots.
+- `EstimandAlignedAnalyzer` implements the `treatment-policy` and `composite-strategy` strategies (every record is kept). `hypothetical`, `while-on-treatment` and `principal-stratum` raise `NotImplementedError`: they need imputation, event-time truncation or stratum modelling.
+- `ADaMDatasetBuilder` copies the source fields named in `derivations` into derived columns; it applies no CDISC derivation rules and does not check the result against the ADaM IG.
+- `DefineXMLGenerator` returns a minimal XML string (one `ItemGroupDef` with an `ItemDef` per variable, attribute values escaped). It is not a complete Define-XML 2.x document and is not schema-validated.
 - Install: `pip install pirn[trials]`
 
 ## Quick reference
 
 | Task | How |
 |---|---|
-| Validate SDTM domain | `SDTMDomainValidator` (one knot per domain) |
+| Validate SDTM domain | `SDTMDomainValidator` (pass the domain's required field names) |
 | Normalise AE verbatim terms | `MedDRANormalizer` |
-| Build ADaM analysis dataset | `ADaMDatasetBuilder` (specify dataset type in config) |
+| Build ADaM analysis dataset | `ADaMDatasetBuilder` (pass the `derivations` mapping for the dataset) |
 | Generate Define-XML | `DefineXMLGenerator` on validated SDTM datasets |
 | Survival analysis | `SurvivalAnalysisPipeline` on ADTTE |
 | ITT/PP efficacy analysis | `RandomizedTrialAnalyzer` |

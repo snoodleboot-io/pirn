@@ -1,41 +1,29 @@
 """``CNVDetector`` — copy-number-variant detector.
 
-Production version uses CNVkit / GATK gCNV; this stub returns an empty
-tuple of CNV-call dicts so downstream knots see a typed input.
+Not implemented yet. It will compute binned read depth, segment it and call
+copy-number variants (CNVkit / GATK gCNV). ``process()`` validates its
+inputs and then raises ``NotImplementedError``; no synthetic result is
+produced.
 
-Algorithm:
-    1. Receive bam_path, reference_path, and sample_id strings.
-    2. Validate that all are non-empty strings.
-    3. Compute read-depth coverage across genomic bins.
-    4. Segment the coverage profile and call CNVs.
-    5. Return a tuple of CNV-call dicts.
-
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - CNVkit: https://cnvkit.readthedocs.io/
     - GATK gCNV: https://gatk.broadinstitute.org/hc/en-us/articles/360035890311
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 
 class CNVDetector(Knot):
-    """Detect copy-number variants from a coverage track."""
-
-    _is_stub: ClassVar[bool] = True
+    """Detect copy-number variants from a coverage track. Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -69,10 +57,11 @@ class CNVDetector(Knot):
             sample_id: Non-empty sample identifier string.
 
         Returns:
-            A tuple of CNV-call dicts, each containing variant coordinates and copy-number estimates.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             ValueError: If any path or sample_id is empty.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         for label, value in (
             ("bam_path", bam_path),
@@ -81,4 +70,7 @@ class CNVDetector(Knot):
         ):
             if not isinstance(value, str) or not value:
                 raise ValueError(f"CNVDetector: {label} must be a non-empty string")
-        return ()
+        raise NotImplementedError(
+            "CNVDetector: real implementation needs CNVkit or GATK gCNV (read-depth segmentation "
+            "and CNV calling); no synthetic result is produced"
+        )

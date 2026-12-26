@@ -1,4 +1,4 @@
-"""Unit tests for :class:`MultiOmicsIntegrator`."""
+"""Unit tests for :class:`MultiOmicsFeatureMerger`."""
 
 from __future__ import annotations
 
@@ -7,14 +7,14 @@ from collections.abc import Mapping
 
 from pirn.core.knot_config import KnotConfig
 
-from pirn_health.genomics.multi_omics_integrator import MultiOmicsIntegrator
+from pirn_health.genomics.multi_omics_feature_merger import MultiOmicsFeatureMerger
 
 _CFG = KnotConfig(id="i")
 
 
 class TestProcess(unittest.IsolatedAsyncioTestCase):
-    def _make_knot(self) -> MultiOmicsIntegrator:
-        return MultiOmicsIntegrator(
+    def _make_knot(self) -> MultiOmicsFeatureMerger:
+        return MultiOmicsFeatureMerger(
             rna_features={"S1": {"g": 1.0}},
             dna_features={"S1": {"v": 1.0}},
             epi_features={"S1": {"e": 1.0}},

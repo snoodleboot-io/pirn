@@ -1,20 +1,12 @@
 """``ArtifactRemover`` — ICA-based artifact removal.
 
-Algorithm:
-    1. Receive a HealthSignalPayload, n_components int, and method string.
-    2. Validate types and that method is one of infomax/fastica/picard.
-    3. Fit FastICA with n_components components on the transposed signal data.
-    4. Reconstruct the signal from all components (faithful round-trip — artifact
-       component identification requires expert labels not available here).
-    5. Return a HealthSignalPayload with reconstructed data.
+Not implemented yet. It will decompose the signal with ICA (infomax /
+fastica / picard), identify artifact components and reconstruct the signal
+without them. ``process()`` validates its inputs and then raises
+``NotImplementedError``; no synthetic result is produced.
 
-Math:
-    ICA generative model and reconstruction:
-
-    X = A * S,  X_hat = A * W * X
-
-    where A is the mixing matrix, W = A^{-1} is the unmixing matrix,
-    and S are the independent source components.
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - Hyvarinen & Oja (2000) Independent Component Analysis.
@@ -23,20 +15,16 @@ References:
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
-import numpy as np
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
-from pirn.core.optional_dependency import OptionalDependency
 
-from pirn_health.types.health_signal_frame import HealthSignalFrame
 from pirn_health.types.health_signal_payload import HealthSignalPayload
 
 
 class ArtifactRemover(Knot):
-    """Remove EOG/ECG/muscle artifacts from a signal payload."""
+    """Remove EOG/ECG/muscle artifacts from a signal payload. Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -71,11 +59,12 @@ class ArtifactRemover(Knot):
                     Note: sklearn FastICA is used regardless of the method value.
 
         Returns:
-            A HealthSignalPayload with ICA reconstruction applied.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             TypeError: If signal is not a HealthSignalPayload or n_components is not int.
             ValueError: If n_components is not positive or method is invalid.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         if not isinstance(signal, HealthSignalPayload):
             raise TypeError("ArtifactRemover: signal must be a HealthSignalPayload")
@@ -86,23 +75,7 @@ class ArtifactRemover(Knot):
         if method not in ("infomax", "fastica", "picard"):
             raise ValueError("ArtifactRemover: method must be one of infomax/fastica/picard")
 
-        reconstructed = await asyncio.to_thread(self._apply_ica, signal.data, n_components)
-
-        frame = HealthSignalFrame(
-            signal_id=signal.metadata.signal_id + ":ica",
-            channel_count=signal.metadata.channel_count,
-            sample_rate_hz=signal.metadata.sample_rate_hz,
-            samples_per_channel=signal.metadata.samples_per_channel,
-            fetched_at=signal.metadata.fetched_at,
+        raise NotImplementedError(
+            "ArtifactRemover: real implementation needs ICA with artifact-component "
+            "identification and exclusion (for example MNE ICA); no synthetic result is produced"
         )
-        return HealthSignalPayload(metadata=frame, data=reconstructed)
-
-    @staticmethod
-    def _apply_ica(data: np.ndarray, n_components: int) -> np.ndarray:
-        decomposition = OptionalDependency.require(
-            "sklearn.decomposition", extra="health", package="pirn-health"
-        )
-        ica = decomposition.FastICA(n_components=n_components, random_state=0)
-        sources: np.ndarray = np.asarray(ica.fit_transform(data.T))
-        reconstructed: np.ndarray = np.asarray(ica.inverse_transform(sources))
-        return reconstructed.T

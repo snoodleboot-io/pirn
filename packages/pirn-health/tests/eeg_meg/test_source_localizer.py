@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import unittest
-from collections.abc import Mapping
 
 import numpy as np
 from pirn.core.knot_config import KnotConfig
@@ -39,7 +38,6 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "string"):
             await _KNOT.process(signal=_SIGNAL, method="mne", source_labels=[1])  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the string type check
 
-    async def test_returns_source_mapping(self) -> None:
-        out = await _KNOT.process(signal=_SIGNAL, method="dspm", source_labels=["lh.frontal"])
-        assert isinstance(out, Mapping)
-        assert "lh.frontal" in out
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
+        with self.assertRaisesRegex(NotImplementedError, "SourceLocalizer"):
+            await _KNOT.process(signal=_SIGNAL, method="dspm", source_labels=["lh.frontal"])

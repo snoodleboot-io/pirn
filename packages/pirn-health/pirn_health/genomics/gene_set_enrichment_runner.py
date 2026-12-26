@@ -1,16 +1,12 @@
 """``GeneSetEnrichmentRunner`` — run GSEA or over-representation analysis.
 
-Algorithm:
-    1. Receive gene_ranks list, gene_set_database, method, and fdr_threshold.
-    2. Validate gene_set_database is one of hallmark/kegg/reactome/go_bp/go_mf.
-    3. Validate method is one of gsea/ora.
-    4. Validate fdr_threshold is numeric in [0, 1].
-    5. Run GSEA or ORA and return enriched gene sets with significance stats.
+Not implemented yet. It will run GSEA (running-sum enrichment score with
+permutation FDR) or over-representation analysis against the chosen gene-set
+database. ``process()`` validates its inputs and then raises
+``NotImplementedError``; no synthetic result is produced.
 
-Math:
-    For GSEA: enrichment score computed via running-sum statistic over ranked list.
-
-    $$ES = \\max_j \\left( \\sum_{i=1}^{j} \\frac{|r_i|^p}{N_R} - \\frac{1}{N - N_H} \\right)$$
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - Subramanian et al. (2005) Gene set enrichment analysis.
@@ -26,7 +22,7 @@ from pirn.core.knot_config import KnotConfig
 
 
 class GeneSetEnrichmentRunner(Knot):
-    """Run GSEA or over-representation analysis on a ranked gene list."""
+    """Run GSEA or over-representation analysis on a ranked gene list. Not implemented yet: raises ``NotImplementedError``."""
 
     _valid_databases: ClassVar[frozenset[str]] = frozenset(
         {"hallmark", "kegg", "reactome", "go_bp", "go_mf"}
@@ -69,10 +65,11 @@ class GeneSetEnrichmentRunner(Knot):
             fdr_threshold: FDR significance threshold in [0, 1].
 
         Returns:
-            Dict with ``enriched_sets``, ``n_significant``, and ``method``.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             ValueError: If gene_set_database or method is invalid, or fdr_threshold is out of range.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         if not isinstance(gene_set_database, str) or gene_set_database not in self._valid_databases:
             raise ValueError(
@@ -85,8 +82,7 @@ class GeneSetEnrichmentRunner(Knot):
             )
         if not isinstance(fdr_threshold, int | float) or not (0.0 <= float(fdr_threshold) <= 1.0):
             raise ValueError("GeneSetEnrichmentRunner: fdr_threshold must be in [0, 1]")
-        return {
-            "enriched_sets": [],
-            "n_significant": 0,
-            "method": method,
-        }
+        raise NotImplementedError(
+            "GeneSetEnrichmentRunner: real implementation needs GSEA / ORA (for example gseapy or "
+            "clusterProfiler) and the gene-set databases; no synthetic result is produced"
+        )

@@ -71,3 +71,21 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                     transform="affine",
                     output_registered_path="reg.nii.gz",
                 )
+
+
+class TestUnimplementedTransform(unittest.IsolatedAsyncioTestCase):
+    async def test_syn_raises_not_implemented(self) -> None:
+        knot = ImageRegistrar(
+            moving_path="m.nii.gz",
+            fixed_path="f.nii.gz",
+            transform="syn",
+            output_registered_path="reg.nii.gz",
+            _config=_CFG,
+        )
+        with self.assertRaisesRegex(NotImplementedError, "ImageRegistrar"):
+            await knot.process(
+                moving_path="m.nii.gz",
+                fixed_path="f.nii.gz",
+                transform="syn",
+                output_registered_path="reg.nii.gz",
+            )

@@ -40,12 +40,9 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "subject_id"):
             await knot.process(input_data=_DATA, output_dir="/bids", modality="T1w", subject_id="")
 
-    async def test_returns_dict(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         knot = _make_knot()
-        out = await knot.process(
-            input_data=_DATA, output_dir="/bids", modality="T1w", subject_id="001"
-        )
-        assert isinstance(out, dict)
-        assert out["subject_id"] == "001"
-        assert out["modality"] == "T1w"
-        assert "bids_path" in out
+        with self.assertRaisesRegex(NotImplementedError, "BIDSConverter"):
+            await knot.process(
+                input_data=_DATA, output_dir="/bids", modality="T1w", subject_id="001"
+            )

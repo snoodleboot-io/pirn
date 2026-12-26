@@ -1,9 +1,8 @@
 """``ClinicalEventAggregator`` — count per-subject clinical events.
 
-Production version computes per-subject summaries (counts, first/last
-dates, durations) for whichever event codes the analysis plan calls
-for. This stub returns just the counts: per-subject, per-event-code,
-filtered to the configured ``event_codes``.
+Counts, per subject and per configured event code, how many observation
+codes in the subject's records match. It does not compute first/last dates
+or durations.
 
 Algorithm:
     1. Validate event_codes sequence.
@@ -17,19 +16,12 @@ Math:
 
 References:
     - CDISC. (2022). Clinical Data Interchange Standards Consortium SDTM IG v3.4.
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -39,8 +31,6 @@ from pirn_health.types.clinical_trial_record import ClinicalTrialRecord
 
 class ClinicalEventAggregator(Knot):
     """Aggregate trial-event counts per subject and per event code."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,

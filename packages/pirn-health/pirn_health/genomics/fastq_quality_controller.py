@@ -71,7 +71,8 @@ class FastqQualityController(Knot):
 
         Raises:
             TypeError: If fastq_path or sample_id is not a string.
-            ValueError: If fastq_path or sample_id is empty.
+            ValueError: If fastq_path or sample_id is empty, or the file holds no bases.
+            OSError: If the FASTQ file cannot be read.
         """
         if not isinstance(fastq_path, str):
             raise TypeError("FastqQualityController: fastq_path must be a string")
@@ -93,18 +94,17 @@ class FastqQualityController(Knot):
     def _mean_phred(fastq_path: str) -> float:
         total: float = 0.0
         count: int = 0
-        try:
-            with open(fastq_path, encoding="ascii", errors="replace") as fh:
-                while True:
-                    header = fh.readline()
-                    if not header:
-                        break
-                    fh.readline()  # sequence
-                    fh.readline()  # +
-                    qual = fh.readline().rstrip("\n")
-                    for ch in qual:
-                        total += ord(ch) - 33
-                        count += 1
-        except OSError:
-            return 0.0
-        return total / count if count > 0 else 0.0
+        with open(fastq_path, encoding="ascii", errors="replace") as fh:
+            while True:
+                header = fh.readline()
+                if not header:
+                    break
+                fh.readline()  # sequence
+                fh.readline()  # +
+                qual = fh.readline().rstrip("\n")
+                for ch in qual:
+                    total += ord(ch) - 33
+                    count += 1
+        if count == 0:
+            raise ValueError(f"FastqQualityController: {fastq_path!r} contains no quality values")
+        return total / count

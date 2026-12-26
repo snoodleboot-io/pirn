@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import unittest
-from collections.abc import Mapping
 
 import numpy as np
 from pirn.core.knot_config import KnotConfig
@@ -36,8 +35,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "non-empty"):
             await knot.process(tiles=(_PAYLOAD,), model_name="")
 
-    async def test_returns_per_tile_count_mapping(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(tiles=(_PAYLOAD,), model_name="stardist")
-        assert isinstance(out, Mapping)
-        assert (0, 0) in out
+        with self.assertRaisesRegex(NotImplementedError, "CellDetector"):
+            await knot.process(tiles=(_PAYLOAD,), model_name="stardist")

@@ -1,15 +1,14 @@
 """``BiasFieldCorrector`` — N4 bias-field correction.
 
-Production version uses ANTs N4BiasFieldCorrection or
-``SimpleITK.N4BiasFieldCorrectionImageFilter``. This stub validates
-inputs and returns the requested output path.
+Runs SimpleITK's ``N4BiasFieldCorrectionImageFilter`` on the image (read as
+float32) and writes the corrected image to ``output_nifti_path``. Requires
+SimpleITK (``mri`` extra).
 
 Algorithm:
     1. Receive nifti_path and output_nifti_path strings.
     2. Validate that both are non-empty strings.
-    3. Estimate the slow-varying bias field using B-spline fitting.
-    4. Divide the input image by the estimated field.
-    5. Return the path to the corrected NIfTI output.
+    3. Run N4 bias-field correction on the image.
+    4. Write the corrected image and return its path.
 
 Math:
     N4 multiplicative field model:
@@ -21,19 +20,12 @@ Math:
 References:
     - Tustison et al. (2010) N4ITK: Improved N3 Bias Correction.
     - SimpleITK: https://simpleitk.readthedocs.io/
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 import asyncio
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -42,8 +34,6 @@ from pirn.core.optional_dependency import OptionalDependency
 
 class BiasFieldCorrector(Knot):
     """Apply N4 bias-field correction to an MRI NIfTI file."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,

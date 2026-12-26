@@ -13,14 +13,13 @@ biomedical pipelines built from pirn ``Knot`` units of work. Sub-areas:
 
 Heavy SDKs (``pydicom``, ``mne``, ``nibabel``, ``pyfaidx``, ``pysam``,
 ``fhir.resources``) are **not** imported at package load time. The
-orchestration knots ship as importable stubs so the surface is usable
-without installing the optional extra. To run real algorithm bodies,
-install with::
+knot classes import without the optional extra, so the surface can be wired
+without it. To run the knots that wrap those SDKs, install with::
 
     pip install 'pirn-health[health]'
 
-and replace the stub ``process()`` bodies with vendor SDK calls in your
-own subclasses (or wait for the production implementations to land).
+A knot whose algorithm is not implemented yet validates its inputs and then
+raises ``NotImplementedError``; it never returns a made-up result.
 """
 
 import warnings

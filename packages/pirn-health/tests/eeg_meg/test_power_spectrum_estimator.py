@@ -49,3 +49,9 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with patch.dict(sys.modules, {"scipy.signal": None}):
             with self.assertRaisesRegex(ImportError, r"pirn-health\[health\]"):
                 await _KNOT.process(signal=_SIGNAL, method="welch")
+
+
+class TestUnimplementedMethods(unittest.IsolatedAsyncioTestCase):
+    async def test_multitaper_raises_not_implemented(self) -> None:
+        with self.assertRaisesRegex(NotImplementedError, "PowerSpectrumEstimator"):
+            await _KNOT.process(signal=_SIGNAL, method="multitaper")

@@ -1,18 +1,11 @@
 """``WhiteMatterAnalyzer`` — white-matter integrity / FA / MD analysis.
 
-Production version uses dipy + nibabel for DTI fitting.
+Not implemented yet. It will fit a diffusion tensor and report mean FA and
+MD inside each named white-matter tract. ``process()`` validates its inputs
+and then raises ``NotImplementedError``; no synthetic result is produced.
 
-Algorithm:
-    1. Receive dwi_nifti_path, bvec_path, bval_path strings, and tracts sequence.
-    2. Validate all paths are non-empty and tracts is list/tuple of strings.
-    3. Fit diffusion tensor model to DWI data.
-    4. Extract FA and MD maps from tensor eigenvalues.
-    5. Summarise per-tract mean FA and MD and return the mapping.
-
-Math:
-    Fractional anisotropy:
-
-    $$FA = \\sqrt{\\frac{3}{2}} \\frac{\\sqrt{(\\lambda_1 - \\bar{\\lambda})^2 + (\\lambda_2 - \\bar{\\lambda})^2 + (\\lambda_3 - \\bar{\\lambda})^2}}{\\sqrt{\\lambda_1^2 + \\lambda_2^2 + \\lambda_3^2}}$$
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - Basser et al. (1994) MR diffusion tensor spectroscopy and imaging.
@@ -21,18 +14,15 @@ References:
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-import numpy as np
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
-from pirn.core.optional_dependency import OptionalDependency
 
 
 class WhiteMatterAnalyzer(Knot):
-    """Compute per-tract DTI metrics from a DWI volume."""
+    """Compute per-tract DTI metrics from a DWI volume. Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -70,11 +60,12 @@ class WhiteMatterAnalyzer(Knot):
             tracts: List or tuple of tract name strings to analyse.
 
         Returns:
-            Mapping of tract name to a dict with ``fa`` and ``md`` float values.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             ValueError: If any path is empty.
             TypeError: If tracts is not list/tuple or contains non-strings.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         for label, value in (
             ("dwi_nifti_path", dwi_nifti_path),
@@ -88,31 +79,7 @@ class WhiteMatterAnalyzer(Knot):
         for tract in tracts:
             if not isinstance(tract, str):
                 raise TypeError("WhiteMatterAnalyzer: every tract must be a string")
-        return await asyncio.to_thread(
-            self._fit_dti, dwi_nifti_path, bvec_path, bval_path, list(tracts)
+        raise NotImplementedError(
+            "WhiteMatterAnalyzer: real implementation needs DTI fitting (dipy) plus a tract atlas "
+            "to compute per-tract FA/MD; no synthetic result is produced"
         )
-
-    @staticmethod
-    def _fit_dti(
-        dwi_nifti_path: str,
-        bvec_path: str,
-        bval_path: str,
-        tracts: list[str],
-    ) -> dict[str, dict[str, float]]:
-        nib = OptionalDependency.require("nibabel", extra="mri", package="pirn-health")
-        gradients = OptionalDependency.require(
-            "dipy.core.gradients", extra="mri", package="pirn-health"
-        )
-        dti = OptionalDependency.require("dipy.reconst.dti", extra="mri", package="pirn-health")
-        img = nib.load(dwi_nifti_path)
-        data: np.ndarray = np.asarray(img.dataobj, dtype=float)
-        bvecs: np.ndarray = np.loadtxt(bvec_path)
-        bvals: np.ndarray = np.loadtxt(bval_path)
-        gtab = gradients.gradient_table(bvals, bvecs=bvecs)
-        model = dti.TensorModel(gtab)
-        fit = model.fit(data)
-        fa: np.ndarray = np.asarray(fit.fa)
-        md: np.ndarray = np.asarray(fit.md)
-        mean_fa = float(np.nanmean(fa))
-        mean_md = float(np.nanmean(md))
-        return {tract: {"fa": mean_fa, "md": mean_md} for tract in tracts}
