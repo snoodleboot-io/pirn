@@ -32,7 +32,7 @@ Knots in this package either compute their real result or raise `NotImplementedE
 
 **Not implemented yet (raise `NotImplementedError` after validating inputs).**
 `Explainer`, `FairnessAudit`, `EnsembleBuilder`, `Predictor`, `Encoder`, `Imputer`, `Scaler`, `PolynomialFeatures`, `EmbeddingExtractor`, `ImageEmbeddingExtractor`; `ModelSerializer` for every format except `json`; `Sampler` with `stratify_column`.
-In `specializations`: every `evaluation` analyzer (adversarial robustness, backtesting, calibration, confusion matrix, fairness auditor, NLG, prediction interval, ranking, residual, ROC/AUC, threshold optimizer), the drift and explanation knots (`ConceptDriftDetector`, `DataDriftDetector`, `DriftMonitor`, `PredictionDriftMonitor`, `SHAPExplainer`, `LIMEExplainer`), `CanaryDeployer`, `BatchInferencePipeline`, the A/B significance step of `ABTestDeployer` and `ABTestPipeline`, `HyperbandTuner`, and the ten manifest-only feature-engineering knots (`FeatureStoreReaderKnot`, `FourierFeatureGenerator`, `FrequencyEncoder`, `HashEncoder`, `ImageEncoderExtractor`, `InteractionFeatureGenerator`, `LagAppendKnot`, `NGramExtractor`, `RollingStatisticsGenerator`, `TFIDFExtractor`).
+In `specializations`: every `evaluation` analyzer (adversarial robustness, backtesting, calibration, confusion matrix, fairness auditor, NLG, prediction interval, ranking, residual, ROC/AUC, threshold optimizer), the drift and explanation knots (`ConceptDriftDetector`, `DataDriftDetector`, `DriftMonitor`, `PredictionDriftMonitor`, `SHAPExplainer`, `LIMEExplainer`), `CanaryDeployer`, `BatchInferencePipeline`, the A/B significance step of `ABTestPipeline`, `HyperbandTuner`, and the ten manifest-only feature-engineering knots (`FeatureStoreReaderKnot`, `FourierFeatureGenerator`, `FrequencyEncoder`, `HashEncoder`, `InteractionFeatureGenerator`, `LagAppendKnot`, `NGramExtractor`, `RollingStatisticsGenerator`, `TFIDFExtractor`).
 Pipelines and task pipelines composed from these (training, evaluation, experiments, task pipelines) raise when the unimplemented step runs.
 
 **Real at the manifest level.** `TrainTestSplit` and `Sampler` partition row positions with a seeded shuffle and record them in `DatasetManifest.row_indices`; `FeatureStore` writes one partition-metadata row per partition (not feature values); `ShadowDeployer` and `ModelLineageTracker` record events in the `LineageStore` and do not serve traffic.
@@ -142,13 +142,13 @@ pirn_ml/
     │                               # AblationStudyPipeline, BaselineEstablisher, ChampionChallengerCheck
     ├── feature_engineering/        # FeatureStoreReader, FeatureStoreReaderKnot, FeatureStoreWriter,
     │                               # TextEmbeddingExtractor, FeatureEngineeringImageEmbeddingExtractor,
-    │                               # ImageEncoderExtractor, LagFeatureGenerator, LagAppendKnot,
+    │                               # LagFeatureGenerator, LagAppendKnot,
     │                               # TargetEncoder, FrequencyEncoder, HashEncoder,
     │                               # RollingStatisticsGenerator, FourierFeatureGenerator,
     │                               # InteractionFeatureGenerator, TFIDFExtractor, NGramExtractor
     └── production/                 # FullTrainDeployPipeline, ShadowDeploymentPipeline, ABTestPipeline,
                                     # ContinuousTrainingPipeline, DriftMonitor, ModelLineageTracker,
-                                    # CanaryDeployer, ABTestDeployer,
+                                    # CanaryDeployer,
                                     # DataDriftDetector, ConceptDriftDetector, PredictionDriftMonitor,
                                     # PerformanceTriggeredRetrainer, BatchInferencePipeline,
                                     # SHAPExplainer, LIMEExplainer
@@ -410,7 +410,7 @@ To persist the fitted estimator itself, use a format connector (`JoblibFormat`, 
 | Fairness audit | `specializations/evaluation/FairnessAuditor` |
 | Adversarial robustness | `specializations/evaluation/AdversarialRobustnessEvaluator` |
 | Canary deployment | `specializations/production/CanaryDeployer` |
-| A/B test deployment | `specializations/production/ABTestDeployer` |
+| A/B test deployment | `specializations/production/ABTestPipeline` |
 | Data drift detection | `specializations/production/DataDriftDetector` |
 | Concept drift detection | `specializations/production/ConceptDriftDetector` |
 | Prediction drift monitoring | `specializations/production/PredictionDriftMonitor` |

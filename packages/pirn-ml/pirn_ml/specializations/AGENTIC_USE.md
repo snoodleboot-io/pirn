@@ -1,6 +1,6 @@
 `pirn_ml.specializations` provides pre-built machine learning pipeline patterns across training, evaluation, production deployment, experiments, feature engineering, and task pipelines — it does not provide model implementations; models are user-supplied as `Estimator` objects conforming to the ML tier interface.
 
-> **Implementation status.** Specialization knots either compute their real result or raise `NotImplementedError`. The evaluation analyzers, drift and explanation knots, `CanaryDeployer`, `BatchInferencePipeline`, `HyperbandTuner`, the significance step of `ABTestDeployer`/`ABTestPipeline`, and the ten manifest-only feature-engineering knots are not implemented yet and raise; pipelines composed from them (training, evaluation, experiments, task pipelines) raise when that step runs. The full list is in `pirn_ml/AGENTIC_USE.md`.
+> **Implementation status.** Specialization knots either compute their real result or raise `NotImplementedError`. The evaluation analyzers, drift and explanation knots, `CanaryDeployer`, `BatchInferencePipeline`, `HyperbandTuner`, the significance step of `ABTestPipeline`, and the ten manifest-only feature-engineering knots are not implemented yet and raise; pipelines composed from them (training, evaluation, experiments, task pipelines) raise when that step runs. The full list is in `pirn_ml/AGENTIC_USE.md`.
 
 ---
 
@@ -34,7 +34,6 @@ pirn_ml/specializations/
 ├── production/
 │   ├── batch_inference_pipeline.py      BatchInferencePipeline     — run model on a DataBatch; emit predictions
 │   ├── ab_test_pipeline.py              ABTestPipeline             — split traffic; run two models; collect metrics
-│   ├── ab_test_deployer.py              ABTestDeployer             — deploy A/B test configuration
 │   ├── canary_deployer.py               CanaryDeployer             — ramp new model from 0–100% traffic
 │   ├── data_drift_detector.py           DataDriftDetector          — detect input distribution shift
 │   ├── concept_drift_detector.py        ConceptDriftDetector       — detect prediction accuracy degradation
