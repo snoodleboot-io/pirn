@@ -57,6 +57,8 @@ class WellborePetrophysicsWorkflow(SubTapestry):
         required_curves: Knot | Sequence[str],
         target_depth_step: Knot | float,
         rw: Knot | float,
+        gr_clean: Knot | float,
+        gr_shale: Knot | float,
         matrix_density: Knot | float = 2.65,
         fluid_density: Knot | float = 1.0,
         _config: KnotConfig,
@@ -69,6 +71,8 @@ class WellborePetrophysicsWorkflow(SubTapestry):
             required_curves=required_curves,
             target_depth_step=target_depth_step,
             rw=rw,
+            gr_clean=gr_clean,
+            gr_shale=gr_shale,
             matrix_density=matrix_density,
             fluid_density=fluid_density,
             _config=_config,
@@ -83,6 +87,8 @@ class WellborePetrophysicsWorkflow(SubTapestry):
         required_curves: Sequence[str],
         target_depth_step: float,
         rw: float,
+        gr_clean: float,
+        gr_shale: float,
         matrix_density: float = 2.65,
         fluid_density: float = 1.0,
         **_: Any,
@@ -96,6 +102,8 @@ class WellborePetrophysicsWorkflow(SubTapestry):
             required_curves: Non-empty sequence of required curve mnemonics.
             target_depth_step: Positive depth sampling step for log normalisation.
             rw: Positive formation water resistivity (ohm·m).
+            gr_clean: Gamma-ray reading of clean sand (API); required.
+            gr_shale: Gamma-ray reading of shale (API); required.
             matrix_density: Positive rock matrix density (g/cm³; default 2.65).
             fluid_density: Positive borehole fluid density (g/cm³; default 1.0).
 
@@ -133,6 +141,11 @@ class WellborePetrophysicsWorkflow(SubTapestry):
         )
         evaluated = PetrophysicalEvaluator(
             payload=normalised,
+            rw=rw,
+            gr_clean=gr_clean,
+            gr_shale=gr_shale,
+            matrix_density=matrix_density,
+            fluid_density=fluid_density,
             _config=KnotConfig(id="evaluate"),
         )
         porosity_result = PorosityCalculator(

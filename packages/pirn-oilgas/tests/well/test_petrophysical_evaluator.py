@@ -48,6 +48,9 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
             )
             PetrophysicalEvaluator(
                 payload=las,
+                rw=0.05,
+                gr_clean=20.0,
+                gr_shale=120.0,
                 _config=KnotConfig(id="pe"),
             )
         with patch(
@@ -69,4 +72,33 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
             data={"GR": np.full(5, 60.0), "RHOB": np.full(5, 2.3)},
         )
         with self.assertRaisesRegex(ValueError, "RT"):
-            await k.process(payload=payload)
+            await k.process(payload=payload, rw=0.05, gr_clean=20.0, gr_shale=120.0)
+
+    async def test_computes_vsh_porosity_and_archie_saturation(self) -> None:
+        k = PetrophysicalEvaluator.__new__(PetrophysicalEvaluator)
+        object.__setattr__(k, "_config", KnotConfig(id="x"))
+        payload = LASPayload(
+            metadata=LASFile(well_id="W", curves=("GR", "RHOB", "RT")),
+            data={"GR": np.array([70.0]), "RHOB": np.array([2.3]), "RT": np.array([20.0])},
+        )
+        out = await k.process(payload=payload, rw=0.1, gr_clean=20.0, gr_shale=120.0)
+        vsh = 0.5
+        phie = (2.65 - 2.3) / (2.65 - 1.0) * (1.0 - vsh)
+        sw = (1.0 * 0.1 / (phie**2 * 20.0)) ** 0.5
+        assert abs(out.data["VSH"][0] - vsh) < 1e-9
+        assert abs(out.data["PHIE"][0] - phie) < 1e-9
+        assert abs(out.data["SW"][0] - sw) < 1e-6
+
+    async def test_rejects_gr_shale_not_above_gr_clean(self) -> None:
+        k = PetrophysicalEvaluator.__new__(PetrophysicalEvaluator)
+        object.__setattr__(k, "_config", KnotConfig(id="x"))
+        payload = LASPayload(metadata=LASFile(well_id="W", curves=("GR",)), data={"GR": np.ones(2)})
+        with self.assertRaisesRegex(ValueError, "gr_shale"):
+            await k.process(payload=payload, rw=0.1, gr_clean=50.0, gr_shale=50.0)
+
+    async def test_rejects_non_positive_rw(self) -> None:
+        k = PetrophysicalEvaluator.__new__(PetrophysicalEvaluator)
+        object.__setattr__(k, "_config", KnotConfig(id="x"))
+        payload = LASPayload(metadata=LASFile(well_id="W", curves=("GR",)), data={"GR": np.ones(2)})
+        with self.assertRaisesRegex(ValueError, "rw"):
+            await k.process(payload=payload, rw=0.0, gr_clean=20.0, gr_shale=120.0)

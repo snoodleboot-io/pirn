@@ -19,7 +19,7 @@ from typing import Any
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_oilgas.types.segy_volume import SegyVolume
+from pirn_oilgas.types.segy_payload import SegyPayload
 
 
 class VelocityAnalyzer(Knot):
@@ -47,7 +47,7 @@ class VelocityAnalyzer(Knot):
 
     async def process(
         self,
-        gather: SegyVolume,
+        gather: SegyPayload,
         initial_velocity_m_s: float,
         **_: Any,
     ) -> float:
@@ -71,6 +71,5 @@ class VelocityAnalyzer(Knot):
             raise ValueError("VelocityAnalyzer: initial_velocity_m_s must be positive")
         raise NotImplementedError(
             "VelocityAnalyzer: not implemented yet (semblance velocity analysis over the traces of a "
-            "CMP gather, which a SegyVolume reference does not carry); no synthetic result is "
-            "produced"
+            "CMP gather); no synthetic result is produced"
         )

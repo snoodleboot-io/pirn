@@ -16,13 +16,7 @@ Well log processing is a depth-indexed transform chain: raw curves arrive with b
 ├── formation_top_picker.py              FormationTopPicker              — picks formation tops from log signatures
 ├── las_curve_validator.py               LasCurveValidator               — validates curve mnemonics, units, and null-value conventions
 ├── lithology_classifier.py              LithologyClassifier             — classifies lithology from crossplot or neural-net model
-├── log_normalization_knot.py            LogNormalizationKnot            — normalizes logs across wells using histogram or key-well method
 ├── petrophysical_evaluator.py           PetrophysicalEvaluator          — computes Vsh, porosity, Sw, and net-pay flags
-├── synthetic_seismogram_generator.py    SyntheticSeismogramGenerator    — generates synthetic seismograms for well-to-seismic tie
-├── well_correlation_builder.py          WellCorrelationBuilder          — builds cross-section correlations between multiple wells
-├── well_placement_optimizer.py          WellPlacementOptimizer          — optimizes landing zone and lateral placement for reservoir contact
-├── well_tie_processor.py                WellTieProcessor                — calibrates synthetic seismogram phase and time shift to seismic
-├── zone_statistics_extractor.py         ZoneStatisticsExtractor         — computes per-zone averages for porosity, Sw, and net pay
 ```
 
 ## Canonical pattern
@@ -59,6 +53,9 @@ with Tapestry() as t:
 
     petro = PetrophysicalEvaluator(
         payload=corrected,
+        rw=0.05,
+        gr_clean=20.0,
+        gr_shale=120.0,
         _config=KnotConfig(id="petro"),
     )
 
@@ -74,7 +71,7 @@ result = await t.run(RunRequest(parameters={"las_curves": curve_dict}))
 ## Constraints and gotchas
 
 - `DepthShiftCorrector` shifts all curves by the same scalar offset derived from the reference curve; multi-run depth mismatches exceeding the `max_shift_m` parameter are rejected.
-- `PetrophysicalEvaluator` requires a `GR` curve and either `RHOB` or a `PHI_*` curve on its input `LASPayload`; missing inputs raise `ValueError` from `_compute_curves`.
+- `PetrophysicalEvaluator` requires a `GR` curve, either `RHOB` or a `PHI_*` curve, and an `RT` curve on its input `LASPayload`; missing curves raise `ValueError`. `rw`, `gr_clean` and `gr_shale` are required (field-specific). Archie `a`, `m`, `n`, matrix density (2.65) and fluid density (1.0) default to conventional values that should be set per formation.
 - `SyntheticSeismogramGenerator` depends on `DeviationSurveyProcessor` output when the well is deviated; passing MD-indexed sonic without TVD conversion produces time-depth mismatches.
 - Install extra: `pip install pirn[well-log]`
 
@@ -85,12 +82,10 @@ result = await t.run(RunRequest(parameters={"las_curves": curve_dict}))
 | Validate curve mnemonics and units | `LasCurveValidator(curves=param)` |
 | Correct depth offsets between runs | `DepthShiftCorrector(curves=validated)` |
 | Apply borehole environmental corrections | `EnvironmentalCorrectionApplicator(curves=shifted)` |
-| Compute Vsh, porosity, and Sw | `PetrophysicalEvaluator(payload=corrected)` |
+| Compute Vsh, porosity, and Sw | `PetrophysicalEvaluator(payload=corrected, rw=..., gr_clean=..., gr_shale=...)` |
 | Pick formation tops from log signatures | `FormationTopPicker(curves=petro)` |
 | Compute TVD and x-y trajectory | `DeviationSurveyProcessor(survey=survey_param)` |
 | Depth-match core samples to logs | `CoreToLogDepthMatcher(core=core_param, logs=log_param)` |
-| Correlate formations across wells | `WellCorrelationBuilder(wells=well_list)` |
-| Extract zone averages for reporting | `ZoneStatisticsExtractor(curves=petro, tops=tops)` |
 
 *See also: [oilgas AGENTIC_USE.md](../AGENTIC_USE.md)*
 
@@ -102,5 +97,5 @@ These knots validate their inputs and then raise `NotImplementedError`. They nev
 - `DirectionalDrillingPlanner` (a minimum-curvature trajectory solver)
 - `LogNormalizer` (interpolating curves onto a target depth grid)
 
-`WaterSaturationCalculator` implements `archie` and `simandoux`; `indonesia` and `waxman_smits` raise `NotImplementedError`. `PermeabilityEstimator` requires an `SW_*` curve and `PetrophysicalEvaluator` requires an `RT` curve; neither assumes a default.
+`WaterSaturationCalculator` implements `archie` and `simandoux`; `indonesia` and `waxman_smits` raise `NotImplementedError`. `PermeabilityEstimator` requires an `SW_*` curve and `PetrophysicalEvaluator` requires an `RT` curve; neither assumes a default. `WaterSaturationCalculator` with `method="simandoux"` requires `shale_resistivity`.
 

@@ -18,7 +18,7 @@ from typing import Any
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_oilgas.types.segy_volume import SegyVolume
+from pirn_oilgas.types.segy_payload import SegyPayload
 
 
 class NmoCorrection(Knot):
@@ -41,14 +41,14 @@ class NmoCorrection(Knot):
 
     async def process(
         self,
-        gather: SegyVolume,
+        gather: SegyPayload,
         stacking_velocity_m_s: float,
         **_: Any,
-    ) -> SegyVolume:
+    ) -> SegyPayload:
         """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
-            gather: CMP gather SegyVolume to apply NMO correction to.
+            gather: CMP gather SegyPayload to apply NMO correction to.
             stacking_velocity_m_s: Positive stacking velocity in metres per second.
 
         Returns:
@@ -65,6 +65,5 @@ class NmoCorrection(Knot):
             raise ValueError("NmoCorrection: stacking_velocity_m_s must be positive")
         raise NotImplementedError(
             "NmoCorrection: not implemented yet (applying normal-moveout time shifts to the traces of"
-            " a CMP gather, which a SegyVolume reference does not carry); no synthetic result is "
-            "produced"
+            " a CMP gather); no synthetic result is produced"
         )

@@ -72,7 +72,23 @@ class TestUnimplementedMethods(unittest.IsolatedAsyncioTestCase):
             data={"PHI_density": np.full(5, 0.2), "RT": np.full(5, 20.0)},
         )
         with self.assertRaisesRegex(ValueError, "VSH"):
+            await k.process(payload=payload, method="simandoux", rw=0.05, shale_resistivity=4.0)
+
+    async def test_simandoux_requires_shale_resistivity(self) -> None:
+        k = WaterSaturationCalculator.__new__(WaterSaturationCalculator)
+        object.__setattr__(k, "_config", KnotConfig(id="x"))
+        payload = LASPayload(
+            metadata=LASFile(well_id="W", curves=("PHI_density", "RT", "VSH")),
+            data={
+                "PHI_density": np.full(3, 0.2),
+                "RT": np.full(3, 20.0),
+                "VSH": np.full(3, 0.1),
+            },
+        )
+        with self.assertRaisesRegex(ValueError, "shale_resistivity"):
             await k.process(payload=payload, method="simandoux", rw=0.05)
+        out = await k.process(payload=payload, method="simandoux", rw=0.05, shale_resistivity=4.0)
+        assert "SW_simandoux" in out.data
 
 
 class TestProcess(unittest.IsolatedAsyncioTestCase):

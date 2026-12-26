@@ -18,7 +18,7 @@ from typing import Any
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_oilgas.types.segy_volume import SegyVolume
+from pirn_oilgas.types.segy_payload import SegyPayload
 
 
 class HorizonPicker(Knot):
@@ -45,12 +45,12 @@ class HorizonPicker(Knot):
 
     async def process(
         self,
-        volume: SegyVolume,
+        volume: SegyPayload,
         horizon_name: str,
         seed_inline: int,
         seed_xline: int,
         **_: Any,
-    ) -> SegyVolume:
+    ) -> SegyPayload:
         """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
@@ -74,6 +74,5 @@ class HorizonPicker(Knot):
             raise ValueError("HorizonPicker: seed_xline must be a non-negative integer")
         raise NotImplementedError(
             "HorizonPicker: not implemented yet (auto-tracking a horizon through the trace samples "
-            "from the seed pick, which a SegyVolume reference does not carry); no synthetic result is"
-            " produced"
+            "from the seed pick); no synthetic result is produced"
         )

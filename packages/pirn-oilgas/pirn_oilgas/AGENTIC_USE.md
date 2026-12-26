@@ -104,14 +104,12 @@ pirn_oilgas/
 │   └── energy_efficiency_kpi_calculator.py
 ├── geospatial/
 │   ├── coordinate_system_transformer.py  # requires pyproj
-│   ├── well_location_projector.py
 │   ├── field_boundary_definer.py
 │   ├── lease_block_grouper.py
 │   └── boundary_proximity_checker.py
 ├── workflows/
 │   ├── decline_curve_reserves_workflow.py
 │   ├── field_production_reporting_workflow.py
-│   ├── seismic_to_well_tie_workflow.py
 │   └── wellbore_petrophysics_workflow.py
 ├── protocols/
 │   ├── historian_connection.py        # SCADA / OPC-DA interface
@@ -201,7 +199,7 @@ with Tapestry() as t:
 | `reservoir` | Reservoir engineering, simulation output parsing, probabilistic reserves | `DeclineCurveAnalyzer`, `VolumetricEstimator`, `MaterialBalanceCalculator`, `MonteCarloSimulator`, `EclipseSmspecParser` |
 | `integrity` | Asset integrity, inspection scoring, corrosion, GHG KPIs | `PigRunDataProcessor`, `RiskBasedInspectionScorer`, `CorrosionRateEstimator`, `EnergyEfficiencyKpiCalculator` |
 | `geospatial` | CRS transforms, lease grouping, boundary proximity checks | `CoordinateSystemTransformer`, `LeaseBlockGrouper`, `BoundaryProximityChecker` |
-| `workflows` | Pre-built end-to-end `SubTapestry` pipelines | `WellborePetrophysicsWorkflow`, `SeismicToWellTieWorkflow`, `DeclineCurveReservesWorkflow`, `FieldProductionReportingWorkflow` |
+| `workflows` | Pre-built end-to-end `SubTapestry` pipelines | `WellborePetrophysicsWorkflow`, `DeclineCurveReservesWorkflow`, `FieldProductionReportingWorkflow` |
 
 ---
 
@@ -273,13 +271,14 @@ from pirn_oilgas.workflows.wellbore_petrophysics_workflow import WellborePetroph
 
 **Relying on RESQML or WITSML connectors for array data.** Both connectors flatten the XML envelope only. HDF5 sidecar arrays (RESQML grid geometry/properties, WITSML time-depth data) are not decoded — they appear as raw text or are absent.
 
-**Calling the geospatial projection knots.** `CoordinateSystemTransformer` and `WellLocationProjector` are not implemented yet and raise `NotImplementedError`; the real implementation will need `pyproj`, which is not part of any pirn-oilgas extra.
+**Calling `CoordinateSystemTransformer`.** `CoordinateSystemTransformer` is not implemented yet and raise `NotImplementedError`; the real implementation will need `pyproj`, which is not part of any pirn-oilgas extra.
 
 ---
 
 ## Constraints and gotchas
 
 - **Some knots are not implemented yet.** Knots listed under "Not implemented yet" in each subpackage's `AGENTIC_USE.md` validate their inputs and then raise `NotImplementedError`; they never return a synthetic result. The rest compute real results; the optional SDKs (segyio, lasio, resfo, scipy) are imported at runtime inside `process()`, so the graph imports without the extras installed and only `process()` calls fail.
+- **No seismic-to-well tie yet.** There is no synthetic-seismogram, wavelet-extraction or well-tie workflow; it is on the backlog.
 - **`LasObjectStoreAssembler` depth unit.** Accepted values are `"m"` and `"ft"` only. Anything else raises `ValueError` at construction time.
 - **SEG-D without `segpy`.** The pure-Python fallback reads only the 32-byte General Header Block 1. Vendor-specific Extended Header Blocks are silently skipped. Install `segpy` for fuller decode.
 - **DLIS corrupt channels.** A channel that cannot be read emits `data=b""` rather than raising. Downstream QC knots must check for empty `data` bytes explicitly.
@@ -313,7 +312,6 @@ from pirn_oilgas.workflows.wellbore_petrophysics_workflow import WellborePetroph
 | Parse CMG output | `CmgSsfileParser` |
 | ILI / pig run | `PigRunDataProcessor` → `RiskBasedInspectionScorer` |
 | CRS transform | `CoordinateSystemTransformer` (requires `pyproj`) |
-| Seismic-to-well tie | `SeismicToWellTieWorkflow` |
 | Field production report | `FieldProductionReportingWorkflow` |
 | Ingest WITSML drilling data | `WitsmlFormat` |
 | Ingest PRODML production data | `ProdmlFormat` |

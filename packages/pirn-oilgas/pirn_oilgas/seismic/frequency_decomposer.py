@@ -20,7 +20,7 @@ from typing import Any
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_oilgas.types.segy_volume import SegyVolume
+from pirn_oilgas.types.segy_payload import SegyPayload
 
 
 class FrequencyDecomposer(Knot):
@@ -43,10 +43,10 @@ class FrequencyDecomposer(Knot):
 
     async def process(
         self,
-        volume: SegyVolume,
+        volume: SegyPayload,
         center_frequencies_hz: Sequence[float],
         **_: Any,
-    ) -> tuple[SegyVolume, ...]:
+    ) -> tuple[SegyPayload, ...]:
         """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
@@ -69,6 +69,6 @@ class FrequencyDecomposer(Knot):
                 raise ValueError("FrequencyDecomposer: every centre frequency must be positive")
         raise NotImplementedError(
             "FrequencyDecomposer: not implemented yet (spectral decomposition (e.g. short-time "
-            "Fourier or continuous wavelet transform) over the trace samples, which a SegyVolume "
-            "reference does not carry); no synthetic result is produced"
+            "Fourier or continuous wavelet transform) over the trace samples); no synthetic result is"
+            " produced"
         )

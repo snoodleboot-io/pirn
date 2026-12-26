@@ -18,7 +18,7 @@ from typing import Any
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_oilgas.types.segy_volume import SegyVolume
+from pirn_oilgas.types.segy_payload import SegyPayload
 
 
 class StackProcessor(Knot):
@@ -33,7 +33,7 @@ class StackProcessor(Knot):
     ) -> None:
         super().__init__(gather=gather, _config=_config, **kwargs)
 
-    async def process(self, gather: SegyVolume, **_: Any) -> SegyVolume:
+    async def process(self, gather: SegyPayload, **_: Any) -> SegyPayload:
         """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
@@ -46,6 +46,6 @@ class StackProcessor(Knot):
             NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         raise NotImplementedError(
-            "StackProcessor: not implemented yet (summing the NMO-corrected traces of a CMP gather, "
-            "which a SegyVolume reference does not carry); no synthetic result is produced"
+            "StackProcessor: not implemented yet (summing the NMO-corrected traces of a CMP gather); "
+            "no synthetic result is produced"
         )

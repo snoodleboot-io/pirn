@@ -41,3 +41,36 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         out = await knot.process(events=[])
         assert out["event_count"] == 0
         assert out["total_co2e_tonnes"] == 0.0
+
+    async def test_tonnes_use_each_gases_own_density(self) -> None:
+        knot = self._make_knot()
+        per_mcf = {"ch4": 16.043, "co2": 44.010, "n2o": 44.013}
+        gwp = {"ch4": 25.0, "co2": 1.0, "n2o": 298.0}
+        for gas, molar_mass in per_mcf.items():
+            out = await knot.process(
+                events=[{"source_type": "flaring", "volume_mcf": 10.0, "gas_type": gas}]
+            )
+            tonnes_per_mcf = molar_mass * 1000.0 / 379.5 * 0.000453592
+            assert abs(out["total_co2e_tonnes"] - 10.0 * gwp[gas] * tonnes_per_mcf) < 1e-9
+        assert abs(16.043 * 1000.0 / 379.5 * 0.000453592 - 0.0192) < 1e-4
+        assert abs(44.010 * 1000.0 / 379.5 * 0.000453592 - 0.0526) < 1e-4
+
+    async def test_rejects_unknown_gas_type(self) -> None:
+        knot = self._make_knot()
+        with self.assertRaisesRegex(ValueError, "unknown gas_type"):
+            await knot.process(
+                events=[{"source_type": "venting", "volume_mcf": 1.0, "gas_type": "h2s"}]
+            )
+
+    async def test_rejects_gas_without_factor(self) -> None:
+        knot = self._make_knot()
+        with self.assertRaisesRegex(ValueError, "no CO2-equivalent factor"):
+            await knot.process(
+                events=[{"source_type": "venting", "volume_mcf": 1.0, "gas_type": "n2o"}],
+                co2_eq_factors={"ch4": 25.0},
+            )
+
+    async def test_rejects_event_without_gas_type(self) -> None:
+        knot = self._make_knot()
+        with self.assertRaisesRegex(ValueError, "gas_type"):
+            await knot.process(events=[{"source_type": "venting", "volume_mcf": 1.0}])

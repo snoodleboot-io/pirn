@@ -20,7 +20,7 @@ from typing import Any
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_oilgas.types.segy_volume import SegyVolume
+from pirn_oilgas.types.segy_payload import SegyPayload
 
 
 class FaultDetector(Knot):
@@ -43,10 +43,10 @@ class FaultDetector(Knot):
 
     async def process(
         self,
-        attribute_volume: SegyVolume,
+        attribute_volume: SegyPayload,
         coherence_threshold: float,
         **_: Any,
-    ) -> SegyVolume:
+    ) -> SegyPayload:
         """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
@@ -68,5 +68,5 @@ class FaultDetector(Knot):
             raise ValueError("FaultDetector: coherence_threshold must lie in [0, 1]")
         raise NotImplementedError(
             "FaultDetector: not implemented yet (thresholding the coherence samples into a fault "
-            "mask, which a SegyVolume reference does not carry); no synthetic result is produced"
+            "mask); no synthetic result is produced"
         )

@@ -42,6 +42,8 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
             required_curves=("GR",),
             target_depth_step=0.5,
             rw=0.05,
+            gr_clean=20.0,
+            gr_shale=120.0,
             _config=KnotConfig(id="wf"),
         )
 
@@ -55,6 +57,8 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 required_curves=("GR",),
                 target_depth_step=0.5,
                 rw=0.05,
+                gr_clean=20.0,
+                gr_shale=120.0,
             )
 
     async def test_rejects_empty_curves(self) -> None:
@@ -67,6 +71,8 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 required_curves=("GR",),
                 target_depth_step=0.5,
                 rw=0.05,
+                gr_clean=20.0,
+                gr_shale=120.0,
             )
 
     async def test_rejects_empty_required_curves(self) -> None:
@@ -79,6 +85,8 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 required_curves=(),
                 target_depth_step=0.5,
                 rw=0.05,
+                gr_clean=20.0,
+                gr_shale=120.0,
             )
 
     async def test_inner_pipeline_surfaces_not_implemented_leaf(self) -> None:

@@ -15,17 +15,9 @@ A seismic processing pipeline is a directed graph of transform knots, each consu
 ├── horizon_picker.py                 HorizonPicker                — picks seismic horizons from amplitude volumes
 ├── instantaneous_attribute_extractor.py  InstantaneousAttributeExtractor  — computes instantaneous phase, amplitude, and frequency
 ├── migration_processor.py            MigrationProcessor           — applies Kirchhoff or phase-shift migration
-├── mute_applicator.py                MuteApplicator               — applies top, surgical, or surgical mute functions
 ├── nmo_correction.py                 NmoCorrection                — applies NMO correction using a velocity model
 ├── seismic_qc_check.py               SeismicQCCheck               — checks trace health, fold, and S/N thresholds before downstream steps
-├── spectral_whitener.py              SpectralWhitener             — flattens amplitude spectrum within an operator length
-├── surface_consistent_deconvolver.py SurfaceConsistentDeconvolver — surface-consistent spiking or predictive deconvolution
-├── stacking_velocity_picker.py       StackingVelocityPicker       — semblance-based stacking velocity picker
-├── time_depth_converter.py           TimeDepthConverter           — converts two-way time volumes to depth using a velocity model
-├── trace_gain_applier.py             TraceGainApplier             — applies time-variant gain (AGC, spherical divergence, etc.)
 ├── velocity_model_builder.py         VelocityModelBuilder         — assembles interval velocity models from picked velocities
-├── wavelet_extractor.py              WaveletExtractor             — statistical or well-tie wavelet extraction
-├── zero_phasing_operator.py          ZeroPhasingOperator          — rotates data to zero phase using an extracted wavelet
 ```
 
 ## Canonical pattern
@@ -77,11 +69,9 @@ result = await t.run(RunRequest(parameters={"raw_traces": trace_array}))
 
 ## Anti-patterns
 
-**Skipping SeismicQCCheck before velocity analysis** — feeding unchecked gathers into StackingVelocityPicker propagates dead traces and noisy semblance panels silently.
 
 **Running MigrationProcessor on time-domain gathers instead of a stack** — migration expects a stacked or angle-stacked volume; passing pre-stack gathers without explicit pre-stack migration config produces smeared output.
 
-**Chaining TimeDepthConverter before VelocityModelBuilder** — the converter depends on a complete interval velocity model; building the model in a separate upstream step is required.
 
 ## Constraints and gotchas
 
@@ -98,9 +88,7 @@ result = await t.run(RunRequest(parameters={"raw_traces": trace_array}))
 | Extract CMP gathers from trace array | `CmpGatherExtractor(traces=param)` |
 | Validate gather health before processing | `SeismicQCCheck(gathers=gathers)` |
 | Apply NMO and stack gathers | `NmoCorrection` then sum in `MigrationProcessor` |
-| Pick stacking velocities from semblance | `StackingVelocityPicker(gathers=gathers)` |
 | Build velocity model from picks | `VelocityModelBuilder(picks=picks)` |
-| Convert time volume to depth | `TimeDepthConverter(volume=migrated, velocity_model=vm)` |
 | Extract instantaneous attributes | `InstantaneousAttributeExtractor(volume=migrated)` |
 | Invert for acoustic impedance | `AcousticImpedanceInverter(stack=migrated, wavelet=wavelet)` |
 | Pick horizons on amplitude volume | `HorizonPicker(volume=migrated)` |

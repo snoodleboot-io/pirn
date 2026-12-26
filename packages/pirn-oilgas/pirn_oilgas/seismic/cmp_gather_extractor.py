@@ -18,13 +18,13 @@ from typing import Any
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_oilgas.types.segy_volume import SegyVolume
+from pirn_oilgas.types.segy_payload import SegyPayload
 
 
 class CmpGatherExtractor(Knot):
-    """Extract a CMP gather from a 3-D :class:`SegyVolume`.
+    """Extract a CMP gather from a 3-D :class:`SegyPayload`.
 
-    The output is itself a :class:`SegyVolume` reference describing the
+    The output is itself a :class:`SegyPayload` holding the
     extracted sub-cube (still 3-D but folded along the offset axis).
     """
 
@@ -46,8 +46,8 @@ class CmpGatherExtractor(Knot):
         )
 
     async def process(
-        self, volume: SegyVolume, cmp_inline: int, cmp_xline: int, **_: Any
-    ) -> SegyVolume:
+        self, volume: SegyPayload, cmp_inline: int, cmp_xline: int, **_: Any
+    ) -> SegyPayload:
         """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
@@ -68,6 +68,5 @@ class CmpGatherExtractor(Knot):
             raise ValueError("CmpGatherExtractor: cmp_xline must be a non-negative integer")
         raise NotImplementedError(
             "CmpGatherExtractor: not implemented yet (extracting the traces of a CMP gather from the "
-            "sample buffer with 'segyio' (pirn-oilgas[oilgas]); a SegyVolume reference carries no "
-            "samples); no synthetic result is produced"
+            "sample buffer with 'segyio' (pirn-oilgas[oilgas])); no synthetic result is produced"
         )

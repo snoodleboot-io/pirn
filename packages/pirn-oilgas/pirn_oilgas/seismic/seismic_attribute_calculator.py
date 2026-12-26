@@ -18,7 +18,7 @@ from typing import Any
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_oilgas.types.segy_volume import SegyVolume
+from pirn_oilgas.types.segy_payload import SegyPayload
 
 
 class SeismicAttributeCalculator(Knot):
@@ -34,7 +34,7 @@ class SeismicAttributeCalculator(Knot):
     ) -> None:
         super().__init__(volume=volume, attribute=attribute, _config=_config, **kwargs)
 
-    async def process(self, volume: SegyVolume, attribute: str, **_: Any) -> SegyVolume:
+    async def process(self, volume: SegyPayload, attribute: str, **_: Any) -> SegyPayload:
         """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
@@ -66,6 +66,6 @@ class SeismicAttributeCalculator(Knot):
             )
         raise NotImplementedError(
             "SeismicAttributeCalculator: not implemented yet (computing the attribute (e.g. Hilbert-"
-            "transform envelope and phase, coherence) over the trace samples, which a SegyVolume "
-            "reference does not carry); no synthetic result is produced"
+            "transform envelope and phase, coherence) over the trace samples); no synthetic result is"
+            " produced"
         )

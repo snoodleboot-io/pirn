@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import unittest
 
+import numpy as np
 from pirn.core.knot_config import KnotConfig
 
 from pirn_oilgas.seismic.stack_processor import StackProcessor
+from pirn_oilgas.types.segy_payload import SegyPayload
 from pirn_oilgas.types.segy_volume import SegyVolume
 
-_GATHER = SegyVolume(volume_id="vol")
+_GATHER = SegyPayload(metadata=SegyVolume(volume_id="vol"), data=np.zeros((1, 1), dtype=np.float32))
 
 
 class TestProcess(unittest.IsolatedAsyncioTestCase):

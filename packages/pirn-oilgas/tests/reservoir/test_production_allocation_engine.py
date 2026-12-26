@@ -47,3 +47,11 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         assert len(out) == 2
         total_oil = sum(w["allocated_oil_bopd"] for w in out)
         assert abs(total_oil - 1000.0) < 0.01
+
+    async def test_rejects_zero_test_total(self) -> None:
+        knot = self._make_knot()
+        zero_gas = [{**w, "test_gas_mmscfd": 0.0} for w in _WELL_TESTS]
+        with self.assertRaisesRegex(ValueError, "test_gas_mmscfd"):
+            await knot.process(
+                field_totals=_FIELD_TOTALS, well_tests=zero_gas, allocation_method="ratio"
+            )

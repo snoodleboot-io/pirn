@@ -20,7 +20,7 @@ from typing import Any
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_oilgas.types.segy_volume import SegyVolume
+from pirn_oilgas.types.segy_payload import SegyPayload
 
 
 class MigrationProcessor(Knot):
@@ -36,7 +36,7 @@ class MigrationProcessor(Knot):
     ) -> None:
         super().__init__(volume=volume, method=method, _config=_config, **kwargs)
 
-    async def process(self, volume: SegyVolume, method: str, **_: Any) -> SegyVolume:
+    async def process(self, volume: SegyPayload, method: str, **_: Any) -> SegyPayload:
         """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
@@ -56,6 +56,5 @@ class MigrationProcessor(Knot):
             raise ValueError(f"MigrationProcessor: method must be one of {sorted(valid_methods)}")
         raise NotImplementedError(
             "MigrationProcessor: not implemented yet (seismic migration (Kirchhoff, RTM, phase-shift "
-            "or Stolt) over the trace samples, which a SegyVolume reference does not carry); no "
-            "synthetic result is produced"
+            "or Stolt) over the trace samples); no synthetic result is produced"
         )

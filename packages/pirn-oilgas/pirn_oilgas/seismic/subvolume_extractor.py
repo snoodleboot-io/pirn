@@ -18,7 +18,7 @@ from typing import Any
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_oilgas.types.segy_volume import SegyVolume
+from pirn_oilgas.types.segy_payload import SegyPayload
 
 
 class SubvolumeExtractor(Knot):
@@ -51,7 +51,7 @@ class SubvolumeExtractor(Knot):
 
     async def process(
         self,
-        volume: SegyVolume,
+        volume: SegyPayload,
         inline_start: int,
         inline_end: int,
         xline_start: int,
@@ -59,7 +59,7 @@ class SubvolumeExtractor(Knot):
         sample_start: int,
         sample_end: int,
         **_: Any,
-    ) -> SegyVolume:
+    ) -> SegyPayload:
         """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
@@ -95,7 +95,6 @@ class SubvolumeExtractor(Knot):
         if sample_end <= sample_start:
             raise ValueError("SubvolumeExtractor: sample_end must exceed sample_start")
         raise NotImplementedError(
-            "SubvolumeExtractor: not implemented yet (cropping the trace sample buffer (a SegyVolume "
-            "reference carries only shape metadata) with 'segyio' (pirn-oilgas[oilgas])); no "
-            "synthetic result is produced"
+            "SubvolumeExtractor: not implemented yet (cropping the trace sample buffer with 'segyio' "
+            "(pirn-oilgas[oilgas])); no synthetic result is produced"
         )

@@ -13,7 +13,6 @@ Oilgas geospatial knots operate on already-loaded geometry objects — points, p
 ├── field_boundary_definer.py           FieldBoundaryDefiner           — constructs field boundary polygons from well cluster or lease geometry
 ├── infrastructure_asset_mapper.py      InfrastructureAssetMapper      — maps pipeline, facility, and wellhead assets to a unified spatial layer
 ├── lease_block_grouper.py              LeaseBlockGrouper              — assigns wells and assets to lease blocks using spatial join
-├── well_location_projector.py          WellLocationProjector          — projects surface and bottomhole well locations onto a reference grid
 ```
 
 ## Canonical pattern
@@ -64,7 +63,6 @@ result = await t.run(RunRequest(parameters={"well_locations": well_gdf, "lease_b
 - `CoordinateSystemTransformer` accepts EPSG integer codes or WKT strings; invalid codes raise `CrsLookupError` at knot initialisation.
 - `LeaseBlockGrouper` performs a spatial join; the `wells` and `blocks` inputs must share the same CRS or the knot raises `CrsMismatchError`.
 - `BoundaryProximityChecker` emits a `ProximityFlag` record for each location within `threshold_m`; it does not filter records — downstream knots must apply any blocking logic.
-- `WellLocationProjector` requires both surface and bottomhole coordinates; passing surface-only data returns projected surface points with a warning, not an error.
 - Install extra: `pip install pirn[geospatial]`
 
 ## Quick reference
@@ -74,7 +72,6 @@ result = await t.run(RunRequest(parameters={"well_locations": well_gdf, "lease_b
 | Reproject geometries to a target CRS | `CoordinateSystemTransformer(geometries=param, target_epsg=32638)` |
 | Assign wells to lease blocks | `LeaseBlockGrouper(wells=transformed, blocks=blocks)` |
 | Check proximity to regulatory boundary | `BoundaryProximityChecker(locations=grouped, boundaries=boundaries)` |
-| Project well paths onto reference grid | `WellLocationProjector(wells=transformed, grid=grid)` |
 | Measure distance to fault traces | `FaultProximityAnalyzer(wells=transformed, faults=fault_geom)` |
 | Define field boundary from geometry | `FieldBoundaryDefiner(wells=grouped)` |
 | Unify asset spatial layers | `InfrastructureAssetMapper(assets=asset_list)` |
@@ -86,5 +83,4 @@ result = await t.run(RunRequest(parameters={"well_locations": well_gdf, "lease_b
 These knots validate their inputs and then raise `NotImplementedError`. They never return a synthetic result, so a pipeline that reaches one fails with a clear error. The real computation each needs is in brackets.
 
 - `CoordinateSystemTransformer` (reprojection with `pyproj` (not in any pirn-oilgas extra))
-- `WellLocationProjector` (WGS-84 to target-CRS projection with `pyproj` (not in any pirn-oilgas extra))
 

@@ -18,7 +18,7 @@ from typing import Any
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_oilgas.types.segy_volume import SegyVolume
+from pirn_oilgas.types.segy_payload import SegyPayload
 
 
 class StaticCorrection(Knot):
@@ -43,11 +43,11 @@ class StaticCorrection(Knot):
 
     async def process(
         self,
-        gather: SegyVolume,
+        gather: SegyPayload,
         datum_elevation_m: float,
         replacement_velocity_m_s: float,
         **_: Any,
-    ) -> SegyVolume:
+    ) -> SegyPayload:
         """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
@@ -71,6 +71,5 @@ class StaticCorrection(Knot):
             raise ValueError("StaticCorrection: replacement_velocity_m_s must be positive")
         raise NotImplementedError(
             "StaticCorrection: not implemented yet (applying elevation and weathering time shifts to "
-            "trace samples, which a SegyVolume reference does not carry); no synthetic result is "
-            "produced"
+            "trace samples); no synthetic result is produced"
         )

@@ -1,4 +1,4 @@
-"""``SegyHeaderParser`` — parse trace headers out of a :class:`SegyVolume`.
+"""``SegyHeaderParser`` — parse trace headers out of a :class:`SegyPayload`.
 
 Not implemented yet. This knot will: parse a representative trace header from a SEG-Y volume.
 ``process()`` validates its inputs and then raises ``NotImplementedError``; no synthetic result
@@ -20,7 +20,7 @@ from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 from pirn_oilgas.types.parsed_trace_header import ParsedTraceHeader
-from pirn_oilgas.types.segy_volume import SegyVolume
+from pirn_oilgas.types.segy_payload import SegyPayload
 
 
 class SegyHeaderParser(Knot):
@@ -40,7 +40,7 @@ class SegyHeaderParser(Knot):
     ) -> None:
         super().__init__(volume=volume, _config=_config, **kwargs)
 
-    async def process(self, volume: SegyVolume, **_: Any) -> ParsedTraceHeader:
+    async def process(self, volume: SegyPayload, **_: Any) -> ParsedTraceHeader:
         """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
@@ -54,6 +54,5 @@ class SegyHeaderParser(Knot):
         """
         raise NotImplementedError(
             "SegyHeaderParser: not implemented yet (reading the trace headers from the SEG-Y file "
-            "with 'segyio' (pirn-oilgas[oilgas]); a SegyVolume reference carries no headers); no "
-            "synthetic result is produced"
+            "with 'segyio' (pirn-oilgas[oilgas])); no synthetic result is produced"
         )
