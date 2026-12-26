@@ -6,7 +6,7 @@ alongside ``trial_id`` and ``subject_id``. It applies no CDISC derivation
 rules and does not validate the result against the ADaM IG.
 
 Algorithm:
-    1. Validate target_dataset and derivations mapping.
+    1. Validate the derivations mapping.
     2. For each trial record, apply the derivations to build a row dict.
     3. Return the rows as a tuple.
 
@@ -37,14 +37,12 @@ class ADaMDatasetBuilder(Knot):
         self,
         *,
         records: Knot | Sequence[ClinicalTrialRecord],
-        target_dataset: Knot | str,
         derivations: Knot | Mapping[str, str],
         _config: KnotConfig,
         **kwargs: Any,
     ) -> None:
         super().__init__(
             records=records,
-            target_dataset=target_dataset,
             derivations=derivations,
             _config=_config,
             **kwargs,
@@ -53,7 +51,6 @@ class ADaMDatasetBuilder(Knot):
     async def process(
         self,
         records: Sequence[ClinicalTrialRecord],
-        target_dataset: str,
         derivations: Mapping[str, str],
         **_: Any,
     ) -> tuple[Mapping[str, Any], ...]:
@@ -61,18 +58,15 @@ class ADaMDatasetBuilder(Knot):
 
         Args:
             records: Sequence of ClinicalTrialRecord objects to project.
-            target_dataset: Non-empty name of the target ADaM dataset.
             derivations: Non-empty mapping of derived column name to source field name.
 
         Returns:
             Tuple of dicts with trial_id, subject_id, and all configured derived columns.
 
         Raises:
-            ValueError: If target_dataset is empty or derivations is empty/has invalid keys.
+            ValueError: If derivations is empty or has invalid keys.
             TypeError: If derivations is not a Mapping.
         """
-        if not isinstance(target_dataset, str) or not target_dataset:
-            raise ValueError("ADaMDatasetBuilder: target_dataset must be a non-empty string")
         if not isinstance(derivations, Mapping):
             raise TypeError("ADaMDatasetBuilder: derivations must be a Mapping")
         if len(derivations) == 0:

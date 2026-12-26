@@ -25,7 +25,6 @@ def _make_knot() -> FunctionalConnectivityExtractor:
         src = Parameter("bt", dict, default=_TS_DATA, _config=KnotConfig(id="bt"))
         return FunctionalConnectivityExtractor(
             bold_timeseries=src,
-            atlas="schaefer200",
             connectivity_measure="correlation",
             confound_strategy="none",
             _config=_CFG,
@@ -33,22 +32,11 @@ def _make_knot() -> FunctionalConnectivityExtractor:
 
 
 class TestProcess(unittest.IsolatedAsyncioTestCase):
-    async def test_rejects_empty_atlas(self) -> None:
-        knot = _make_knot()
-        with self.assertRaisesRegex(ValueError, "atlas"):
-            await knot.process(
-                bold_timeseries=_TS_DATA,
-                atlas="",
-                connectivity_measure="correlation",
-                confound_strategy="none",
-            )
-
     async def test_rejects_invalid_measure(self) -> None:
         knot = _make_knot()
         with self.assertRaisesRegex(ValueError, "connectivity_measure"):
             await knot.process(
                 bold_timeseries=_TS_DATA,
-                atlas="schaefer200",
                 connectivity_measure="covariance",
                 confound_strategy="none",
             )
@@ -58,7 +46,6 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "confound_strategy"):
             await knot.process(
                 bold_timeseries=_TS_DATA,
-                atlas="schaefer200",
                 connectivity_measure="correlation",
                 confound_strategy="aroma",
             )
@@ -67,7 +54,6 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         knot = _make_knot()
         out = await knot.process(
             bold_timeseries=_TS_DATA,
-            atlas="schaefer200",
             connectivity_measure="correlation",
             confound_strategy="none",
         )
@@ -83,7 +69,6 @@ class TestUnimplementedOptions(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(NotImplementedError, "tangent"):
             await knot.process(
                 bold_timeseries=_TS_DATA,
-                atlas="schaefer200",
                 connectivity_measure="tangent",
                 confound_strategy="none",
             )
@@ -95,7 +80,6 @@ class TestUnimplementedOptions(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(NotImplementedError, "confound_strategy"):
                     await knot.process(
                         bold_timeseries=_TS_DATA,
-                        atlas="schaefer200",
                         connectivity_measure="correlation",
                         confound_strategy=strategy,
                     )

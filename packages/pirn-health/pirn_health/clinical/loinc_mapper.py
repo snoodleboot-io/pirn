@@ -7,7 +7,7 @@ string. It does not call the LOINC search API or read the LOINC table.
 Algorithm:
     1. Receive a sequence of lab test name strings and a mapping.
     2. Validate that lab_test_names is a list/tuple of strings and mapping is a Mapping.
-    3. For each name, look up in the mapping (default empty string when unmapped).
+    3. For each name, look up in the mapping (``None`` when unmapped).
     4. Return the LOINC code strings as a tuple.
 
 References:
@@ -47,7 +47,7 @@ class LOINCMapper(Knot):
         lab_test_names: Sequence[str],
         mapping: Mapping[str, str],
         **_: Any,
-    ) -> tuple[str, ...]:
+    ) -> tuple[str | None, ...]:
         """Look up each lab test name in the mapping and return the corresponding LOINC code strings.
 
         Args:
@@ -55,7 +55,7 @@ class LOINCMapper(Knot):
             mapping: Mapping of lab test name to LOINC code string.
 
         Returns:
-            A tuple of LOINC code strings, one per input lab test name, or empty string when unmapped.
+            A tuple of LOINC code strings, one per input lab test name, or ``None`` when unmapped.
 
         Raises:
             TypeError: If lab_test_names is not a list/tuple of strings or mapping is not a Mapping.
@@ -67,4 +67,4 @@ class LOINCMapper(Knot):
         for name in lab_test_names:
             if not isinstance(name, str):
                 raise TypeError("LOINCMapper: every lab test name must be a string")
-        return tuple(mapping.get(name, "") for name in lab_test_names)
+        return tuple(mapping.get(name, None) for name in lab_test_names)

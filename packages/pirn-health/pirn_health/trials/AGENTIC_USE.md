@@ -44,7 +44,6 @@ with Tapestry() as t:
     sdtm_adsl = Parameter("sdtm_adsl", dict) # ADSL source rows
 
     validated_ds = SDTMDomainValidator(
-        domain="DS",
         records=sdtm_ds,
         _config=KnotConfig(id="validate_ds"),
     )
@@ -53,7 +52,6 @@ with Tapestry() as t:
         _config=KnotConfig(id="meddra"),
     )
     adtte = ADaMDatasetBuilder(
-        dataset="ADTTE",
         ds=validated_ds,
         ae=normalised_ae,
         adsl=sdtm_adsl,
@@ -94,9 +92,9 @@ km_results = result.outputs["km_os"]
 
 | Task | How |
 |---|---|
-| Validate SDTM domain | `SDTMDomainValidator` (one knot per domain) |
+| Validate SDTM domain | `SDTMDomainValidator` (pass the domain's required field names) |
 | Normalise AE verbatim terms | `MedDRANormalizer` |
-| Build ADaM analysis dataset | `ADaMDatasetBuilder` (specify dataset type in config) |
+| Build ADaM analysis dataset | `ADaMDatasetBuilder` (pass the `derivations` mapping for the dataset) |
 | Generate Define-XML | `DefineXMLGenerator` on validated SDTM datasets |
 | Survival analysis | `SurvivalAnalysisPipeline` on ADTTE |
 | ITT/PP efficacy analysis | `RandomizedTrialAnalyzer` |

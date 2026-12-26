@@ -50,3 +50,8 @@ class TestDedupRxCUIsProcess(unittest.IsolatedAsyncioTestCase):
         )
         result = await knot.process(rxcuis=(), **{})
         self.assertEqual(result, ())
+
+    async def test_drops_unmapped_none_entries(self) -> None:
+        knot = RxCuiDeduplicator(rxcuis=("a",), _config=KnotConfig(id="dedup"))
+        result = await knot.process(rxcuis=("a", None, "b"), **{})
+        self.assertEqual(result, ("a", "b"))

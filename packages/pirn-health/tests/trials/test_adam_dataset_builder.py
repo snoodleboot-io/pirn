@@ -29,31 +29,25 @@ def _make_knot() -> ADaMDatasetBuilder:
         src = Parameter("rec", tuple, default=_RECORDS, _config=KnotConfig(id="rec"))
         return ADaMDatasetBuilder(
             records=src,
-            target_dataset="ADSL",
             derivations=_DERIVATIONS,
             _config=_CFG,
         )
 
 
 class TestProcess(unittest.IsolatedAsyncioTestCase):
-    async def test_rejects_empty_target_dataset(self) -> None:
-        knot = _make_knot()
-        with self.assertRaisesRegex(ValueError, "target_dataset"):
-            await knot.process(records=_RECORDS, target_dataset="", derivations=_DERIVATIONS)
-
     async def test_rejects_empty_derivations(self) -> None:
         knot = _make_knot()
         with self.assertRaisesRegex(ValueError, "derivations"):
-            await knot.process(records=_RECORDS, target_dataset="ADSL", derivations={})
+            await knot.process(records=_RECORDS, derivations={})
 
     async def test_rejects_non_string_derivation_value(self) -> None:
         knot = _make_knot()
         with self.assertRaisesRegex(ValueError, "derivation values"):
-            await knot.process(records=_RECORDS, target_dataset="ADSL", derivations={"AVISITN": 42})  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the string type check
+            await knot.process(records=_RECORDS, derivations={"AVISITN": 42})  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the string type check
 
     async def test_emits_rows_with_derivations(self) -> None:
         knot = _make_knot()
-        out = await knot.process(records=_RECORDS, target_dataset="ADSL", derivations=_DERIVATIONS)
+        out = await knot.process(records=_RECORDS, derivations=_DERIVATIONS)
         assert isinstance(out, tuple)
         assert len(out) == 1
         assert out[0]["trial_id"] == "T-1"

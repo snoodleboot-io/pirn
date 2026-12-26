@@ -25,17 +25,17 @@ class RxCuiDeduplicator(Knot):
     def __init__(
         self,
         *,
-        rxcuis: Knot | tuple[str, ...],
+        rxcuis: Knot | tuple[str | None, ...],
         _config: KnotConfig,
         **kwargs: Any,
     ) -> None:
         super().__init__(rxcuis=rxcuis, _config=_config, **kwargs)
 
-    async def process(self, rxcuis: tuple[str, ...], **_: Any) -> tuple[str, ...]:
-        """Remove duplicate RxCUI codes while preserving order and filtering empty strings.
+    async def process(self, rxcuis: tuple[str | None, ...], **_: Any) -> tuple[str, ...]:
+        """Remove duplicate RxCUI codes while preserving order and dropping unmapped (``None`` or empty) entries.
 
         Args:
-            rxcuis: The upstream tuple of RxCUI code strings to deduplicate.
+            rxcuis: The upstream tuple of RxCUI code strings (``None`` marks an unmapped drug) to deduplicate.
 
         Returns:
             A tuple of unique, non-empty RxCUI codes in their original order.

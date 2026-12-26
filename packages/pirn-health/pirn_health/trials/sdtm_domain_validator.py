@@ -2,11 +2,11 @@
 
 Checks that every field named in ``required_fields`` is populated (not
 ``None``, empty or zero) on every record and returns a single boolean
-verdict. ``domain`` is only validated as non-empty: the check does not apply
-the SDTM IG rules for that domain.
+verdict. It takes no domain input and applies no SDTM IG rules: the caller
+supplies the required field names.
 
 Algorithm:
-    1. Validate domain and required_fields.
+    1. Validate required_fields.
     2. For each record, check that every required field is non-empty.
     3. Return True if all records pass, False otherwise.
 
@@ -39,14 +39,12 @@ class SDTMDomainValidator(Knot):
         self,
         *,
         records: Knot | Sequence[ClinicalTrialRecord],
-        domain: Knot | str,
         required_fields: Knot | Sequence[str],
         _config: KnotConfig,
         **kwargs: Any,
     ) -> None:
         super().__init__(
             records=records,
-            domain=domain,
             required_fields=required_fields,
             _config=_config,
             **kwargs,
@@ -55,7 +53,6 @@ class SDTMDomainValidator(Knot):
     async def process(
         self,
         records: Sequence[ClinicalTrialRecord],
-        domain: str,
         required_fields: Sequence[str],
         **_: Any,
     ) -> bool:
@@ -63,18 +60,15 @@ class SDTMDomainValidator(Knot):
 
         Args:
             records: Sequence of ClinicalTrialRecord objects to validate.
-            domain: Non-empty SDTM domain code (e.g. 'AE', 'DM').
             required_fields: Non-empty sequence of required field names.
 
         Returns:
             True if every required field on every record is non-empty, False otherwise.
 
         Raises:
-            ValueError: If domain is empty or required_fields is empty.
+            ValueError: If required_fields is empty or holds an empty name.
             TypeError: If required_fields is not a list or tuple.
         """
-        if not isinstance(domain, str) or not domain:
-            raise ValueError("SDTMDomainValidator: domain must be a non-empty string")
         if not isinstance(required_fields, (list, tuple)):
             raise TypeError("SDTMDomainValidator: required_fields must be a list or tuple")
         if len(required_fields) == 0:

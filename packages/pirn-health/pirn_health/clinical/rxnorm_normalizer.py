@@ -7,7 +7,7 @@ mapping with the RxNorm REST API.
 Algorithm:
     1. Receive a sequence of drug name strings and a mapping.
     2. Validate that drug_names is a list/tuple of strings and mapping is a Mapping.
-    3. For each name, look up in the mapping (default empty string when unmapped).
+    3. For each name, look up in the mapping (``None`` when unmapped).
     4. Return the RxCUI code strings as a tuple.
 
 
@@ -48,7 +48,7 @@ class RxNormNormalizer(Knot):
         drug_names: Sequence[str],
         mapping: Mapping[str, str],
         **_: Any,
-    ) -> tuple[str, ...]:
+    ) -> tuple[str | None, ...]:
         """Look up each drug name in the mapping and return the corresponding RxCUI code strings.
 
         Args:
@@ -56,7 +56,7 @@ class RxNormNormalizer(Knot):
             mapping: Mapping of drug name to RxCUI code string.
 
         Returns:
-            A tuple of RxCUI strings, one per input drug name, or empty string when unmapped.
+            A tuple of RxCUI strings, one per input drug name, or ``None`` when unmapped.
 
         Raises:
             TypeError: If drug_names is not a list/tuple of strings or mapping is not a Mapping.
@@ -68,4 +68,4 @@ class RxNormNormalizer(Knot):
         for name in drug_names:
             if not isinstance(name, str):
                 raise TypeError("RxNormNormalizer: every drug name must be a string")
-        return tuple(mapping.get(name, "") for name in drug_names)
+        return tuple(mapping.get(name, None) for name in drug_names)

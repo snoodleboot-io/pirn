@@ -30,35 +30,24 @@ _RECORDS = (_record(), _record(subject_id="S-2"))
 _RECORDS_WITH_BLANKS = (_record(), ClinicalTrialRecord())
 
 
-def _make_knot(domain: str = "AE") -> SDTMDomainValidator:
+def _make_knot() -> SDTMDomainValidator:
     with Tapestry():
         from pirn.core.parameter import Parameter
 
         src = Parameter("rec", tuple, default=_RECORDS, _config=KnotConfig(id="rec"))
         return SDTMDomainValidator(
             records=src,
-            domain=domain,
             required_fields=("trial_id",),
             _config=KnotConfig(id="v"),
         )
 
 
 class TestProcess(unittest.IsolatedAsyncioTestCase):
-    async def test_rejects_empty_domain(self) -> None:
-        knot = _make_knot()
-        with self.assertRaisesRegex(ValueError, "domain"):
-            await knot.process(
-                records=_RECORDS,
-                domain="",
-                required_fields=("trial_id",),
-            )
-
     async def test_rejects_empty_required_fields(self) -> None:
         knot = _make_knot()
         with self.assertRaisesRegex(ValueError, "required_fields"):
             await knot.process(
                 records=_RECORDS,
-                domain="AE",
                 required_fields=(),
             )
 
@@ -67,7 +56,6 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "required_fields"):
             await knot.process(
                 records=_RECORDS,
-                domain="AE",
                 required_fields=42,  # pyright: ignore[reportArgumentType]  # scalar where a sequence is required on purpose
             )
 
@@ -75,7 +63,6 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         knot = _make_knot()
         result = await knot.process(
             records=_RECORDS,
-            domain="AE",
             required_fields=("trial_id", "subject_id"),
         )
         assert result is True
@@ -84,7 +71,6 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         knot = _make_knot()
         result = await knot.process(
             records=_RECORDS_WITH_BLANKS,
-            domain="AE",
             required_fields=("trial_id", "subject_id"),
         )
         assert result is False

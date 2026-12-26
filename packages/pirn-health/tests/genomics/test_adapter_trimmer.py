@@ -59,7 +59,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
             fastq=_FASTQ, adapter_sequence="AGATCGGAA", min_length=20, quality_cutoff=20
         )
         assert isinstance(out, dict)
-        assert "n_trimmed" in out
+        assert "n_discarded" in out
         assert "trimmed_reads" in out
         assert "adapter_sequence" in out
 
@@ -90,8 +90,8 @@ class TestTrimming(unittest.IsolatedAsyncioTestCase):
         assert reads[0]["sequence"] == "ACGTACGTACGT"
         assert reads[0]["quality"] == "I" * 12
         assert reads[1]["sequence"] == "ACGTACGTACGTACGTACGTAC"
-        assert out["n_trimmed"] == 1
-        assert out["mean_trimmed_length"] == (12 + 22) / 2
+        assert out["n_discarded"] == 1
+        assert out["mean_discarded_length"] == (12 + 22) / 2
 
     async def test_quality_cutoff_trims_low_quality_three_prime_bases(self) -> None:
         knot = _make_knot()

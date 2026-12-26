@@ -29,3 +29,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         out = await _KNOT.process(drug_names=["aspirin"], mapping={"aspirin": "1191"})
         assert isinstance(out, tuple)
         assert out == ("1191",)
+
+    async def test_unmapped_name_yields_none(self) -> None:
+        out = await _KNOT.process(drug_names=["aspirin", "unknown"], mapping={"aspirin": "1191"})
+        assert out == ("1191", None)

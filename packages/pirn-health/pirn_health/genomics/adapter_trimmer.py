@@ -67,8 +67,8 @@ class AdapterTrimmer(Knot):
 
         Returns:
             Dict with ``trimmed_reads`` (sequence and quality clipped together),
-            ``n_trimmed`` (reads discarded for falling below ``min_length``),
-            ``mean_trimmed_length``, and ``adapter_sequence``.
+            ``n_discarded`` (reads discarded for falling below ``min_length``),
+            ``mean_discarded_length``, and ``adapter_sequence``.
 
         Raises:
             TypeError: If fastq is not a dict.
@@ -114,8 +114,8 @@ class AdapterTrimmer(Knot):
         mean_len = sum(lengths) / len(lengths)
         return {
             "trimmed_reads": trimmed,
-            "n_trimmed": len(reads) - len(trimmed),
-            "mean_trimmed_length": mean_len,
+            "n_discarded": len(reads) - len(trimmed),
+            "mean_discarded_length": mean_len,
             "adapter_sequence": adapter_sequence,
         }
 

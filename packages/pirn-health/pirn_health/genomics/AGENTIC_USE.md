@@ -6,7 +6,7 @@ Each knot wraps a single bioinformatics tool or algorithm stage. Knots consume a
 
 The `GenomicsQCCheck` knot acts as a quality checkpoint. It raises `GenomicsQCError` on quality failures so the tapestry fails loudly rather than propagating low-quality data silently. All other knots are unconditional transforms — quality decisions belong in the check, not scattered across stages.
 
-These knots are not implemented yet: they validate their inputs and then raise `NotImplementedError`, and write no file and return no result: `BAMSortIndexer`, `Bowtie2Aligner`, `BWAAligner`, `BulkATACSeqProcessor`, `CNVDetector`, `ExpressionQuantifier`, `GeneSetEnrichmentRunner`, `MethylationArrayProcessor`, `PathwayEnricher`, `PharmacogenomicScorer`, `SingleCellClusterer`, `SnpEffAnnotator`, `STARAligner`, `StructuralVariantDetector`. The pipelines in the quick reference that include them raise `NotImplementedError` at that step. `FastqQualityController` now raises when the FASTQ cannot be read or holds no bases, and `DifferentialExpressionAnalyzer` raises `ValueError` for a gene with fewer than two samples per group. `MultiOmicsIntegrator` only merges the layers' features under `rna_` / `dna_` / `epi_` prefixes; it does no factor analysis.
+These knots are not implemented yet: they validate their inputs and then raise `NotImplementedError`, and write no file and return no result: `BAMSortIndexer`, `Bowtie2Aligner`, `BWAAligner`, `BulkATACSeqProcessor`, `CNVDetector`, `ExpressionQuantifier`, `GeneSetEnrichmentRunner`, `MethylationArrayProcessor`, `PharmacogenomicScorer`, `SingleCellClusterer`, `SnpEffAnnotator`, `STARAligner`, `StructuralVariantDetector`. The pipelines in the quick reference that include them raise `NotImplementedError` at that step. `FastqQualityController` now raises when the FASTQ cannot be read or holds no bases, and `DifferentialExpressionAnalyzer` raises `ValueError` for a gene with fewer than two samples per group. `MultiOmicsFeatureMerger` only merges the layers' features under `rna_` / `dna_` / `epi_` prefixes; it does no factor analysis.
 
 ## Source map
 
@@ -28,8 +28,7 @@ pirn_health/genomics/
 ├── genomics_qc_check.py            GenomicsQCCheck                 — quality check; raises GenomicsQCError on failure
 ├── gvcf_combiner.py                GVCFCombiner                    — merges per-sample gVCFs for joint genotyping
 ├── methylation_array_processor.py  MethylationArrayProcessor       — Illumina EPIC/450K array normalisation **(not implemented: raises `NotImplementedError`)**
-├── multi_omics_integrator.py       MultiOmicsIntegrator            — integrates expression, methylation, and variant data
-├── pathway_enricher.py             PathwayEnricher                 — pathway over-representation analysis **(not implemented: raises `NotImplementedError`)**
+├── multi_omics_feature_merger.py       MultiOmicsFeatureMerger            — merges RNA, DNA and epigenomic features per sample under rna_/dna_/epi_ prefixes
 ├── pharmacogenomic_scorer.py       PharmacogenomicScorer           — CPIC-based drug-gene interaction scoring **(not implemented: raises `NotImplementedError`)**
 ├── single_cell_clusterer.py        SingleCellClusterer             — Leiden/Louvain clustering on AnnData **(not implemented: raises `NotImplementedError`)**
 ├── snpeff_annotator.py             SnpEffAnnotator                 — functional annotation via SnpEff **(not implemented: raises `NotImplementedError`)**
@@ -108,7 +107,7 @@ vcf_bytes = result.outputs["gatk"]
 - `GATKCaller` spawns a JVM subprocess. Ensure `JAVA_HOME` is set and at least 4 GB of heap is available (`-Xmx4g` is the default; override via `KnotConfig.extra`).
 - `SingleCellClusterer` loads a full `AnnData` object into memory. For large atlases (>500k cells) ensure the worker has sufficient RAM before wiring this knot.
 - `GenomicsQCCheck` raises `GenomicsQCError` — catch it at the tapestry call site if downstream steps should proceed on partial data rather than halt.
-- `MultiOmicsIntegrator` takes the union of sample identifiers across the layers; a sample missing from a layer simply has no features from it.
+- `MultiOmicsFeatureMerger` takes the union of sample identifiers across the layers; a sample missing from a layer simply has no features from it.
 - Install: `pip install pirn[genomics]`
 
 ## Quick reference
@@ -121,7 +120,7 @@ vcf_bytes = result.outputs["gatk"]
 | Annotate variants | `SnpEffAnnotator` or `VEPAnnotator` after VCF filtering |
 | RNA-seq DE analysis | `STARAligner` → `ExpressionQuantifier` → `DifferentialExpressionAnalyzer` |
 | Single-cell clustering | `SingleCellClusterer` on AnnData bytes |
-| Pathway enrichment | `GeneSetEnrichmentRunner` or `PathwayEnricher` on DE gene lists |
+| Pathway enrichment | `GeneSetEnrichmentRunner` on DE gene lists |
 | Copy number variants | `CNVDetector` on BAM; structural variants via `StructuralVariantDetector` |
 | Methylation array | `MethylationArrayProcessor` on raw IDAT bytes |
 | Pharmacogenomics | `PharmacogenomicScorer` on annotated VCF |

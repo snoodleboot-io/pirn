@@ -1,4 +1,4 @@
-"""``MultiOmicsIntegrator`` — integrate RNA + DNA + epigenomic features.
+"""``MultiOmicsFeatureMerger`` — merge RNA + DNA + epigenomic feature mappings per sample.
 
 Merges per-sample RNA, DNA and epigenomic feature mappings into one mapping
 per sample, prefixing feature names with ``rna_``, ``dna_`` and ``epi_``. It
@@ -26,7 +26,7 @@ from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 
-class MultiOmicsIntegrator(Knot):
+class MultiOmicsFeatureMerger(Knot):
     """Integrate RNA / DNA / epigenomic feature mappings."""
 
     def __init__(
@@ -72,7 +72,7 @@ class MultiOmicsIntegrator(Knot):
             ("epi_features", epi_features),
         ):
             if not isinstance(value, Mapping):
-                raise TypeError(f"MultiOmicsIntegrator: {label} must be a Mapping")
+                raise TypeError(f"MultiOmicsFeatureMerger: {label} must be a Mapping")
         return await asyncio.to_thread(
             self._integrate, dict(rna_features), dict(dna_features), dict(epi_features)
         )

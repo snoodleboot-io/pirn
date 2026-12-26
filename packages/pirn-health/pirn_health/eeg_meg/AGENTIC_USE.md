@@ -26,7 +26,7 @@ pirn_health/eeg_meg/
 ├── meg_beamformer.py             MEGBeamformer           — LCMV beamformer for a given steering vector
 ├── power_spectrum_estimator.py   PowerSpectrumEstimator  — Welch PSD integrated into delta/theta/alpha/beta/gamma band power
 ├── seizure_detector.py           SeizureDetector         — RMS-threshold seizure interval detection
-├── sleep_stage_classifier.py     SleepStageClassifier    — 30 s epoch sleep staging (W, N1, N2, N3, REM)
+├── sleep_stage_classifier.py     SleepStageClassifier    — 30 s epoch sleep staging by band-power thresholds (W, N1, N2, N3; no REM)
 ├── source_localizer.py           SourceLocalizer         — minimum-norm-style source activation estimates **(not implemented: raises `NotImplementedError`)**
 └── time_frequency_decomposer.py  TimeFrequencyDecomposer — Morlet wavelet power per frequency
 ```

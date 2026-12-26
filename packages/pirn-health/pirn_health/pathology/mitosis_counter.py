@@ -1,7 +1,9 @@
 """``MitosisCounter`` — count mitotic figures across WSI tiles.
 
-Not implemented yet. It will count mitotic figures with a trained detector
-(MIDOG-style) at the given confidence threshold. ``process()`` validates its
+Not implemented yet. It will count mitotic figures per tile with a trained
+detector (MIDOG-style) at the given confidence threshold and return a mapping
+of ``(tile_x, tile_y)`` to count, the shape
+:class:`PathologyFeatureExtractor` consumes. ``process()`` validates its
 inputs and then raises ``NotImplementedError``; no synthetic result is
 produced.
 
@@ -14,7 +16,7 @@ References:
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pirn.core.knot import Knot
@@ -24,7 +26,7 @@ from pirn_health.types.wsi_tile_payload import WSITilePayload
 
 
 class MitosisCounter(Knot):
-    """Count mitotic figures across the supplied WSI tile payloads. Not implemented yet: raises ``NotImplementedError``."""
+    """Count mitotic figures per supplied WSI tile payload. Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -43,8 +45,8 @@ class MitosisCounter(Knot):
         tiles: Sequence[WSITilePayload],
         confidence_threshold: float,
         **_: Any,
-    ) -> int:
-        """Count mitotic figures across all WSI tile payloads above the confidence threshold.
+    ) -> Mapping[tuple[int, int], int]:
+        """Count mitotic figures in each WSI tile above the confidence threshold, keyed by tile position.
 
         Args:
             tiles: Sequence of WSITilePayload objects to analyse.

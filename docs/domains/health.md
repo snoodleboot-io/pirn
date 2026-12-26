@@ -485,8 +485,7 @@ NGS pipeline knots.
 | `StructuralVariantDetector` | SV detection from aligned reads |
 | `ExpressionQuantifier` | RNA-seq expression quantification |
 | `DifferentialExpressionAnalyzer` | Differential expression analysis |
-| `PathwayEnricher` | Gene set / pathway enrichment analysis |
-| `MultiOmicsIntegrator` | Integrates multi-omics datasets |
+| `MultiOmicsFeatureMerger` | Merges per-sample RNA, DNA and epigenomic features (no factor analysis) |
 | `SingleCellClusterer` | Single-cell RNA-seq clustering |
 | `GenomicsQCCheck` | Quality assessment knot for NGS metrics |
 
@@ -595,7 +594,7 @@ surfaces when it runs, and composite knots fail with the leaf's error.
 
 | Domain | Knots that raise `NotImplementedError` |
 |---|---|
-| `pirn_health.genomics` (14) | `BAMSortIndexer`, `Bowtie2Aligner`, `BulkATACSeqProcessor`, `BWAAligner`, `CNVDetector`, `ExpressionQuantifier`, `GeneSetEnrichmentRunner`, `MethylationArrayProcessor`, `PathwayEnricher`, `PharmacogenomicScorer`, `SingleCellClusterer`, `SnpEffAnnotator`, `STARAligner`, `StructuralVariantDetector` |
+| `pirn_health.genomics` (13) | `BAMSortIndexer`, `Bowtie2Aligner`, `BulkATACSeqProcessor`, `BWAAligner`, `CNVDetector`, `ExpressionQuantifier`, `GeneSetEnrichmentRunner`, `MethylationArrayProcessor`, `PharmacogenomicScorer`, `SingleCellClusterer`, `SnpEffAnnotator`, `STARAligner`, `StructuralVariantDetector` |
 | `pirn_health.mri` (11) | `AtlasAligner`, `BIDSConverter`, `BrainAgeEstimator`, `CorticalThicknessEstimator`, `DTIPreprocessor`, `RadiomicsExtractor`, `SpatialNormalizer`, `TaskFMRIModeler`, `VBMMorphometryAnalyzer`, `VolumetricAnalyzer`, `WhiteMatterAnalyzer` |
 | `pirn_health.eeg_meg` (3) | `ArtifactRemover`, `EEGMontageApplier`, `SourceLocalizer` |
 | `pirn_health.pathology` (4) | `CellDetector`, `CellSegmenter`, `MitosisCounter`, `TumorMicrobiotaClassifier` |
