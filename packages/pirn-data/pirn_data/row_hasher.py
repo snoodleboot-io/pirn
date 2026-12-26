@@ -6,7 +6,10 @@ apart, and must fail loudly on a value it cannot encode: a hash that quietly
 collapses rows makes a changed row look unchanged, and the change is lost.
 
 Algorithm:
-    1. Hash the value tuple with ``ContentHasher.hash(values, strict=True)``.
+    1. Unless the row holds a top-level ``datetime``, ``date``, ``time``,
+       ``timedelta``, ``Decimal`` or ``UUID`` (which strict hashing always
+       refuses, so step 2 is taken directly), hash the value tuple with
+       ``ContentHasher.hash(values, strict=True)``.
        A row of ``None``, ``bool``, ``int``, ``float``, ``str`` and ``bytes``
        values is hashed this way, unchanged from earlier releases.
     2. If the tuple holds a value ``ContentHasher`` has no canonical form for,
@@ -44,6 +47,14 @@ class RowHasher:
     #: The key the pair encoding is hashed under; bump it if the encoding changes.
     _encoding_key: ClassVar[str] = "pirn_data.row/v1"
 
+    #: Exact types ``ContentHasher.hash(strict=True)`` is known to refuse, so a
+    #: row holding one goes straight to the pair encoding instead of paying for
+    #: a strict attempt that must fail. Subclasses and nested values still take
+    #: the try-then-fall-back path, so no row changes hash.
+    _always_encoded_types: ClassVar[frozenset[type]] = frozenset(
+        {datetime, date, time, timedelta, Decimal, UUID}
+    )
+
     @staticmethod
     def hash(values: tuple[Any, ...]) -> str:
         """Return a ``sha256:`` content hash of ``values``.
@@ -59,11 +70,18 @@ class RowHasher:
             UnhashableValueError: If a value has no canonical form (see the
                 module docstring for the supported types).
         """
+        if any(type(value) in RowHasher._always_encoded_types for value in values):
+            return RowHasher._hash_encoded(values)
         try:
             return ContentHasher.hash(values, strict=True)
         except UnhashableValueError:
-            encoded = [RowHasher._encode(value) for value in values]
-            return ContentHasher.hash({RowHasher._encoding_key: encoded}, strict=True)
+            return RowHasher._hash_encoded(values)
+
+    @staticmethod
+    def _hash_encoded(values: tuple[Any, ...]) -> str:
+        """Hash ``values`` as ``[tag, form]`` pairs under the versioned key."""
+        encoded = [RowHasher._encode(value) for value in values]
+        return ContentHasher.hash({RowHasher._encoding_key: encoded}, strict=True)
 
     @staticmethod
     def _encode(value: object) -> list[object]:
