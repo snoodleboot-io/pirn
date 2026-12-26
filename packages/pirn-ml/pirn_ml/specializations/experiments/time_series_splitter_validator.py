@@ -206,11 +206,8 @@ class TimeSeriesSplitterValidator(KFoldValidatorBase):
         for split_index in range(n_splits):
             train_count = chunk * (split_index + 1)
             test_count = chunk
-            train_rows = tuple(range(train_count))
-            test_rows = tuple(range(train_count, train_count + test_count))
-            if dataset.row_indices:
-                train_rows = tuple(dataset.row_indices[row] for row in train_rows)
-                test_rows = tuple(dataset.row_indices[row] for row in test_rows)
+            train_rows = dataset.row_indices.compose(range(train_count))
+            test_rows = dataset.row_indices.compose(range(train_count, train_count + test_count))
             train = DatasetManifest(
                 name=f"{dataset.name}:tscv{split_index}:train",
                 feature_names=dataset.feature_names,

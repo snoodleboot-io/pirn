@@ -5,10 +5,11 @@ a *reference* (logical name + provenance) that downstream knots resolve
 when they need to materialise the data. This keeps content-addressing
 cheap and avoids accidental memory bloat in lineage records.
 
-``row_indices`` names the source rows a partition covers (positions into
-the source dataset, in partition order). An empty tuple means the
-reference covers the whole source; fold and split partitions set it so
-their membership — not just their size — is part of the reference.
+``row_indices`` is a :class:`RowSelection` naming the source rows a partition
+covers (positions into the source dataset, in partition order, packed as int64
+bytes). An empty selection means the reference covers the whole source; fold and split partitions set it so
+their membership — not just their size — is part of the reference. The audit
+view records the selection's count and digest, never the positions.
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pirn.core.pirn_opaque_value import PirnOpaqueValue
+
+from pirn_ml.types.row_selection import RowSelection
 
 
 @dataclass(frozen=True)
@@ -30,7 +33,7 @@ class DatasetManifest(PirnOpaqueValue):
     row_count: int = 0
     source_uri: str = ""
     fetched_at: datetime = field(default_factory=lambda: datetime.now(UTC))
-    row_indices: tuple[int, ...] = ()
+    row_indices: RowSelection = field(default_factory=RowSelection)
 
     def _pirn_audit_dict(self) -> dict[str, Any]:
         return {
@@ -40,5 +43,5 @@ class DatasetManifest(PirnOpaqueValue):
             "row_count": self.row_count,
             "source_uri": self.source_uri,
             "fetched_at": self.fetched_at.isoformat(),
-            "row_indices": list(self.row_indices),
+            "row_indices": self.row_indices.identity(),
         }

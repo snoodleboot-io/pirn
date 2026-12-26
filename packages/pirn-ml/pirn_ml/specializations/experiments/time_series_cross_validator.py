@@ -164,11 +164,8 @@ class TimeSeriesCrossValidator(KFoldValidatorBase):
     def _expanding_window_fold(dataset: DatasetManifest, fold_index: int, n_splits: int) -> Knot:
         train_rows = (fold_index + 1) * max(1, dataset.row_count // (n_splits + 1))
         test_rows = max(1, dataset.row_count // (n_splits + 1))
-        train_idx = tuple(range(train_rows))
-        test_idx = tuple(range(train_rows, train_rows + test_rows))
-        if dataset.row_indices:
-            train_idx = tuple(dataset.row_indices[row] for row in train_idx)
-            test_idx = tuple(dataset.row_indices[row] for row in test_idx)
+        train_idx = dataset.row_indices.compose(range(train_rows))
+        test_idx = dataset.row_indices.compose(range(train_rows, train_rows + test_rows))
         train_ds = DatasetManifest(
             name=f"{dataset.name}:ts_train_{fold_index}",
             feature_names=dataset.feature_names,

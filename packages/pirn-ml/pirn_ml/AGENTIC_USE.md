@@ -35,7 +35,7 @@ Knots in this package either compute their real result or raise `NotImplementedE
 In `specializations`: every `evaluation` analyzer (adversarial robustness, backtesting, calibration, confusion matrix, fairness auditor, NLG, prediction interval, ranking, residual, ROC/AUC, threshold optimizer), the drift and explanation knots (`ConceptDriftDetector`, `DataDriftDetector`, `DriftMonitor`, `PredictionDriftMonitor`, `SHAPExplainer`, `LIMEExplainer`), `CanaryDeployer`, `BatchInferencePipeline`, the A/B significance step of `ABTestPipeline`, `HyperbandTuner`, and the ten manifest-only feature-engineering knots (`FeatureStoreReaderKnot`, `FourierFeatureGenerator`, `FrequencyEncoder`, `HashEncoder`, `InteractionFeatureGenerator`, `LagAppendKnot`, `NGramExtractor`, `RollingStatisticsGenerator`, `TFIDFExtractor`).
 Pipelines and task pipelines composed from these (training, evaluation, experiments, task pipelines) raise when the unimplemented step runs.
 
-**Real at the manifest level.** `TrainTestSplit` and `Sampler` partition row positions with a seeded shuffle and record them in `DatasetManifest.row_indices`; `FeatureStore` writes one partition-metadata row per partition (not feature values); `ShadowDeployer` and `ModelLineageTracker` record events in the `LineageStore` and do not serve traffic.
+**Real at the manifest level.** `TrainTestSplit` and `Sampler` partition row positions with a seeded shuffle and record them in `DatasetManifest.row_indices` (a packed `RowSelection`; the audit view and content hash carry only its count and sha256, never the positions); `FeatureStore` writes one partition-metadata row per partition (not feature values); `ShadowDeployer` and `ModelLineageTracker` record events in the `LineageStore` and do not serve traffic.
 
 ---
 

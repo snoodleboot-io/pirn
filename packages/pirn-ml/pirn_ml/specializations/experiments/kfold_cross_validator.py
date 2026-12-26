@@ -82,7 +82,7 @@ async def _aggregate_kfold_reports(
                     "k": k,
                     "algorithm": algorithm,
                     "per_fold_metrics": per_fold,
-                    "fold_test_row_indices": [list(fold.test.row_indices) for fold in folds],
+                    "fold_test_row_selection": [fold.test.row_indices.identity() for fold in folds],
                 }
             ),
         ),

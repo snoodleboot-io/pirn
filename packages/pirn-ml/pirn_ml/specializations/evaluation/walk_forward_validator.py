@@ -178,9 +178,7 @@ class WalkForwardValidator(SubTapestry):
         count: int,
         fetched_at: datetime,
     ) -> DatasetManifest:
-        rows = tuple(range(start, start + count))
-        if source.row_indices:
-            rows = tuple(source.row_indices[row] for row in rows)
+        rows = source.row_indices.compose(range(start, start + count))
         return DatasetManifest(
             name=f"{source.name}:walk{step}:{partition}",
             feature_names=source.feature_names,

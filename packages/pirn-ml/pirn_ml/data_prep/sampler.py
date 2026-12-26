@@ -113,9 +113,7 @@ class Sampler(Knot):
         else:
             sample_size = max(1, int(total * (fraction or 0.0)))
         picked = tuple(sorted(random.Random(random_seed).sample(range(total), sample_size)))
-        source_rows = (
-            tuple(dataset.row_indices[row] for row in picked) if dataset.row_indices else picked
-        )
+        source_rows = dataset.row_indices.compose(picked)
         return DatasetManifest(
             name=f"{dataset.name}:sampled",
             feature_names=dataset.feature_names,
