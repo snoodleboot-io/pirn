@@ -27,13 +27,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "seed"):
             await knot.process(deterministic_estimate=100.0, trial_count=10, seed="x")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the seed type guard
 
-    async def test_returns_percentiles(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(deterministic_estimate=100.0, trial_count=1000, seed=42)
-        assert "p10" in out
-        assert "p50" in out
-        assert "p90" in out
-        # Ordering must hold for any lognormal draw
-        assert out["p10"] < out["p50"] < out["p90"]
-        # P50 of a lognormal centred on 100 with sigma=0.3 is close to 100
-        assert 80.0 < out["p50"] < 120.0
+        with self.assertRaisesRegex(NotImplementedError, "MonteCarloSimulator"):
+            await knot.process(deterministic_estimate=100.0, trial_count=1000, seed=42)

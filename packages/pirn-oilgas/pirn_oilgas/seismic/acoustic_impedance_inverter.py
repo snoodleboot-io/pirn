@@ -1,27 +1,8 @@
 """``AcousticImpedanceInverter`` — model-based seismic inversion to compute acoustic impedance.
 
-Algorithm:
-    1. Receive a seismic amplitude volume, an extraction wavelet, a
-       low-frequency model, and an optional regularization weight.
-    2. Validate that all three volume inputs are dicts and that
-       ``regularization`` is a non-negative number.
-    3. Convolve the wavelet with the reflectivity series derived from the
-       low-frequency model.
-    4. Iteratively update acoustic impedance to minimise the misfit between
-       modelled and observed amplitudes (Tikhonov regularization).
-    5. Return the impedance volume and scalar misfit.
-
-Math:
-    Least-squares objective with Tikhonov regularization:
-
-    $$\\mathcal{L}(Z) = \\|\\mathbf{d} - W \\mathbf{r}(Z)\\|^2
-      + \\lambda \\|Z - Z_0\\|^2$$
-
-    where :math:`\\mathbf{d}` is the observed seismic data vector,
-    :math:`W` is the wavelet convolution matrix, :math:`\\mathbf{r}(Z)`
-    is the reflectivity from impedance :math:`Z`, :math:`Z_0` is the
-    low-frequency background model, and :math:`\\lambda` is the
-    regularization weight.
+Not implemented yet. This knot will: invert seismic amplitudes to acoustic impedance with a
+model-based, regularised least-squares inversion. ``process()`` validates its inputs and then
+raises ``NotImplementedError``; no synthetic result is produced.
 
 References:
     - Hampson, D.P., Schuelke, J.S. & Quirein, J.A. (2001). Use of
@@ -36,13 +17,12 @@ from __future__ import annotations
 
 from typing import Any
 
-import numpy as np
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 
 class AcousticImpedanceInverter(Knot):
-    """Perform model-based inversion to estimate acoustic impedance from seismic amplitudes."""
+    """Perform model-based inversion to estimate acoustic impedance from seismic amplitudes; not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -71,7 +51,7 @@ class AcousticImpedanceInverter(Knot):
         regularization: float = 0.0,
         **_: Any,
     ) -> dict[str, Any]:
-        """Invert seismic amplitudes to acoustic impedance using the low-frequency model and wavelet.
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             seismic_volume: Dict representing the seismic amplitude volume.
@@ -80,8 +60,12 @@ class AcousticImpedanceInverter(Knot):
             regularization: Non-negative Tikhonov regularization weight (default 0.0).
 
         Returns:
-            Dict with ``impedance_volume`` (dict with ``shape`` and ``values_stub``)
-            and ``misfit`` (float).
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            TypeError: If an input has the wrong type.
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         if not isinstance(regularization, (int, float)):
             raise TypeError("AcousticImpedanceInverter: regularization must be numeric")
@@ -94,37 +78,8 @@ class AcousticImpedanceInverter(Knot):
         ):
             if not isinstance(obj, dict):
                 raise TypeError(f"AcousticImpedanceInverter: {name} must be a dict")
-        shape = seismic_volume.get("shape", [1, 1, 10])
-        n_samples = int(shape[2]) if len(shape) >= 3 else 10
-
-        wavelet_samples = np.asarray(wavelet.get("samples", [0.0, 1.0, 0.0]), dtype=np.float64)
-        lf_impedance = np.asarray(
-            low_frequency_model.get("impedance", [1.0] * n_samples), dtype=np.float64
+        raise NotImplementedError(
+            "AcousticImpedanceInverter: not implemented yet (model-based inversion that iterates to a"
+            " minimum-misfit impedance, i.e. wavelet convolution with Tikhonov regularization); "
+            "no synthetic result is produced"
         )
-        if len(lf_impedance) == 0:
-            lf_impedance = np.ones(n_samples)
-        lf_impedance = lf_impedance[:n_samples]
-        if len(lf_impedance) < n_samples:
-            lf_impedance = np.pad(
-                lf_impedance, (0, n_samples - len(lf_impedance)), constant_values=lf_impedance[-1]
-            )
-
-        reflectivity = np.diff(lf_impedance, prepend=lf_impedance[0]) / (lf_impedance + 1e-12)
-        synthetic = np.convolve(wavelet_samples, reflectivity, mode="same")
-
-        observed = np.asarray(seismic_volume.get("data", []), dtype=np.float64)
-        if len(observed) < n_samples:
-            observed = np.pad(observed, (0, max(0, n_samples - len(observed))))
-        observed = observed[:n_samples]
-
-        data_misfit = float(np.mean((synthetic - observed) ** 2))
-        reg_misfit = float(regularization) * float(
-            np.mean((lf_impedance - np.mean(lf_impedance)) ** 2)
-        )
-        misfit = data_misfit + reg_misfit
-
-        updated_impedance = lf_impedance + 0.01 * (observed - synthetic)
-        return {
-            "impedance_volume": {"shape": shape, "values": updated_impedance.tolist()},
-            "misfit": misfit,
-        }

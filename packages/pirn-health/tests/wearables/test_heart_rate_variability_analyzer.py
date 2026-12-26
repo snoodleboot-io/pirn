@@ -44,3 +44,17 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         assert isinstance(out, Mapping)
         assert "sdnn" in out
         assert "rmssd" in out
+
+
+class TestTooFewIntervals(unittest.IsolatedAsyncioTestCase):
+    async def test_rejects_fewer_than_two_intervals(self) -> None:
+        inst = object.__new__(HeartRateVariabilityAnalyzer)
+        for intervals in ([], [800.0]):
+            with self.subTest(intervals=intervals):
+                with self.assertRaisesRegex(ValueError, "at least two"):
+                    await HeartRateVariabilityAnalyzer.process(inst, rr_intervals_ms=intervals)
+
+    async def test_rejects_non_positive_interval(self) -> None:
+        inst = object.__new__(HeartRateVariabilityAnalyzer)
+        with self.assertRaisesRegex(ValueError, "positive"):
+            await HeartRateVariabilityAnalyzer.process(inst, rr_intervals_ms=[800.0, 0.0])

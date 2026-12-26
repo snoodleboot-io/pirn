@@ -13,8 +13,6 @@ from pirn_ml.specializations.experiments.random_search_tuner import (
     RandomSearchTuner,
 )
 from pirn_ml.types.dataset_manifest import DatasetManifest
-from pirn_ml.types.eval_report_payload import EvalReportPayload
-from pirn_ml.types.model_manifest import ModelManifest
 from pirn_ml.types.split_manifest import SplitManifest
 
 
@@ -96,9 +94,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="rs"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["rs"]
-        assert isinstance(out, dict)
-        assert isinstance(out["best_model"], ModelManifest)
-        assert isinstance(out["eval_report"], EvalReportPayload)
-        assert "accuracy" in out["eval_report"].data.scores
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

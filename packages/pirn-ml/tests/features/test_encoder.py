@@ -32,8 +32,9 @@ class TestEncoderHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="enc"),
             )
         result = await t.run(RunRequest())
-        out: SplitManifest = result.outputs["enc"]
-        assert out.train.name.endswith(":encoded_onehot")
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "Encoder: " in messages
 
 
 class TestEncoderProcess(unittest.IsolatedAsyncioTestCase):

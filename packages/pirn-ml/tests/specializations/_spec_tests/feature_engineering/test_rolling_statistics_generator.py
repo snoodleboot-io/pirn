@@ -69,11 +69,9 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="rsg"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["rsg"]
-        assert isinstance(out, SplitManifest)
-        features = out.train.feature_names
-        assert "sales_roll7_mean" in features
-        assert "sales_roll7_std" in features
-        assert "sales" in features
-        assert "rolling_stats" in out.train.name
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert (
+            "RollingStatisticsGenerator: " in messages
+            and "no synthetic result is produced" in messages
+        )

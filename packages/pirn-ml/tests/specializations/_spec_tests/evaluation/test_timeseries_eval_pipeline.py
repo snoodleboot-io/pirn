@@ -13,7 +13,6 @@ from pirn_ml.specializations.evaluation.timeseries_eval_pipeline import (
     TimeSeriesEvalPipeline,
 )
 from pirn_ml.types.dataset_manifest import DatasetManifest
-from pirn_ml.types.eval_report_payload import EvalReportPayload
 from pirn_ml.types.model_manifest import ModelManifest
 from pirn_ml.types.split_manifest import SplitManifest
 
@@ -76,7 +75,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="ts-eval"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        report: EvalReportPayload = result.outputs["ts-eval"]
-        assert set(report.data.scores.keys()) == {"mape", "smape", "mase"}
-        assert report.data.details["time_column"] == "ts"
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

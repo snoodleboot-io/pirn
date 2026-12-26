@@ -31,19 +31,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "target_crs"):
             await knot.process(location=_LOC, target_crs="")
 
-    async def test_returns_transformed_dict(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = _make_knot(target_crs="EPSG:32613")
-        out = await knot.process(location=_LOC, target_crs="EPSG:32613")
-        assert out["well_id"] == "W"
-        assert out["crs"] == "EPSG:32613"
-
-    async def test_projects_coordinates(self) -> None:
-        # _LOC has crs=EPSG:4326 (lon=100, lat=200 — note: lat 200 is out of range
-        # but the implementation applies equirectangular projection regardless).
-        # Test only that x/y are present and numeric; exact values depend on projection.
-        knot = _make_knot(target_crs="EPSG:32613")
-        out = await knot.process(location=_LOC, target_crs="EPSG:32613")
-        assert "x" in out
-        assert "y" in out
-        assert isinstance(out["x"], float)
-        assert isinstance(out["y"], float)
+        with self.assertRaisesRegex(NotImplementedError, "CoordinateSystemTransformer"):
+            await knot.process(location=_LOC, target_crs="EPSG:32613")

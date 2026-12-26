@@ -363,4 +363,8 @@ pip install "pirn-core[gguf]"   # llama.cpp quantised weights
 pip install "pirn-core[tflite]" # TFLite runtime (lighter than full TF)
 ```
 
+## Implementation status
+
+Knots either compute their real result or raise `NotImplementedError`; none returns a fabricated score, prediction, id or row count. `Evaluator`, `Trainer` and `HyperparamSearch` are base classes you subclass (`_score`, `process`, `_score_candidate`). The explainers, fairness audit, ensemble builder, predictor, encoders/scalers/imputers, embedding extractors, evaluation analyzers, drift detectors, SHAP/LIME and the manifest-only feature-engineering knots are not implemented yet and raise. See `pirn_ml/AGENTIC_USE.md` for the full list.
+
 **See also:** [Connectors — Format Matrix](../connectors/index.md), [Concepts](../getting-started/concepts.md)

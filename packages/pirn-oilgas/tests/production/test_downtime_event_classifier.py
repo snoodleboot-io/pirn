@@ -57,15 +57,12 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 gap_threshold_hours=4.0,
             )
 
-    async def test_detects_downtime_event(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot(gap_threshold_hours=4.0)
-        out = await knot.process(production_series=_SERIES_WITH_GAP, gap_threshold_hours=4.0)
-        assert isinstance(out, list)
-        assert len(out) == 1
-        assert "start_iso" in out[0]
-        assert "category" in out[0]
+        with self.assertRaisesRegex(NotImplementedError, "DowntimeEventClassifier"):
+            await knot.process(production_series=_SERIES_WITH_GAP, gap_threshold_hours=4.0)
 
-    async def test_returns_empty_list_for_no_gaps(self) -> None:
+    async def test_raises_not_implemented_for_series_without_gaps(self) -> None:
         knot = self._make_knot(gap_threshold_hours=4.0)
-        out = await knot.process(production_series=_SERIES_NO_GAP, gap_threshold_hours=4.0)
-        assert out == []
+        with self.assertRaisesRegex(NotImplementedError, "DowntimeEventClassifier"):
+            await knot.process(production_series=_SERIES_NO_GAP, gap_threshold_hours=4.0)

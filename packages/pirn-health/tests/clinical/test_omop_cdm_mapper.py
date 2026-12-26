@@ -19,10 +19,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "ClinicalRecord"):
             await knot.process(record="x")  # pyright: ignore[reportArgumentType]  # wrong element type on purpose: guard must reject it
 
-    async def test_returns_tuple_of_rows(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         knot = OMOPCDMMapper(record=_RECORD, _config=_CFG)
-        out = await knot.process(record=_RECORD)
-        assert isinstance(out, tuple)
-        assert len(out) == 1
-        assert out[0]["person_id"] == "P1"
-        assert out[0]["visit_occurrence_id"] == "E1"
+        with self.assertRaisesRegex(NotImplementedError, "OMOPCDMMapper"):
+            await knot.process(record=_RECORD)

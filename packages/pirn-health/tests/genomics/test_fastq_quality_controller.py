@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 
 from pirn.core.knot_config import KnotConfig
 
@@ -31,8 +33,26 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "non-empty"):
             await knot.process(fastq_path="x.fq", sample_id="")
 
-    async def test_returns_genomics_record(self) -> None:
+    async def test_mean_phred_from_file(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(fastq_path="x.fq", sample_id="S1")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "reads.fq"
+            # "I" is Phred 40 and "5" is Phred 20: mean over 8 bases is 30.
+            path.write_text("@r1\nACGT\n+\nIIII\n@r2\nACGT\n+\n5555\n")
+            out = await knot.process(fastq_path=str(path), sample_id="S1")
         assert isinstance(out, GenomicsRecord)
         assert out.sample_id == "S1"
+        assert out.quality_score == 30.0
+
+    async def test_missing_file_raises(self) -> None:
+        knot = self._make_knot()
+        with self.assertRaises(FileNotFoundError):
+            await knot.process(fastq_path="/nonexistent/reads.fq", sample_id="S1")
+
+    async def test_file_without_bases_raises(self) -> None:
+        knot = self._make_knot()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "empty.fq"
+            path.write_text("")
+            with self.assertRaisesRegex(ValueError, "no quality values"):
+                await knot.process(fastq_path=str(path), sample_id="S1")

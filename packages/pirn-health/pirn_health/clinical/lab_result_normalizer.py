@@ -1,13 +1,14 @@
 """``LabResultNormalizer`` — normalise lab values via a unit-conversion map.
 
-Mapping is ``(from_unit, to_unit) -> multiplier``. A real deployment
-would hook into UCUM-aware libraries (``pint``, ``ucum-py``); this
-stub keeps the orchestration shape.
+Converts lab values to ``target_unit`` with a caller-supplied ``(from_unit,
+to_unit) -> multiplier`` mapping. A row already in ``target_unit`` is
+unchanged; a row whose unit pair is absent from the mapping raises
+``ValueError`` rather than being relabelled. It does no UCUM parsing.
 
 Algorithm:
     1. Receive rows, unit_conversions mapping, and target_unit string.
     2. Validate types: rows is list/tuple, unit_conversions is Mapping, target_unit is non-empty string.
-    3. For each row, look up (from_unit, target_unit) in conversions (default multiplier 1.0).
+    3. For each row, use multiplier 1.0 when its unit is already target_unit, otherwise look up (from_unit, target_unit) in conversions (ValueError when absent).
     4. Multiply the row value by the multiplier and set unit to target_unit.
     5. Return the normalised rows as a tuple.
 
@@ -17,19 +18,12 @@ Math:
 References:
     - UCUM: https://ucum.org/
     - LOINC: https://loinc.org/
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -37,8 +31,6 @@ from pirn.core.knot_config import KnotConfig
 
 class LabResultNormalizer(Knot):
     """Normalise lab-result rows using a unit-conversion mapping."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -76,7 +68,8 @@ class LabResultNormalizer(Knot):
 
         Raises:
             TypeError: If rows is not a list/tuple, unit_conversions is not a Mapping, or target_unit is not a string.
-            ValueError: If target_unit is empty.
+            ValueError: If target_unit is empty, a row's value is not numeric, or no conversion
+                exists from a row's unit to target_unit.
         """
         if not isinstance(rows, (list, tuple)):
             raise TypeError("LabResultNormalizer: rows must be list/tuple")
@@ -101,7 +94,15 @@ class LabResultNormalizer(Knot):
                 raise ValueError(
                     f"LabResultNormalizer: row[{i}] field 'value' must be numeric"
                 ) from exc
-            multiplier = unit_conversions.get((from_unit, target_unit), 1.0)
+            if from_unit == target_unit:
+                multiplier = 1.0
+            elif (from_unit, target_unit) in unit_conversions:
+                multiplier = unit_conversions[(from_unit, target_unit)]
+            else:
+                raise ValueError(
+                    f"LabResultNormalizer: row[{i}] has no conversion from {from_unit!r} "
+                    f"to {target_unit!r} in unit_conversions"
+                )
             out.append(
                 {
                     **row,

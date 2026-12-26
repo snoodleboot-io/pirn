@@ -1,41 +1,27 @@
 """``STARAligner`` — STAR splice-aware aligner for RNA-seq.
 
-Production version invokes the STAR executable; this stub validates
-inputs and returns the requested BAM path.
+Not implemented yet. It will align the reads with ``STAR`` and return the
+path of the BAM STAR actually writes. ``process()`` validates its inputs and
+then raises ``NotImplementedError``; no synthetic result is produced.
 
-Algorithm:
-    1. Receive fastq_path, genome_dir, and output_bam_path strings.
-    2. Validate that all are non-empty strings.
-    3. Run STAR --runMode alignReads with the configured genome directory.
-    4. Convert SAM output to sorted BAM at output_bam_path.
-    5. Return the output BAM path.
-
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - Dobin et al. (2013) STAR: ultrafast universal RNA-seq aligner.
     - STAR: https://github.com/alexdobin/STAR
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
-import asyncio
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 
 class STARAligner(Knot):
-    """Align RNA-seq reads with STAR and emit a BAM path."""
-
-    _is_stub: ClassVar[bool] = True
+    """Align RNA-seq reads with STAR and emit a BAM path. Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -69,11 +55,12 @@ class STARAligner(Knot):
             output_bam_path: Non-empty path for the output BAM file.
 
         Returns:
-            Path string for the aligned BAM output file.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             TypeError: If any argument is not a string.
             ValueError: If any argument is empty.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         for label, value in (
             ("fastq_path", fastq_path),
@@ -84,30 +71,8 @@ class STARAligner(Knot):
                 raise TypeError(f"STARAligner: {label} must be a string")
             if not value:
                 raise ValueError(f"STARAligner: {label} must be non-empty")
-        cmd = [
-            "STAR",
-            "--runMode",
-            "alignReads",
-            "--genomeDir",
-            genome_dir,
-            "--readFilesIn",
-            fastq_path,
-            "--outSAMtype",
-            "BAM",
-            "SortedByCoordinate",
-            "--outFileNamePrefix",
-            output_bam_path.removesuffix(".bam"),
-        ]
-        await self._run_subprocess(cmd)
-        return output_bam_path
-
-    @staticmethod
-    async def _run_subprocess(cmd: list[str]) -> None:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+        raise NotImplementedError(
+            "STARAligner: real implementation needs 'STAR' alignment and returning the BAM STAR "
+            "actually writes (<prefix>Aligned.sortedByCoord.out.bam); no synthetic result is "
+            "produced"
         )
-        _, stderr = await proc.communicate()
-        if proc.returncode != 0:
-            raise RuntimeError(f"{cmd[0]} failed: {stderr.decode()}")

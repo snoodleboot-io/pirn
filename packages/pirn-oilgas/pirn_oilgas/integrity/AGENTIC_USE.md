@@ -100,3 +100,13 @@ result = await t.run(
 | Calculate facility energy KPIs | `EnergyEfficiencyKpiCalculator(energy_consumption=..., production=...)` |
 
 *See also: [oilgas AGENTIC_USE.md](../AGENTIC_USE.md)*
+
+## Not implemented yet
+
+These knots validate their inputs and then raise `NotImplementedError`. They never return a synthetic result, so a pipeline that reaches one fails with a clear error. The real computation each needs is in brackets.
+
+- `CorrosionRateEstimator` (per-feature metal-loss rates from matched anomalies between two pig runs)
+- `PigRunDataProcessor` (parsing vendor ILI feature-list files)
+
+`WallThicknessAnalyzer` raises `ValueError` when `pig_run` has no `thickness_readings_in`. `GasChromatographyAnalyzer` computes its heating value and specific gravity from GPA 2145 ideal-gas properties and raises `ValueError` for a component name it does not know.
+

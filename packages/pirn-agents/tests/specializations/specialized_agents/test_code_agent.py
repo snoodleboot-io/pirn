@@ -12,7 +12,7 @@ from pirn.tapestry import Tapestry
 from pirn_agents.specializations.specialized_agents.code_agent import (
     CodeAgent,
 )
-from pirn_agents.types.messaging.agent_response import AgentResponse
+from pirn_agents.specializations.specialized_agents.code_result import CodeResult
 from tests.specializations.conftest import (
     StubLLMProvider,
 )
@@ -54,10 +54,10 @@ class TestCodeAgentHappyPath(unittest.IsolatedAsyncioTestCase):
         result = await t.run(RunRequest())
         assert result.succeeded
         response = result.outputs["code"]
-        assert isinstance(response, AgentResponse)
+        assert isinstance(response, CodeResult)
         assert "def add" in response.data
-        assert response.metadata.usage["lint_warnings"] == 0
-        assert response.metadata.usage["tests_skipped"] == 1
+        assert response.metadata.lint_warnings == 0
+        assert response.metadata.tests_run is False
 
     async def test_lint_flags_python_syntax_error(self) -> None:
         # Output is not valid python; lint warnings should be non-zero.
@@ -72,5 +72,5 @@ class TestCodeAgentHappyPath(unittest.IsolatedAsyncioTestCase):
         result = await t.run(RunRequest())
         assert result.succeeded
         response = result.outputs["code"]
-        assert isinstance(response, AgentResponse)
-        assert response.metadata.usage["lint_warnings"] >= 1
+        assert isinstance(response, CodeResult)
+        assert response.metadata.lint_warnings >= 1

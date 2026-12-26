@@ -30,8 +30,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "lift_type"):
             await knot.process(production=_SERIES, lift_type="bogus")
 
-    async def test_returns_recommendation(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot(lift_type="esp")
-        out = await knot.process(production=_SERIES, lift_type="esp")
-        assert out["lift_type"] == "esp"
-        assert "recommended_setpoint" in out
+        with self.assertRaisesRegex(NotImplementedError, "ArtificialLiftOptimizer"):
+            await knot.process(production=_SERIES, lift_type="esp")

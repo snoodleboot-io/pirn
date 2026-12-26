@@ -1,16 +1,12 @@
 """``TumorMicrobiotaClassifier`` — classify tumor microbiota from sequencing data.
 
-Algorithm:
-    1. Validate classifier_model, confidence_threshold, and taxonomic_level.
-    2. Assign taxonomic classifications to sequencing reads.
-    3. Return per-sample classifications and diversity index.
+Not implemented yet. It will classify microbial reads against a reference
+database at the requested taxonomic level. ``process()`` validates its
+inputs and then raises ``NotImplementedError``; no synthetic result is
+produced.
 
-Math:
-    Shannon diversity index:
-
-    $$H = -\\sum_{i} p_i \\ln p_i$$
-
-    where p_i is the relative abundance of taxon i.
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - Poore, G.D., et al. (2020). Microbiome analyses of blood and tissues suggest cancer diagnostic approach. Nature.
@@ -18,8 +14,6 @@ References:
 
 from __future__ import annotations
 
-import math
-from collections.abc import Mapping
 from typing import Any
 
 from pirn.core.knot import Knot
@@ -27,7 +21,7 @@ from pirn.core.knot_config import KnotConfig
 
 
 class TumorMicrobiotaClassifier(Knot):
-    """Classify tumor microbiota from 16S rRNA sequencing or metagenomic data."""
+    """Classify tumor microbiota from 16S rRNA sequencing or metagenomic data. Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -65,13 +59,13 @@ class TumorMicrobiotaClassifier(Knot):
             taxonomic_level: One of 'phylum', 'class', 'order', 'family', 'genus', 'species'.
 
         Returns:
-            Dict with sample_id (str), classifications (list of dicts with
-            taxon, confidence, and read_count), and diversity_index (float).
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             TypeError: If sequence_data is not a dict.
             ValueError: If classifier_model is empty, confidence_threshold is out of range,
                 or taxonomic_level is invalid.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         if not isinstance(sequence_data, dict):
             raise TypeError("TumorMicrobiotaClassifier: sequence_data must be a dict")
@@ -93,29 +87,8 @@ class TumorMicrobiotaClassifier(Knot):
                 "TumorMicrobiotaClassifier: taxonomic_level must be one of "
                 "'phylum', 'class', 'order', 'family', 'genus', 'species'"
             )
-        taxa_abundances: Mapping[str, object] = sequence_data.get(
-            "taxa_abundances", sequence_data.get("abundances", {})
+        raise NotImplementedError(
+            "TumorMicrobiotaClassifier: real implementation needs a taxonomic read classifier "
+            "(for example Kraken2 or Centrifuge) and a reference database; no synthetic result is "
+            "produced"
         )
-        read_counts: dict[str, int | float] = {}
-        for taxon, count in taxa_abundances.items():
-            if isinstance(count, (int, float)) and count > 0:
-                read_counts[taxon] = count
-        total_reads = sum(read_counts.values())
-        if not total_reads:
-            return {
-                "sample_id": sequence_data.get("sample_id", ""),
-                "classifications": [],
-                "diversity_index": 0.0,
-            }
-        rel_abunds = {taxon: count / total_reads for taxon, count in read_counts.items()}
-        filtered = {k: v for k, v in rel_abunds.items() if v >= confidence_threshold}
-        H = -sum(p * math.log(p) for p in filtered.values() if p > 0)
-        classifications = [
-            {"taxon": k, "confidence": v, "read_count": int(v * total_reads)}
-            for k, v in sorted(filtered.items(), key=lambda x: -x[1])
-        ]
-        return {
-            "sample_id": sequence_data.get("sample_id", ""),
-            "classifications": classifications,
-            "diversity_index": H,
-        }

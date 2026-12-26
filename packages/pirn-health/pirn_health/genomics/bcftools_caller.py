@@ -1,7 +1,8 @@
 """``BCFtoolsCaller`` — bcftools-based variant caller.
 
-Production version invokes ``bcftools mpileup | bcftools call`` via
-subprocess; this stub validates inputs and returns a VCF path.
+Runs ``bcftools mpileup | bcftools call`` through subprocesses and writes
+the calls to ``output_vcf_path``. Requires the ``bcftools`` executable on
+``PATH``; a non-zero exit status raises ``RuntimeError``.
 
 Algorithm:
     1. Receive bam_path, reference_path, and output_vcf_path strings.
@@ -10,24 +11,16 @@ Algorithm:
     4. Write the VCF output to output_vcf_path.
     5. Return the output VCF path.
 
-
 References:
     - bcftools: https://samtools.github.io/bcftools/bcftools.html
     - Li (2011) A statistical framework for SNP calling, mutation discovery, and population genetics inference.
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 import asyncio
 import os
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -35,8 +28,6 @@ from pirn.core.knot_config import KnotConfig
 
 class BCFtoolsCaller(Knot):
     """Call variants with bcftools and return the VCF path."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,

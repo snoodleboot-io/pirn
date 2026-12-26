@@ -402,6 +402,8 @@ being returned to the caller.
 **Knots:** `SafetyCheck`, `InputGuardrailCheck`, `OutputGuardrailCheck`,
 `PiiRedactorCheck`, `FactCheck`.
 
+`FactCheck` takes a required `min_score`: a claim is supported only when the top hit from the memory store has a numeric `score` at least that high (a store whose hits carry no `score` raises `ValueError`). There is no default; the right value depends on the embedding model.
+
 Gates follow a common interface: they accept the upstream response and either
 pass it through, redact it, or raise to abort the run.
 
@@ -557,7 +559,7 @@ Pre-built `SubTapestry` agents backed by `ReActLoop`:
 | Agent | What it does |
 |---|---|
 | `BrowserAgent` | Web search + scraping tasks |
-| `CodeAgent` | Code generation + linting loop |
+| `CodeAgent` | Code generation + lint pass; tests are not run (`CodeResult.metadata.tests_run` is `False`) |
 | `SQLAgent` | NL → SQL → execute → format (read-only) |
 | `ReadWriteSQLAgent` | `SQLAgent` whose generated statement may write |
 | `ResearchAgent` | Multi-source research with citations |
@@ -581,7 +583,8 @@ agent = CodeAgent(
     language="python",   # optional, defaults to "python"
     _config=KnotConfig(id="code_agent"),
 )
-code_response: AgentResponse = await agent.run()   # lint pass runs internally
+code_result: CodeResult = await agent.run()   # lint pass runs internally
+assert code_result.metadata.tests_run is False   # tests are never executed
 ```
 
 ---

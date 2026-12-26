@@ -13,8 +13,6 @@ from pirn_ml.specializations.training.fine_tuning_trainer import (
     FineTuningTrainer,
 )
 from pirn_ml.types.dataset_manifest import DatasetManifest
-from pirn_ml.types.eval_report_payload import EvalReportPayload
-from pirn_ml.types.model_manifest import ModelManifest
 from pirn_ml.types.split_manifest import SplitManifest
 
 
@@ -70,10 +68,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="ft"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["ft"]
-        assert isinstance(out, dict)
-        assert isinstance(out["model"], ModelManifest)
-        assert isinstance(out["eval_report"], EvalReportPayload)
-        assert out["pretrained_model_id"] == "bert-base"
-        assert out["frozen_layers"] == 6
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

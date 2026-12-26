@@ -67,15 +67,13 @@ with Tapestry() as t:
 ### Fact-check LLM output before returning
 
 ```python
-from pirn_agents.specializations.guardrails.fact_claim_extractor import FactClaimExtractor
 from pirn_agents.specializations.guardrails.fact_check import FactCheck
 
 with Tapestry() as t:
     response = LlmCaller(..., _config=KnotConfig(id="llm"))
-    claims   = FactClaimExtractor(response=response, llm=my_llm,
-                                   _config=KnotConfig(id="extract"))
-    verified = FactCheck(claims=claims, knowledge_source=my_rag_store,
-                              _config=KnotConfig(id="factcheck"))
+    verified = FactCheck(response=response, store=my_vector_store, llm=my_llm,
+                         min_score=0.8,   # embedding-model specific; no default
+                         _config=KnotConfig(id="factcheck"))
 ```
 
 ---
@@ -83,6 +81,8 @@ with Tapestry() as t:
 ## Anti-patterns
 
 **Applying `HallucinationDetector` without a reference** — the detector needs a ground-truth document or retrieved context to compare against. Without a reference, it falls back to self-consistency scoring which is less reliable.
+
+**Verifying claims against a store whose hits carry no `"score"`** — `FactCheck`/`ClaimVerification` call a claim supported only when the top hit's `score` is at least `min_score` (required, no default: it depends on the embedding model). A hit without a numeric `score` raises `ValueError`.
 
 **Using `FactCheck` as a sole truth arbiter** — fact-checking via LLM has false positives. Use it to flag, not silently drop; configure `on_fail="err"` only for high-stakes pipelines.
 

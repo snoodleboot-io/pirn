@@ -1,21 +1,8 @@
 """``CorrosionRateEstimator`` — estimate corrosion rates between pig runs.
 
-Algorithm:
-    1. Receive two pig-run feature dicts (``previous_run``, ``current_run``)
-       and the elapsed time ``years_between``.
-    2. Validate that ``years_between`` is a positive number.
-    3. Compute per-feature metal-loss rate by dividing wall-loss measurements
-       by the elapsed years.
-    4. Return max rate, mean rate, and feature count.
-
-Math:
-    Metal-loss corrosion rate in mils per year (mpy):
-
-    $$r_{\\text{corr}} = \\frac{\\Delta t_{\\text{wall}}}{\\Delta t_{\\text{years}}}$$
-
-    where :math:`\\Delta t_{\\text{wall}}` is the wall-thickness loss in mils
-    between consecutive pig runs and :math:`\\Delta t_{\\text{years}}` is the
-    elapsed time in years.
+Not implemented yet. This knot will: match anomaly features between two pig runs and divide per-
+feature wall loss by the elapsed years. ``process()`` validates its inputs and then raises
+``NotImplementedError``; no synthetic result is produced.
 
 References:
     - ASME B31G-2012, Manual for Determining the Remaining Strength of Corroded
@@ -33,7 +20,7 @@ from pirn.core.knot_config import KnotConfig
 
 
 class CorrosionRateEstimator(Knot):
-    """Estimate per-feature corrosion rates between two pig runs."""
+    """Estimate per-feature corrosion rates between two pig runs; not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -59,7 +46,7 @@ class CorrosionRateEstimator(Knot):
         years_between: float,
         **_: Any,
     ) -> dict[str, float]:
-        """Compute per-feature corrosion rates from two pig-run records and return max, mean rates and feature count.
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             previous_run: Pig-run feature dict from the earlier inspection.
@@ -67,8 +54,12 @@ class CorrosionRateEstimator(Knot):
             years_between: Positive elapsed time in years between the two runs.
 
         Returns:
-            Dict with ``max_rate_mpy``, ``mean_rate_mpy``, and
-            ``feature_count`` (number of anomaly features in the current run).
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            TypeError: If an input has the wrong type.
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         if not isinstance(years_between, (int, float)):
             raise TypeError("CorrosionRateEstimator: years_between must be numeric")
@@ -78,8 +69,9 @@ class CorrosionRateEstimator(Knot):
             raise ValueError(
                 "CorrosionRateEstimator: required field 'feature_count' missing from input"
             )
-        return {
-            "max_rate_mpy": 5.0,
-            "mean_rate_mpy": 1.0,
-            "feature_count": float(current_run["feature_count"]),
-        }
+        raise NotImplementedError(
+            "CorrosionRateEstimator: not implemented yet (per-feature metal-loss rates require "
+            "matching anomaly features between the two pig runs and dividing the wall loss by the "
+            "elapsed years, but the run records carry only a feature count); no synthetic result is "
+            "produced"
+        )

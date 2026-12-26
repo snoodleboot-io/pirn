@@ -62,10 +62,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="nlg"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["nlg"]
-        assert "bleu" in out
-        assert "rouge_l" in out
-        assert "bert_score" in out
-        for v in out.values():
-            assert 0.0 <= v <= 1.0
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "NLGEvaluator: " in messages

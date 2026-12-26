@@ -15,11 +15,6 @@ Reservoir engineering in pirn is a calculation layer that sits downstream of sim
 ├── pressure_transient_analyzer.py     PressureTransientAnalyzer     — interprets buildup and drawdown tests for permeability and skin
 ├── production_allocation_engine.py    ProductionAllocationEngine    — allocates simulation-sector volumes to individual well streams
 ├── pvt_table_processor.py             PvtTableProcessor             — validates and interpolates PVT tables (Bo, Rs, viscosity vs. pressure)
-├── recovery_factor_estimator.py       RecoveryFactorEstimator       — estimates recovery factor from material balance or analogue statistics
-├── reservoir_quality_indexer.py       ReservoirQualityIndexer       — computes reservoir quality index (RQI) and flow zone indicator (FZI)
-├── simulation_result_comparator.py    SimulationResultComparator    — compares two simulation runs on key summary vectors
-├── stoiip_calculator.py               StoiipCalculator              — calculates STOIIP and GIIP from volumetric or material balance inputs
-├── uncertainty_quantifier.py          UncertaintyQuantifier         — aggregates Monte Carlo output into P10/P50/P90 reserve distributions
 ```
 
 ## Canonical pattern
@@ -93,9 +88,20 @@ result = await t.run(RunRequest(parameters={"smspec_bytes": raw_bytes, "pvt_tabl
 | Validate and interpolate PVT table | `PvtTableProcessor(pvt=table_param)` |
 | Fit Arps decline to sim production | `DeclineCurveAnalyzer(production=sim_summary)` |
 | Apply Havlena-Odeh material balance | `MaterialBalanceCalculator(production=prod, pvt=pvt)` |
-| Calculate STOIIP / GIIP | `StoiipCalculator(volumes=vol_param, pvt=pvt)` |
 | Propagate uncertainty (Monte Carlo) | `MonteCarloSimulator(target_knot=calc_knot)` |
 | Compare two simulation scenarios | `SimulationResultComparator(base=run_a, compare=run_b)` |
 | Compute RQI and FZI | `ReservoirQualityIndexer(core_data=core_param)` |
 
 *See also: [oilgas AGENTIC_USE.md](../AGENTIC_USE.md)*
+
+## Not implemented yet
+
+These knots validate their inputs and then raise `NotImplementedError`. They never return a synthetic result, so a pipeline that reaches one fails with a clear error. The real computation each needs is in brackets.
+
+- `EclipseSmspecParser` (reading SMSPEC and UNSMRY with `resfo`)
+- `MaterialBalanceCalculator` (Havlena-Odeh with pressure-dependent PVT lookups)
+- `MonteCarloSimulator` (sampling over per-parameter input distributions)
+- `PressureTransientAnalyzer` (Horner analysis with explicit fluid/test inputs and log-log derivative analysis)
+- `RelativePermeabilityModeler` (fitting kr curves to measured saturation-function data)
+- `ReservesEstimationPipeline` (PRMS reserves categories from a decline fit with uncertainty)
+

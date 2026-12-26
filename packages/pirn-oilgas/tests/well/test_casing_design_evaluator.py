@@ -32,13 +32,12 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 tension_limit_lbf=200000.0,
             )
 
-    async def test_returns_evaluation(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(
-            well_path=_PATH,
-            burst_limit_psi=10000.0,
-            collapse_limit_psi=8000.0,
-            tension_limit_lbf=300000.0,
-        )
-        assert out["well_id"] == "W"
-        assert out["passed"] is True
+        with self.assertRaisesRegex(NotImplementedError, "WellPath3D"):
+            await knot.process(
+                well_path=_PATH,
+                burst_limit_psi=10000.0,
+                collapse_limit_psi=8000.0,
+                tension_limit_lbf=300000.0,
+            )

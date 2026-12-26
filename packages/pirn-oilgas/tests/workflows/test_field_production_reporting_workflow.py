@@ -69,12 +69,14 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         result = await self._process(_SERIES)
         assert result is not None
 
-    async def test_inner_pipeline_runs(self) -> None:
+    async def test_inner_pipeline_surfaces_not_implemented_leaf(self) -> None:
         with Tapestry() as t:
             self._make_knot()
         result = await t.run(RunRequest())
-        assert result.succeeded
-        assert "wf" in result.outputs
+        assert not result.succeeded
+        [failure] = result.exceptions
+        assert failure.knot_id == "wf"
+        assert "validate: NotImplementedError: ProductionTestValidator" in failure.message
 
     async def test_rejects_empty_oil_tag(self) -> None:
         with self.assertRaisesRegex(ValueError, "oil series tag"):

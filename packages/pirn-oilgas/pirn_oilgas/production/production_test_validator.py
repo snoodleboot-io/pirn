@@ -1,11 +1,8 @@
 """``ProductionTestValidator`` — validate a multi-rate production-test record.
 
-Algorithm:
-    1. Receive a production-test ScadaTimeSeries and three positive rate bounds.
-    2. Validate that all three bounds are positive numbers.
-    3. Scan the series to ensure no observed rate exceeds the corresponding bound.
-    4. Return the validated series unchanged.
-
+Not implemented yet. This knot will: validate a multi-rate production test against absolute oil,
+gas and water rate bounds. ``process()`` validates its inputs and then raises
+``NotImplementedError``; no synthetic result is produced.
 
 References:
     - API RP 19B — Evaluation of Well Perforations.
@@ -23,7 +20,7 @@ from pirn_oilgas.types.scada_payload import ScadaPayload
 
 
 class ProductionTestValidator(Knot):
-    """Validate a production-test series against absolute rate bounds."""
+    """Validate a production-test series against absolute rate bounds; not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -52,7 +49,7 @@ class ProductionTestValidator(Knot):
         max_water_rate_bwpd: float,
         **_: Any,
     ) -> ScadaPayload:
-        """Validate the production-test series against the oil, gas, and water rate bounds and return it.
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             series: ScadaPayload containing multi-rate production test data
@@ -62,7 +59,12 @@ class ProductionTestValidator(Knot):
             max_water_rate_bwpd: Positive maximum allowable water rate in BWPD.
 
         Returns:
-            The input ScadaPayload, passed through after validation.
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            TypeError: If an input has the wrong type.
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         for label, value in (
             ("max_oil_rate_bopd", max_oil_rate_bopd),
@@ -73,4 +75,8 @@ class ProductionTestValidator(Knot):
                 raise TypeError(f"ProductionTestValidator: {label} must be numeric")
             if value <= 0.0:
                 raise ValueError(f"ProductionTestValidator: {label} must be positive")
-        return series
+        raise NotImplementedError(
+            "ProductionTestValidator: not implemented yet (a ScadaPayload carries a single sensor "
+            "channel, so checking oil, gas and water rates against their bounds needs one labelled "
+            "series per fluid); no synthetic result is produced"
+        )

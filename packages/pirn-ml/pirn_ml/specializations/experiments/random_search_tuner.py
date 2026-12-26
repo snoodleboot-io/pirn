@@ -1,8 +1,10 @@
 """``RandomSearchTuner`` — random hyperparameter search.
 
 Samples N random hyperparameter combinations from the search space,
-trains and evaluates each, returns the best params + score wrapped in
-a :class:`ModelManifest` / :class:`EvalMetadata` pair.
+scores each with :class:`HyperparamSearch`, and returns the best params +
+score wrapped in a :class:`ModelManifest` / :class:`EvalMetadata` pair.
+Scoring is the ``_score_candidate`` hook, which raises
+``NotImplementedError`` until a concrete subclass supplies it.
 
 Algorithm:
     1. Receive ``split`` (SplitManifest), ``algorithm``, ``search_space``,

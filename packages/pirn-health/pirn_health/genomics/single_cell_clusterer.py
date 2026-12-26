@@ -1,45 +1,29 @@
 """``SingleCellClusterer`` — single-cell clustering (Leiden / Louvain).
 
-Production version wraps ``scanpy`` / ``scvi-tools``; this stub
-returns an empty mapping ``cell_id -> cluster_id``.
+Not implemented yet. It will cluster the cells with Leiden or Louvain
+community detection at the given resolution (scanpy). ``process()``
+validates its inputs and then raises ``NotImplementedError``; no synthetic
+result is produced.
 
-Algorithm:
-    1. Receive count_matrix_path, cell_ids, and resolution.
-    2. Validate count_matrix_path is non-empty, cell_ids is list/tuple of strings, resolution is positive numeric.
-    3. Load the count matrix from count_matrix_path.
-    4. Build a k-nearest-neighbour graph in PCA space.
-    5. Run Leiden or Louvain community detection at the given resolution.
-
-Math:
-    Leiden modularity objective:
-
-    $$Q = \\frac{1}{2m} \\sum_{ij} \\left[ A_{ij} - \\frac{k_i k_j}{2m} \\right] \\delta(c_i, c_j)$$
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - Wolf et al. (2018) SCANPY: large-scale single-cell gene expression data analysis.
     - Traag et al. (2019) From Louvain to Leiden: guaranteeing well-connected communities.
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 
 class SingleCellClusterer(Knot):
-    """Cluster single cells from a count matrix path."""
-
-    _is_stub: ClassVar[bool] = True
+    """Cluster single cells from a count matrix path. Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -73,11 +57,12 @@ class SingleCellClusterer(Knot):
             resolution: Positive numeric clustering resolution.
 
         Returns:
-            Mapping of cell_id to integer cluster label.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             ValueError: If count_matrix_path is empty or resolution is not positive.
             TypeError: If cell_ids is not list/tuple or contains non-strings, or resolution is not numeric.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         if not isinstance(count_matrix_path, str) or not count_matrix_path:
             raise ValueError("SingleCellClusterer: count_matrix_path must be non-empty string")
@@ -90,4 +75,7 @@ class SingleCellClusterer(Knot):
             raise TypeError("SingleCellClusterer: resolution must be numeric")
         if float(resolution) <= 0.0:
             raise ValueError("SingleCellClusterer: resolution must be positive")
-        return {cell: 0 for cell in cell_ids}
+        raise NotImplementedError(
+            "SingleCellClusterer: real implementation needs scanpy (neighbour graph plus Leiden / "
+            "Louvain clustering) on the count matrix; no synthetic result is produced"
+        )

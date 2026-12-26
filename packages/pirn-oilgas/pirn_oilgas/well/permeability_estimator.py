@@ -7,8 +7,8 @@ Algorithm:
        ``wyllie_rose``.
     3. Locate the porosity curve (first of PHI_density, PHI_neutron,
        PHI_density_neutron, NPHI) and the irreducible water saturation curve
-       (first of SW_archie, SW_simandoux, SW_indonesia, SW_waxman_smits),
-       defaulting Swi to 0.25 if no Sw curve is present.
+       (first of SW_archie, SW_simandoux, SW_indonesia, SW_waxman_smits);
+       a payload with no Sw curve raises ``ValueError`` (no Swi is assumed).
     4. Apply the selected empirical correlation to compute a permeability curve.
     5. Return a LASPayload augmented with the computed permeability curve.
 
@@ -70,11 +70,14 @@ class PermeabilityEstimator(Knot):
         )
 
     @staticmethod
-    def _find_swi(curve_data: dict[str, np.ndarray], depth_count: int) -> np.ndarray:
+    def _find_swi(curve_data: dict[str, np.ndarray]) -> np.ndarray:
         for name in PermeabilityEstimator._sw_curve_priority:
             if name in curve_data:
                 return curve_data[name]
-        return np.full(depth_count, 0.25, dtype=np.float64)
+        raise ValueError(
+            "PermeabilityEstimator: no water-saturation curve found in curve_data; "
+            "run WaterSaturationCalculator first"
+        )
 
     def __init__(
         self,
@@ -96,6 +99,10 @@ class PermeabilityEstimator(Knot):
 
         Returns:
             LASPayload with a permeability curve named ``K_{method}`` appended.
+
+        Raises:
+            ValueError: If ``method`` is unknown, or the porosity or water-saturation
+                curve is missing.
         """
         _valid_methods = frozenset({"timur", "coates", "wyllie_rose"})
         if method not in _valid_methods:
@@ -105,7 +112,7 @@ class PermeabilityEstimator(Knot):
 
         curve_data = payload.data
         phi = PermeabilityEstimator._find_porosity_curve(curve_data)
-        swi = PermeabilityEstimator._find_swi(curve_data, len(phi))
+        swi = PermeabilityEstimator._find_swi(curve_data)
 
         if method == "timur":
             permeability_curve = np.maximum(

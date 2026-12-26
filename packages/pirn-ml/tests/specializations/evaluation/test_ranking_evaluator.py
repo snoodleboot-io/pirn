@@ -70,10 +70,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="rank"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["rank"]
-        assert "ndcg_at_k" in out
-        assert "map_at_k" in out
-        assert "mrr" in out
-        assert "precision_at_k" in out
-        assert out["k"] == 5
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "RankingEvaluator: " in messages

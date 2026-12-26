@@ -75,8 +75,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="cal"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        calibrated: ModelManifest = result.outputs["cal"]
-        assert isinstance(calibrated, ModelManifest)
-        assert calibrated.algorithm == "calibrated_platt"
-        assert calibrated.hyperparameters["base_model_id"] == "m1"
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "CalibrationFitter: " in messages

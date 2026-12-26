@@ -1,12 +1,8 @@
 """``CmpGatherExtractor`` — extract a common-mid-point gather from a volume.
 
-Algorithm:
-    1. Receive a SEG-Y volume and non-negative integer ``cmp_inline`` and
-       ``cmp_xline`` coordinates.
-    2. Validate that ``cmp_inline`` and ``cmp_xline`` are non-negative integers.
-    3. Locate the CMP gather at the specified inline / xline coordinates.
-    4. Return a SegyVolume reference describing the extracted CMP gather.
-
+Not implemented yet. This knot will: extract the CMP gather at an inline/crossline location from
+a SEG-Y volume. ``process()`` validates its inputs and then raises ``NotImplementedError``; no
+synthetic result is produced.
 
 References:
     - Sheriff, R.E. & Geldart, L.P. (1995). *Exploration Seismology*, 2nd ed.
@@ -22,13 +18,13 @@ from typing import Any
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_oilgas.types.segy_volume import SegyVolume
+from pirn_oilgas.types.segy_payload import SegyPayload
 
 
 class CmpGatherExtractor(Knot):
-    """Extract a CMP gather from a 3-D :class:`SegyVolume`.
+    """Extract a CMP gather from a 3-D :class:`SegyPayload`.
 
-    The output is itself a :class:`SegyVolume` reference describing the
+    The output is itself a :class:`SegyPayload` holding the
     extracted sub-cube (still 3-D but folded along the offset axis).
     """
 
@@ -50,9 +46,9 @@ class CmpGatherExtractor(Knot):
         )
 
     async def process(
-        self, volume: SegyVolume, cmp_inline: int, cmp_xline: int, **_: Any
-    ) -> SegyVolume:
-        """Extract the CMP gather at the configured inline / xline from the volume and return it as a SegyVolume.
+        self, volume: SegyPayload, cmp_inline: int, cmp_xline: int, **_: Any
+    ) -> SegyPayload:
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             volume: Source 3-D SEG-Y volume to extract the CMP gather from.
@@ -60,12 +56,17 @@ class CmpGatherExtractor(Knot):
             cmp_xline: Non-negative crossline index of the CMP gather.
 
         Returns:
-            SegyVolume representing the extracted CMP gather sub-cube.
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         if not isinstance(cmp_inline, int) or cmp_inline < 0:
             raise ValueError("CmpGatherExtractor: cmp_inline must be a non-negative integer")
         if not isinstance(cmp_xline, int) or cmp_xline < 0:
             raise ValueError("CmpGatherExtractor: cmp_xline must be a non-negative integer")
-        return SegyVolume(
-            volume_id=f"{volume.volume_id}:cmp_{cmp_inline}_{cmp_xline}",
+        raise NotImplementedError(
+            "CmpGatherExtractor: not implemented yet (extracting the traces of a CMP gather from the "
+            "sample buffer with 'segyio' (pirn-oilgas[oilgas])); no synthetic result is produced"
         )

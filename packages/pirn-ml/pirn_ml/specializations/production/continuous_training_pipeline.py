@@ -50,11 +50,10 @@ from pirn_ml.types.split_manifest import SplitManifest
 
 @KnotFactory.knot
 async def _holdout_features(split: SplitManifest) -> list[Mapping[str, Any]]:
-    rows: list[Mapping[str, Any]] = []
-    for index in range(int(split.test.row_count)):
-        row: dict[str, Any] = {feature: float(index) for feature in split.test.feature_names}
-        rows.append(row)
-    return rows
+    raise NotImplementedError(
+        "ContinuousTrainingPipeline: holdout feature rows must be loaded from the dataset "
+        "(a manifest holds no rows); no synthetic rows are produced"
+    )
 
 
 @KnotFactory.knot

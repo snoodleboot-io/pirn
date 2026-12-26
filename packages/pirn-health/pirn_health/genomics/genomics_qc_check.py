@@ -1,8 +1,9 @@
 """``GenomicsQCCheck`` — gate the pipeline by QC metrics.
 
-Production version computes mean coverage, mapping rate, contamination
-estimates, etc. This stub gates on a minimum quality_score across the
-:class:`GenomicsRecord` summaries it receives.
+Gates the pipeline on the ``quality_score`` of each :class:`GenomicsRecord`
+it receives, raising :class:`GenomicsQCError` for any record below
+``min_quality``. It does not compute coverage, mapping rate or
+contamination.
 
 Algorithm:
     1. Receive records sequence of GenomicsRecord and min_quality threshold.
@@ -11,22 +12,14 @@ Algorithm:
     4. Raise GenomicsQCError for any record failing the threshold.
     5. Return the full tuple of records when all pass.
 
-
 References:
     - ENCODE quality metrics: https://www.encodeproject.org/data-standards/
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -37,8 +30,6 @@ from pirn_health.types.genomics_record import GenomicsRecord
 
 class GenomicsQCCheck(Knot):
     """Pass through records iff every quality_score >= threshold."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,

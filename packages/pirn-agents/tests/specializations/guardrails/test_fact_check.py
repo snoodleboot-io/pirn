@@ -35,7 +35,7 @@ class ScriptedSearchStore(MemoryStore):
         self.queries.append(query)
         supported = self._supported
         has_hit = any(token in query for token in supported)
-        return [{"fact": query}] if has_hit else []
+        return [{"fact": query, "score": 0.9}] if has_hit else []
 
     async def forget(self, key: str) -> None:
         return None
@@ -50,6 +50,7 @@ def _make_knot(llm: StubLLMProvider, store: MemoryStore) -> FactCheck:
             response=AgentResponse(content="ok", finish_reason="stop"),
             store=store,
             llm=llm,
+            min_score=0.5,
             _config=KnotConfig(id="fc"),
         )
 
@@ -63,7 +64,9 @@ class TestFactCheckProcess(unittest.IsolatedAsyncioTestCase):
             finish_reason="stop",
         )
         with Tapestry() as t:
-            FactCheck(response=response, store=store, llm=llm, _config=KnotConfig(id="fc"))
+            FactCheck(
+                response=response, store=store, llm=llm, min_score=0.5, _config=KnotConfig(id="fc")
+            )
         run = await t.run(RunRequest())
         assert run.succeeded
         result = run.outputs["fc"]
@@ -76,7 +79,9 @@ class TestFactCheckProcess(unittest.IsolatedAsyncioTestCase):
         store = ScriptedSearchStore(supported_substrings=("earth orbits sun",))
         response = AgentResponse(content="Earth orbits the sun.", finish_reason="stop")
         with Tapestry() as t:
-            FactCheck(response=response, store=store, llm=llm, _config=KnotConfig(id="fc"))
+            FactCheck(
+                response=response, store=store, llm=llm, min_score=0.5, _config=KnotConfig(id="fc")
+            )
         run = await t.run(RunRequest())
         assert run.succeeded
         result = run.outputs["fc"]
@@ -99,6 +104,7 @@ class TestFactCheckHappyPath(unittest.IsolatedAsyncioTestCase):
                 response=response,
                 store=store,
                 llm=llm,
+                min_score=0.5,
                 _config=KnotConfig(id="fc"),
             )
         result = await t.run(RunRequest())

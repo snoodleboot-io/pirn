@@ -1,25 +1,8 @@
 """``SeparatorTestProcessor`` — process separator test data to compute GOR, WOR, and shrinkage factors.
 
-Algorithm:
-    1. Receive a separator test data dict and ``separator_stages`` integer (1, 2, or 3).
-    2. Validate that ``separator_stages`` is one of {1, 2, 3}.
-    3. Extract oil rate, gas rate, and water rate from the test data.
-    4. Compute GOR = gas_scfd / oil_bopd, WOR = water / oil.
-    5. Compute oil shrinkage factor as a function of separator stage count.
-    6. Return GOR, WOR, and oil shrinkage factor.
-
-Math:
-    Gas-oil ratio:
-
-    $$\\text{GOR} = \\frac{q_g \\times 10^6}{q_o} \\quad [\\text{scf/bbl}]$$
-
-    Water-oil ratio:
-
-    $$\\text{WOR} = \\frac{q_w}{q_o}$$
-
-    Oil shrinkage factor (empirical multi-stage separator approximation):
-
-    $$B_o^{-1} \\approx \\frac{1}{1 + 0.05 \\cdot N_{\\text{stages}}}$$
+Not implemented yet. This knot will: compute GOR, WOR and the oil shrinkage factor from
+separator test data. ``process()`` validates its inputs and then raises ``NotImplementedError``;
+no synthetic result is produced.
 
 References:
     - Standing, M.B. (1977). *Volumetric and Phase Behavior of Oil Field
@@ -36,7 +19,7 @@ from pirn.core.knot import Knot
 
 
 class SeparatorTestProcessor(Knot):
-    """Compute GOR, WOR, and oil shrinkage factor from separator test measurements."""
+    """Compute GOR, WOR, and oil shrinkage factor from separator test measurements; not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -47,7 +30,7 @@ class SeparatorTestProcessor(Knot):
         separator_stages: int,
         **_: Any,
     ) -> dict[str, Any]:
-        """Compute GOR, WOR, and oil shrinkage from separator test data.
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             test_data: Dict with ``oil_rate_bopd``, ``gas_rate_mmscfd``,
@@ -56,8 +39,12 @@ class SeparatorTestProcessor(Knot):
             separator_stages: Number of separator stages; must be 1, 2, or 3.
 
         Returns:
-            Dict with ``gor_scf_bbl`` (float), ``wor_bbl_bbl`` (float),
-            and ``oil_shrinkage_factor`` (float).
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            TypeError: If an input has the wrong type.
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         if not isinstance(separator_stages, int):
             raise TypeError("SeparatorTestProcessor: separator_stages must be an int")
@@ -77,15 +64,8 @@ class SeparatorTestProcessor(Knot):
             raise ValueError(
                 "SeparatorTestProcessor: required field 'water_rate_bwpd' missing from input"
             )
-        oil = float(test_data["oil_rate_bopd"]) or 1.0
-        gas_mmscfd = float(test_data["gas_rate_mmscfd"])
-        water = float(test_data["water_rate_bwpd"])
-        gas_scfd = gas_mmscfd * 1_000_000.0
-        gor = gas_scfd / oil if oil else 0.0
-        wor = water / oil if oil else 0.0
-        shrinkage = 1.0 / (1.0 + 0.05 * separator_stages)
-        return {
-            "gor_scf_bbl": gor,
-            "wor_bbl_bbl": wor,
-            "oil_shrinkage_factor": shrinkage,
-        }
+        raise NotImplementedError(
+            "SeparatorTestProcessor: not implemented yet (the oil shrinkage factor needs stock-tank "
+            "and separator volumes from a flash calculation or lab report); no synthetic result is "
+            "produced"
+        )

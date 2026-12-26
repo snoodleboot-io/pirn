@@ -13,7 +13,6 @@ from pirn_ml.specializations.experiments.baseline_establisher import (
     BaselineEstablisher,
 )
 from pirn_ml.types.dataset_manifest import DatasetManifest
-from pirn_ml.types.eval_report_payload import EvalReportPayload
 from pirn_ml.types.split_manifest import SplitManifest
 
 
@@ -67,8 +66,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="baseline"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        report = result.outputs["baseline"]
-        assert isinstance(report, EvalReportPayload)
-        assert "accuracy" in report.data.scores
-        assert report.metadata.dataset_name == "d:test"
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

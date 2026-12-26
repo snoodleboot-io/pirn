@@ -1,10 +1,9 @@
 """``DefineXMLGenerator`` — emit a CDISC Define-XML metadata snippet.
 
-Production version uses ``define-xml`` / ``odm-lib`` to build a
-fully-validated Define-XML 2.x document. This stub emits a
-deterministic XML snippet by string concatenation, sufficient for
-downstream tooling that only inspects ``ItemGroupDef`` / ``ItemDef``
-shape.
+Emits a minimal Define-XML fragment (one ``ItemGroupDef`` with an
+``ItemDef`` per variable) by string building, with attribute values
+XML-escaped. It is not a complete Define-XML 2.x document and is not
+validated against the schema.
 
 Algorithm:
     1. Validate dataset_name and variables mapping.
@@ -13,19 +12,13 @@ Algorithm:
 
 References:
     - CDISC. (2021). Define-XML v2.1 Specification.
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, ClassVar
+from typing import Any
+from xml.sax import saxutils as xml_saxutils
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -33,8 +26,6 @@ from pirn.core.knot_config import KnotConfig
 
 class DefineXMLGenerator(Knot):
     """Produce a Define-XML ``ItemGroupDef`` snippet for a dataset."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -80,13 +71,16 @@ class DefineXMLGenerator(Knot):
                 raise ValueError(
                     f"DefineXMLGenerator: variable {var_name!r} spec must include 'type' and 'length'"
                 )
-        parts: list[str] = [f'<ItemGroupDef OID="IG.{dataset_name}" Name="{dataset_name}">']
+        quote = xml_saxutils.quoteattr
+        parts: list[str] = [
+            f"<ItemGroupDef OID={quote('IG.' + dataset_name)} Name={quote(dataset_name)}>"
+        ]
         for var_name, spec in variables.items():
             parts.append(
-                f'<ItemDef OID="IT.{dataset_name}.{var_name}" '
-                f'Name="{var_name}" '
-                f'DataType="{spec["type"]}" '
-                f'Length="{spec["length"]}"/>'
+                f"<ItemDef OID={quote(f'IT.{dataset_name}.{var_name}')} "
+                f"Name={quote(var_name)} "
+                f"DataType={quote(str(spec['type']))} "
+                f"Length={quote(str(spec['length']))}/>"
             )
         parts.append("</ItemGroupDef>")
         return "".join(parts)

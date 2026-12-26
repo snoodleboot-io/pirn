@@ -6,7 +6,7 @@ Wearables knots accept time-series arrays or structured sensor records and emit 
 
 There are no quality gates in this sub-package. Signal quality validation is intentionally the responsibility of the calling pipeline: check sampling rate, missing-sample fraction, and amplitude range before wiring these knots. Knots that receive malformed or out-of-range input will raise `ValueError` with a descriptive message, not silently produce a result.
 
-`SleepStager` and `AccelerometerActivityClassifier` load pre-trained ML models at init time. Model weights are bundled with `pirn[wearables]`; no external model registry or download step is required.
+`SleepStager` and `AccelerometerActivityClassifier` are rule-based: they use fixed thresholds, not trained models, and load no model weights. `SleepStager` stages the first EEG channel into wake/N1/N2/N3 and never detects REM.
 
 ## Source map
 
@@ -17,7 +17,7 @@ pirn_health/wearables/
 ├── glucose_monitor_processor.py          GlucoseMonitorProcessor          — processes continuous glucose monitor (CGM) time series
 ├── heart_rate_variability_analyzer.py    HeartRateVariabilityAnalyzer     — computes time-domain and frequency-domain HRV metrics
 ├── ppg_heart_rate_extractor.py           PPGHeartRateExtractor            — extracts instantaneous heart rate from PPG signal
-├── sleep_stager.py                       SleepStager                      — classifies sleep stages (Wake/N1/N2/N3/REM) from wrist actigraphy
+├── sleep_stager.py                       SleepStager                      — rule-based sleep staging (wake/N1/N2/N3, no REM) from the first EEG channel
 ├── spirometry_analyzer.py                SpirometryAnalyzer               — computes FEV1, FVC, FEV1/FVC from spirometry flow-volume data
 └── step_counter.py                       StepCounter                      — counts steps from accelerometer magnitude signal
 ```
@@ -61,16 +61,16 @@ hrv_metrics = result.outputs["hrv"]
 
 **Wiring `HeartRateVariabilityAnalyzer` directly to raw ECG/PPG** — `HeartRateVariabilityAnalyzer` expects an array of RR intervals in milliseconds, not raw signal samples. Wire `ECGRPeakDetector` (for ECG) or `PPGHeartRateExtractor` (for PPG) first; passing raw samples produces nonsensical HRV metrics without raising an error.
 
-**Passing mixed-unit accelerometer data to `SleepStager` or `AccelerometerActivityClassifier`** — both knots expect acceleration in units of gravitational acceleration (g). Raw ADC counts or m/s² values must be converted before being passed in. There is no unit-conversion step inside the knots; incorrect units produce confidently wrong classifications.
+**Passing mixed-unit accelerometer data to `AccelerometerActivityClassifier`** — it expects acceleration in units of gravitational acceleration (g). Raw ADC counts or m/s² values must be converted before being passed in. There is no unit-conversion step inside the knot; incorrect units produce confidently wrong classifications.
 
 **Running `SpirometryAnalyzer` on volume-time instead of flow-volume data** — `SpirometryAnalyzer` expects a flow-volume curve (flow in L/s, volume in L). If your spirometer outputs a volume-time curve, differentiate it first. Passing volume-time data will produce FEV1/FVC values outside physiologically plausible ranges without raising an exception.
 
 ## Constraints and gotchas
 
-- `SleepStager` requires at least 6 hours of continuous actigraphy data at ≥10 Hz sampling rate. Shorter windows or lower sampling rates raise `ValueError`.
+- `SleepStager` takes a `HealthSignalPayload` of EEG and an `epoch_length_sec`; it emits `"wake"`, `"N1"`, `"N2"` and `"N3"` only (no REM).
+- `ECGRPeakDetector` implements `method='pan_tompkins'` only (`neurokit` and `elgendi` raise `NotImplementedError`). `SpirometryAnalyzer` and `HeartRateVariabilityAnalyzer` raise `ValueError` on an empty or too-short input and no longer return zeros or a fixed `predicted_fvc_pct`; `StepCounter` uses `threshold` as the number of standard deviations above the mean magnitude.
 - `ECGRPeakDetector` uses the Pan-Tompkins algorithm tuned for 250–1000 Hz sampling rates. At lower sampling rates (e.g., 64 Hz smartwatch ECG), peak detection accuracy degrades; consider resampling before processing.
 - `GlucoseMonitorProcessor` handles gaps in CGM data (sensor dropouts, calibration windows) by linear interpolation up to a configurable maximum gap length. Gaps exceeding the threshold are left as `NaN` in the output array.
-- `AccelerometerActivityClassifier` and `SleepStager` load bundled ML model weights on first instantiation, not at import time. The first `process()` call may be slow (100–500 ms) on cold start.
 - All knots accept and return NumPy arrays or plain Python dicts; no MNE or domain-specific object types are used in this sub-package.
 - Install: `pip install pirn[wearables]`
 
@@ -83,7 +83,7 @@ hrv_metrics = result.outputs["hrv"]
 | HRV metrics | `ECGRPeakDetector` or `PPGHeartRateExtractor` → `HeartRateVariabilityAnalyzer` |
 | Activity classification | `AccelerometerActivityClassifier` (tri-axial accel in g) |
 | Step count | `StepCounter` (tri-axial or single-axis accel) |
-| Sleep staging | `SleepStager` (≥6 h actigraphy at ≥10 Hz) |
+| Sleep staging | `SleepStager` (EEG; no REM) |
 | CGM processing | `GlucoseMonitorProcessor` (handles gaps, computes AGP metrics) |
 | Spirometry (FEV1/FVC) | `SpirometryAnalyzer` (flow-volume curve input) |
 

@@ -77,8 +77,8 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="bi"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["bi"]
-        assert out["rows_processed"] == 100
-        assert out["batches"] == 4
-        assert "prediction_hash" in out
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert (
+            "BatchInferencePipeline: " in messages and "no synthetic result is produced" in messages
+        )

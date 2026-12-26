@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
 from pirn.core.knot_config import KnotConfig
 
@@ -40,11 +41,35 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "non-empty"):
             await knot.process(payload=_PAYLOAD, output_nifti_path="")
 
-    async def test_returns_nifti_path(self) -> None:
+    async def test_rejects_unknown_extension(self) -> None:
         knot = self._make_knot()
-        mock_proc = MagicMock()
-        mock_proc.returncode = 0
-        mock_proc.communicate = AsyncMock(return_value=(b"", b""))
-        with patch("asyncio.create_subprocess_exec", AsyncMock(return_value=mock_proc)):
-            out = await knot.process(payload=_PAYLOAD, output_nifti_path="out.nii.gz")
-        assert out == "out.nii.gz"
+        with self.assertRaisesRegex(ValueError, r"\.nii"):
+            await knot.process(payload=_PAYLOAD, output_nifti_path="out.mgz")
+
+    async def test_runs_dcm2niix_and_returns_written_path(self) -> None:
+        knot = self._make_knot()
+        with tempfile.TemporaryDirectory() as out_dir:
+            target = str(Path(out_dir) / "scan.nii.gz")
+            seen: list[list[str]] = []
+
+            async def fake_run(cmd: list[str]) -> None:
+                seen.append(cmd)
+                Path(target).write_bytes(b"nifti")
+
+            with patch.object(NIfTIConverter, "_run_subprocess", staticmethod(fake_run)):
+                out = await knot.process(payload=_PAYLOAD, output_nifti_path=target)
+        assert out == target
+        assert seen[0][:5] == ["dcm2niix", "-z", "y", "-f", "scan"]
+        assert seen[0][5:7] == ["-o", out_dir]
+
+    async def test_raises_when_dcm2niix_writes_nothing(self) -> None:
+        knot = self._make_knot()
+        with tempfile.TemporaryDirectory() as out_dir:
+            target = str(Path(out_dir) / "scan.nii.gz")
+
+            async def fake_run(cmd: list[str]) -> None:
+                return None
+
+            with patch.object(NIfTIConverter, "_run_subprocess", staticmethod(fake_run)):
+                with self.assertRaisesRegex(RuntimeError, "did not write"):
+                    await knot.process(payload=_PAYLOAD, output_nifti_path=target)

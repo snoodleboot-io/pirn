@@ -13,7 +13,6 @@ from pirn_ml.specializations.experiments.ablation_study_pipeline import (
     AblationStudyPipeline,
 )
 from pirn_ml.types.dataset_manifest import DatasetManifest
-from pirn_ml.types.eval_report_payload import EvalReportPayload
 from pirn_ml.types.split_manifest import SplitManifest
 
 
@@ -93,10 +92,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="ablation"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        reports = result.outputs["ablation"]
-        assert isinstance(reports, dict)
-        assert set(reports.keys()) == {"full", "g1", "g2"}
-        for _arm, report in reports.items():
-            assert isinstance(report, EvalReportPayload)
-            assert "accuracy" in report.data.scores
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

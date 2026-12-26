@@ -62,11 +62,12 @@ class SpirometryAnalyzer(Knot):
 
         Returns:
             Mapping of metric name to float value, including fvc, fev1,
-            fev1_fvc_ratio, pef, and predicted_fvc_pct.
+            fev1_fvc_ratio, and pef.
 
         Raises:
             TypeError: If flow_l_per_sec is not list/tuple or contains non-numeric values.
-            ValueError: If sample_rate_hz is not a positive number.
+            ValueError: If sample_rate_hz is not a positive number, or the trace is empty,
+                shorter than one second, or has no positive forced volume.
         """
         if not isinstance(flow_l_per_sec, (list, tuple)):
             raise TypeError("SpirometryAnalyzer: flow_l_per_sec must be list/tuple")
@@ -80,35 +81,33 @@ class SpirometryAnalyzer(Knot):
 
     @staticmethod
     def _analyze_spirometry(flow_or_volume: np.ndarray, fs: float) -> dict[str, float]:
-        """Compute FVC, FEV1, FEV1/FVC ratio, and PEF from a flow or volume signal.
+        """Compute FVC, FEV1, FEV1/FVC ratio, and PEF from a flow signal.
 
         Args:
             flow_or_volume: 1-D array of flow values in L/s.
             fs: Sampling rate in Hz.
 
         Returns:
-            Dict with fvc, fev1, fev1_fvc_ratio, pef, and predicted_fvc_pct.
+            Dict with fvc, fev1, fev1_fvc_ratio, and pef.
+
+        Raises:
+            ValueError: If the trace is empty, shorter than one second, or has no forced volume.
         """
-        if flow_or_volume.size == 0 or fs <= 0:
-            return {
-                "fvc": 0.0,
-                "fev1": 0.0,
-                "fev1_fvc_ratio": 0.0,
-                "pef": 0.0,
-                "predicted_fvc_pct": 100.0,
-            }
-        dt = 1.0 / fs
-        volume = np.cumsum(flow_or_volume) * dt
-        fvc = float(volume.max()) if volume.size > 0 else 0.0
-        samples_1sec = min(int(fs), flow_or_volume.size)
-        fev1 = float(volume[samples_1sec - 1]) if samples_1sec > 0 else 0.0
-        fev1_fvc_ratio = (fev1 / fvc) if fvc > 0 else 0.0
-        pef = float(flow_or_volume.max()) if flow_or_volume.size > 0 else 0.0
-        predicted_fvc_pct = 100.0
+        if flow_or_volume.size == 0:
+            raise ValueError("SpirometryAnalyzer: flow_l_per_sec must be non-empty")
+        samples_1sec = int(fs)
+        if flow_or_volume.size < samples_1sec or samples_1sec < 1:
+            raise ValueError(
+                "SpirometryAnalyzer: the trace must cover at least one second to derive FEV1"
+            )
+        volume = np.cumsum(flow_or_volume) / fs
+        fvc = float(volume.max())
+        if fvc <= 0.0:
+            raise ValueError("SpirometryAnalyzer: the trace has no positive forced volume")
+        fev1 = float(volume[samples_1sec - 1])
         return {
             "fvc": fvc,
             "fev1": fev1,
-            "fev1_fvc_ratio": fev1_fvc_ratio,
-            "pef": pef,
-            "predicted_fvc_pct": predicted_fvc_pct,
+            "fev1_fvc_ratio": fev1 / fvc,
+            "pef": float(flow_or_volume.max()),
         }

@@ -1,19 +1,14 @@
 """``MitosisCounter`` — count mitotic figures across WSI tiles.
 
-Production version uses MIDOG-style classifiers. This implementation uses
-pixel intensity variance as a proxy for mitotic-figure likelihood.
+Not implemented yet. It will count mitotic figures per tile with a trained
+detector (MIDOG-style) at the given confidence threshold and return a mapping
+of ``(tile_x, tile_y)`` to count, the shape
+:class:`PathologyFeatureExtractor` consumes. ``process()`` validates its
+inputs and then raises ``NotImplementedError``; no synthetic result is
+produced.
 
-Algorithm:
-    1. Validate tile payload sequence and confidence threshold.
-    2. For each tile, estimate mitosis likelihood from pixel statistics.
-    3. Return the summed count across tiles whose score meets the threshold.
-
-Math:
-    Total mitosis count:
-
-    $$M = \\sum_{t} \\mathbf{1}[p_t \\geq \\tau]$$
-
-    where p_t is the detection confidence and tau is the threshold.
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - Aubreville, M., et al. (2023). MIDOG 2022 Challenge. arXiv:2301.07461.
@@ -21,11 +16,9 @@ References:
 
 from __future__ import annotations
 
-import asyncio
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
-import numpy as np
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
@@ -33,7 +26,7 @@ from pirn_health.types.wsi_tile_payload import WSITilePayload
 
 
 class MitosisCounter(Knot):
-    """Count mitotic figures across the supplied WSI tile payloads."""
+    """Count mitotic figures per supplied WSI tile payload. Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -52,19 +45,20 @@ class MitosisCounter(Knot):
         tiles: Sequence[WSITilePayload],
         confidence_threshold: float,
         **_: Any,
-    ) -> int:
-        """Count mitotic figures across all WSI tile payloads above the confidence threshold.
+    ) -> Mapping[tuple[int, int], int]:
+        """Count mitotic figures in each WSI tile above the confidence threshold, keyed by tile position.
 
         Args:
             tiles: Sequence of WSITilePayload objects to analyse.
             confidence_threshold: Minimum detection confidence in [0, 1].
 
         Returns:
-            Total count of mitotic figures detected across all tiles.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             TypeError: If tiles is not a sequence or contains non-WSITilePayload items.
             ValueError: If confidence_threshold is outside [0, 1].
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         if not isinstance(tiles, (list, tuple)):
             raise TypeError("MitosisCounter: tiles must be a list or tuple")
@@ -75,15 +69,7 @@ class MitosisCounter(Knot):
             raise TypeError("MitosisCounter: confidence_threshold must be numeric")
         if not 0.0 <= float(confidence_threshold) <= 1.0:
             raise ValueError("MitosisCounter: confidence_threshold must be in [0, 1]")
-        return await asyncio.to_thread(
-            self._count_mitoses, list(tiles), float(confidence_threshold)
+        raise NotImplementedError(
+            "MitosisCounter: real implementation needs a trained mitotic-figure detector "
+            "(MIDOG-style); no synthetic result is produced"
         )
-
-    @staticmethod
-    def _count_mitoses(payloads: Sequence[WSITilePayload], confidence_threshold: float) -> int:
-        total = 0
-        for p in payloads:
-            normalized_var = float(np.var(p.data.astype(float))) / (255.0**2 + 1e-6)
-            if normalized_var >= confidence_threshold:
-                total += 1
-        return total

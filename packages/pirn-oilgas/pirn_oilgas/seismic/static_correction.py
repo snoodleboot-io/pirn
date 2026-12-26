@@ -1,20 +1,8 @@
 """``StaticCorrection`` — apply elevation / weathering static corrections.
 
-Algorithm:
-    1. Receive a seismic gather or volume, a ``datum_elevation_m`` float,
-       and a positive ``replacement_velocity_m_s``.
-    2. Validate that ``replacement_velocity_m_s`` is positive and numeric.
-    3. Compute the static shift for each receiver / source from its
-       elevation relative to the datum.
-    4. Apply the computed shifts and return the corrected SegyVolume.
-
-Math:
-    Static time shift for a station at elevation :math:`z` relative to
-    datum :math:`z_d`:
-
-    $$\\Delta t = \\frac{z - z_d}{v_r}$$
-
-    where :math:`v_r` is ``replacement_velocity_m_s``.
+Not implemented yet. This knot will: apply elevation and weathering static corrections to a
+seismic gather. ``process()`` validates its inputs and then raises ``NotImplementedError``; no
+synthetic result is produced.
 
 References:
     - Cox, M. (1999). *Static Corrections for Seismic Reflection Surveys*.
@@ -30,11 +18,11 @@ from typing import Any
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_oilgas.types.segy_volume import SegyVolume
+from pirn_oilgas.types.segy_payload import SegyPayload
 
 
 class StaticCorrection(Knot):
-    """Apply elevation / weathering statics to a gather or volume."""
+    """Apply elevation / weathering statics to a gather or volume; not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -55,12 +43,12 @@ class StaticCorrection(Knot):
 
     async def process(
         self,
-        gather: SegyVolume,
+        gather: SegyPayload,
         datum_elevation_m: float,
         replacement_velocity_m_s: float,
         **_: Any,
-    ) -> SegyVolume:
-        """Apply elevation and weathering static corrections to the gather and return the corrected SegyVolume.
+    ) -> SegyPayload:
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             gather: Seismic gather or volume to apply static corrections to.
@@ -68,7 +56,12 @@ class StaticCorrection(Knot):
             replacement_velocity_m_s: Positive replacement velocity in metres per second.
 
         Returns:
-            SegyVolume with static corrections applied.
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            TypeError: If an input has the wrong type.
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         if not isinstance(datum_elevation_m, (int, float)):
             raise TypeError("StaticCorrection: datum_elevation_m must be numeric")
@@ -76,12 +69,7 @@ class StaticCorrection(Knot):
             raise TypeError("StaticCorrection: replacement_velocity_m_s must be numeric")
         if replacement_velocity_m_s <= 0.0:
             raise ValueError("StaticCorrection: replacement_velocity_m_s must be positive")
-        shift_ms = (0.0 - datum_elevation_m) / replacement_velocity_m_s * 1000.0
-        samples_shifted = int(abs(shift_ms) / 4.0)
-        corrected_sample_count = max(0, gather.sample_count - samples_shifted)
-        return SegyVolume(
-            volume_id=f"{gather.volume_id}:static_{shift_ms:.1f}ms",
-            inline_count=gather.inline_count,
-            xline_count=gather.xline_count,
-            sample_count=corrected_sample_count,
+        raise NotImplementedError(
+            "StaticCorrection: not implemented yet (applying elevation and weathering time shifts to "
+            "trace samples); no synthetic result is produced"
         )

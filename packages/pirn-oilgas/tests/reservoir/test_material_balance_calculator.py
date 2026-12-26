@@ -36,16 +36,13 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 average_pressure_psi=2000.0,
             )
 
-    async def test_returns_ooip_ogip(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(
-            pvt=_PVT,
-            cumulative_oil_stb=10.0,
-            cumulative_gas_mscf=20.0,
-            cumulative_water_stb=5.0,
-            average_pressure_psi=2000.0,
-        )
-        assert "ooip_stb" in out
-        assert "ogip_mscf" in out
-        assert out["ooip_stb"] > 0.0
-        assert out["ogip_mscf"] > 0.0
+        with self.assertRaisesRegex(NotImplementedError, "MaterialBalanceCalculator"):
+            await knot.process(
+                pvt=_PVT,
+                cumulative_oil_stb=10.0,
+                cumulative_gas_mscf=20.0,
+                cumulative_water_stb=5.0,
+                average_pressure_psi=2000.0,
+            )

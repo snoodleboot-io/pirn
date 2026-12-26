@@ -18,7 +18,8 @@ Algorithm:
     2. :class:`FactClaimExtractor` prompts the LLM to enumerate one claim per
        line from the response content and returns a ``list[str]``.
     3. :class:`FactClaimVerifier` queries the :class:`MemoryStore` (``top_k=1``)
-       for each claim; claims with zero hits are collected as unverified.
+       for each claim; claims whose top hit scores below ``min_score`` (or that
+       have no hit) are collected as unverified.
     4. If all claims are verified, return the original :class:`AgentResponse`
        unchanged; otherwise return a copy with a warning footer listing the
        unverified claims appended to the content.
@@ -58,22 +59,31 @@ class FactCheck(AgentPipeline):
         response: Knot | AgentResponse,
         store: Knot | MemoryStore,
         llm: Knot | LLMProvider,
+        min_score: Knot | float,
         _config: KnotConfig,
         **kwargs: Any,
     ) -> None:
-        super().__init__(response=response, store=store, llm=llm, _config=_config, **kwargs)
+        super().__init__(
+            response=response, store=store, llm=llm, min_score=min_score, _config=_config, **kwargs
+        )
 
     async def process(
         self,
         response: AgentResponse,
         store: MemoryStore,
         llm: LLMProvider,
+        min_score: float,
         **_: Any,
     ) -> Knot:
         """Extract factual claims from the response and return it annotated with any unverified claims.
 
         Args:
             response: The agent response whose content is fact-checked.
+            store: The memory store searched for each claim; its hits must carry a
+                numeric ``"score"`` (larger is closer).
+            llm: The provider that extracts the claims.
+            min_score: Minimum top-hit score for a claim to count as supported. Depends
+                on the store's embedding model, so it has no default.
 
         Returns:
             The original AgentResponse if all claims are verified, or a copy with a warning footer listing unverified claims.
@@ -90,5 +100,6 @@ class FactCheck(AgentPipeline):
             response=response,
             claims=claims,
             store=store,
+            min_score=min_score,
             _config=KnotConfig(id="verify"),
         )

@@ -5,11 +5,13 @@ Algorithm:
        points, and an ``interpolation_method`` string.
     2. Validate that ``interpolation_method`` is one of ``kriging``,
        ``idw``, or ``natural_neighbor``.
-    3. Merge semblance picks and well-control points into a common
-       node set.
-    4. Interpolate velocity values across the 3-D survey grid using the
-       selected method.
-    5. Return the velocity model with node count and velocity range.
+    3. Raise ``NotImplementedError`` for ``kriging`` and ``natural_neighbor``;
+       only ``idw`` is implemented. Nothing substitutes for them.
+    4. Merge semblance picks and well-control points into a common node set;
+       every node must carry ``velocity_m_s``, ``inline`` and ``xline``.
+    5. Interpolate velocity by IDW at the centroid of the node positions.
+    6. Return the velocity model with node count, velocity range and the
+       interpolated velocity.
 
 Math:
     Inverse-distance weighted (IDW) interpolation at point :math:`\\mathbf{x}`:
@@ -45,17 +47,13 @@ class VelocityModelBuilder(Knot):
         weights: list[float] = []
         vels: list[float] = []
         for nd in nodes:
-            if "velocity_m_s" not in nd:
-                continue
-            dx = float(nd.get("inline", 0)) - query_inline
-            dy = float(nd.get("xline", 0)) - query_xline
+            dx = float(nd["inline"]) - query_inline
+            dy = float(nd["xline"]) - query_xline
             dist = math.sqrt(dx * dx + dy * dy)
             if dist < 1e-9:
                 return float(nd["velocity_m_s"])
             weights.append(1.0 / dist**power)
             vels.append(float(nd["velocity_m_s"]))
-        if not weights:
-            return 2000.0
         weight_arr = np.asarray(weights)
         vel_arr = np.asarray(vels)
         return float(np.dot(weight_arr, vel_arr) / np.sum(weight_arr))
@@ -94,27 +92,41 @@ class VelocityModelBuilder(Knot):
 
         Returns:
             Dict with ``velocity_model`` (dict with ``nodes`` (int),
-            ``min_vel_m_s`` (float), ``max_vel_m_s`` (float)) and ``method`` (str).
+            ``min_vel_m_s`` (float), ``max_vel_m_s`` (float),
+            ``interpolated_vel_m_s`` (float, the IDW estimate at the centroid of
+            the node inline/xline positions)) and ``method`` (str).
+
+        Raises:
+            ValueError: If ``interpolation_method`` is unknown, there are no nodes,
+                or a node lacks ``velocity_m_s``, ``inline`` or ``xline``.
+            NotImplementedError: If ``interpolation_method`` is ``kriging`` or
+                ``natural_neighbor``; only ``idw`` is implemented.
         """
         valid_methods: frozenset[str] = frozenset({"kriging", "idw", "natural_neighbor"})
         if interpolation_method not in valid_methods:
             raise ValueError(
                 f"VelocityModelBuilder: interpolation_method must be one of {sorted(valid_methods)}"
             )
+        if interpolation_method != "idw":
+            raise NotImplementedError(
+                f"VelocityModelBuilder: interpolation_method {interpolation_method!r} is not "
+                "implemented yet (kriging needs a fitted variogram, natural_neighbor needs a "
+                "Voronoi/Delaunay interpolator); only 'idw' is available and no other method "
+                "is substituted for it"
+            )
         all_nodes = semblance_picks + well_velocities
-        all_vels: list[float] = [
-            float(p.get("velocity_m_s", 2000.0)) for p in all_nodes if "velocity_m_s" in p
-        ] or [2000.0]
-
-        if interpolation_method == "idw" and all_nodes:
-            inline_vals = [float(n.get("inline", 0)) for n in all_nodes if "velocity_m_s" in n]
-            xline_vals = [float(n.get("xline", 0)) for n in all_nodes if "velocity_m_s" in n]
-            q_inline = float(np.mean(inline_vals)) if inline_vals else 0.0
-            q_xline = float(np.mean(xline_vals)) if xline_vals else 0.0
-            interpolated_vel = VelocityModelBuilder._idw_interpolate(all_nodes, q_inline, q_xline)
-        else:
-            interpolated_vel = float(np.mean(all_vels))
-
+        for node in all_nodes:
+            for key in ("velocity_m_s", "inline", "xline"):
+                if key not in node:
+                    raise ValueError(
+                        f"VelocityModelBuilder: required field {key!r} missing from a velocity node"
+                    )
+        if not all_nodes:
+            raise ValueError("VelocityModelBuilder: at least one velocity node is required")
+        all_vels: list[float] = [float(n["velocity_m_s"]) for n in all_nodes]
+        q_inline = float(np.mean([float(n["inline"]) for n in all_nodes]))
+        q_xline = float(np.mean([float(n["xline"]) for n in all_nodes]))
+        interpolated_vel = VelocityModelBuilder._idw_interpolate(all_nodes, q_inline, q_xline)
         return {
             "velocity_model": {
                 "nodes": len(all_nodes),

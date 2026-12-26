@@ -50,7 +50,8 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="fsr"),
             )
         result = await t.run(RunRequest())
-        split = result.outputs["fsr"]
-        self.assertIsInstance(split, SplitManifest)
-        self.assertIn("f1", split.train.feature_names)
-        self.assertIn("f2", split.train.feature_names)
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert (
+            "FeatureStoreReaderKnot: " in messages and "no synthetic result is produced" in messages
+        )

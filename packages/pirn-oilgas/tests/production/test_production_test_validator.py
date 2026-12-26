@@ -34,12 +34,12 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 max_water_rate_bwpd=500.0,
             )
 
-    async def test_returns_input_series(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(
-            series=_SERIES,
-            max_oil_rate_bopd=10000.0,
-            max_gas_rate_mscfd=20000.0,
-            max_water_rate_bwpd=5000.0,
-        )
-        assert isinstance(out, ScadaTimeSeries)
+        with self.assertRaisesRegex(NotImplementedError, "ProductionTestValidator"):
+            await knot.process(
+                series=_SERIES,
+                max_oil_rate_bopd=10000.0,
+                max_gas_rate_mscfd=20000.0,
+                max_water_rate_bwpd=5000.0,
+            )

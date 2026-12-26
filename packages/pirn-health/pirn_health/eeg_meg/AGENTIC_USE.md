@@ -6,26 +6,28 @@ Most EEG/MEG knots take a `HealthSignalPayload` (`pirn_health.types.health_signa
 
 The typical processing chain is: notch filter (line noise) → bandpass filter → artifact removal → epoch extraction or frequency analysis.
 
+`ArtifactRemover`, `EEGMontageApplier` and `SourceLocalizer` are not implemented yet: they validate their inputs and then raise `NotImplementedError`. `ConnectivityAnalyzer` implements `plv` only, `TimeFrequencyDecomposer` implements `morlet` only, and `PowerSpectrumEstimator` implements `welch` only; the other `method` values raise `NotImplementedError` rather than running a different algorithm. `CoherenceAnalyzer` takes channel names of the form `ch<index>` and raises `ValueError` for any other name.
+
 Computation uses SciPy and scikit-learn (the `health` extra). Knots validate their inputs and raise `TypeError`/`ValueError` with descriptive messages on a wrong payload type, non-positive frequency, or invalid method name.
 
 ## Source map
 
 ```
 pirn_health/eeg_meg/
-├── artifact_remover.py           ArtifactRemover         — ICA (FastICA) decomposition and reconstruction of the signal
+├── artifact_remover.py           ArtifactRemover         — ICA (FastICA) decomposition and reconstruction of the signal **(not implemented: raises `NotImplementedError`)**
 ├── coherence_analyzer.py         CoherenceAnalyzer       — magnitude-squared coherence between channel pairs over a band
 ├── connectivity_analyzer.py      ConnectivityAnalyzer    — pairwise phase-locking value between channels
 ├── eeg_bandpass_filter.py        EegBandpassFilter       — zero-phase Butterworth bandpass filter
 ├── eeg_ica_decomposer.py         EEGICADecomposer        — ICA mixing/unmixing matrices and component variances
-├── eeg_montage_applier.py        EEGMontageApplier       — re-reference, drop channels, set channel positions
+├── eeg_montage_applier.py        EEGMontageApplier       — re-reference, drop channels, set channel positions **(not implemented: raises `NotImplementedError`)**
 ├── eeg_notch_filter.py           EegNotchFilter          — notch filter for line-noise removal (50/60 Hz)
 ├── epoch_extractor.py            EpochExtractor          — event-locked epochs as a tuple of payloads
 ├── evoked_response_averager.py   EvokedResponseAverager  — averages epochs into an evoked response
 ├── meg_beamformer.py             MEGBeamformer           — LCMV beamformer for a given steering vector
 ├── power_spectrum_estimator.py   PowerSpectrumEstimator  — Welch PSD integrated into delta/theta/alpha/beta/gamma band power
 ├── seizure_detector.py           SeizureDetector         — RMS-threshold seizure interval detection
-├── sleep_stage_classifier.py     SleepStageClassifier    — 30 s epoch sleep staging (W, N1, N2, N3, REM)
-├── source_localizer.py           SourceLocalizer         — minimum-norm-style source activation estimates
+├── sleep_stage_classifier.py     SleepStageClassifier    — 30 s epoch sleep staging by band-power thresholds (W, N1, N2, N3; no REM)
+├── source_localizer.py           SourceLocalizer         — minimum-norm-style source activation estimates **(not implemented: raises `NotImplementedError`)**
 └── time_frequency_decomposer.py  TimeFrequencyDecomposer — Morlet wavelet power per frequency
 ```
 
@@ -103,9 +105,9 @@ band_power = result.outputs["band_power"]
 ## Constraints and gotchas
 
 - `PowerSpectrumEstimator` computes band power on the first channel only (or the mono signal).
-- `ArtifactRemover` reconstructs the signal from all components; it does not identify or drop artifact components (that requires expert labels).
+- `ArtifactRemover` raises `NotImplementedError`: real artifact removal needs component identification and exclusion (for example MNE ICA).
 - `SleepStageClassifier` only accepts `epoch_duration_sec=30` and uses heuristic band-power thresholds.
-- `MEGBeamformer` requires the `steering_vector` length to match the channel count; `SourceLocalizer` does not take a forward model and returns a simplified minimum-norm estimate per source label.
+- `MEGBeamformer` requires the `steering_vector` length to match the channel count; `SourceLocalizer` raises `NotImplementedError` (it needs a forward model and an inverse method).
 - `EvokedResponseAverager` takes the tuple of payloads returned by `EpochExtractor`; `CoherenceAnalyzer`, `ConnectivityAnalyzer`, and `TimeFrequencyDecomposer` take a single `HealthSignalPayload`.
 - Install: `pip install "pirn-health[health]"`
 

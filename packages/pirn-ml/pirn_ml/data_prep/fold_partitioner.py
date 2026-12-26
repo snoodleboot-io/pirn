@@ -108,7 +108,7 @@ class FoldPartitioner:
     ) -> DatasetManifest:
         # Positions are relative to the source; a source that is itself a
         # partition maps them back onto its own row_indices.
-        source_rows = tuple(source.row_indices[row] for row in rows) if source.row_indices else rows
+        source_rows = source.row_indices.compose(rows)
         return DatasetManifest(
             name=f"{source.name}:fold{fold_index}:{partition}",
             feature_names=source.feature_names,

@@ -1,32 +1,24 @@
 """``GATKCaller`` — GATK HaplotypeCaller variant caller.
 
-Production version invokes the GATK CLI in safe mode; this stub
-validates inputs and returns a VCF path.
+Runs ``gatk HaplotypeCaller`` (``-I``, ``-R``, ``-O``) through a subprocess
+and writes the calls to ``output_vcf_path``. Requires the ``gatk``
+executable on ``PATH``; a non-zero exit status raises ``RuntimeError``.
 
 Algorithm:
     1. Receive bam_path, reference_path, and output_vcf_path strings.
     2. Validate that all paths are non-empty strings.
-    3. Run GATK HaplotypeCaller in GVCF mode against the reference.
-    4. Genotype the GVCF to produce a final VCF at output_vcf_path.
-    5. Return the output VCF path.
-
+    3. Run gatk HaplotypeCaller on the BAM against the reference.
+    4. Return the output VCF path.
 
 References:
     - GATK: https://gatk.broadinstitute.org/
     - McKenna et al. (2010) The Genome Analysis Toolkit.
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 import asyncio
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -34,8 +26,6 @@ from pirn.core.knot_config import KnotConfig
 
 class GATKCaller(Knot):
     """Call variants with GATK HaplotypeCaller and return the VCF path."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,

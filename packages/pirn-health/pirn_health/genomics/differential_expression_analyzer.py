@@ -1,14 +1,17 @@
 """``DifferentialExpressionAnalyzer`` — case/control DE analysis.
 
-Production version wraps DESeq2 / edgeR / limma-voom (R) or PyDESeq2.
-This stub returns an empty mapping ``gene_id -> {log2fc, pvalue, padj}``.
+Computes per-gene log2 fold change, a Welch t-test p-value and a
+Benjamini-Hochberg adjusted p-value from per-sample count mappings. It is a
+t-test pipeline, not a DESeq2 / edgeR / limma-voom model: counts are not
+library-size normalised and no negative-binomial model is fitted. Requires
+scipy (``health`` extra).
 
 Algorithm:
     1. Receive case_counts, control_counts Mappings, and gene_ids sequence.
-    2. Validate types.
-    3. Normalize count matrices (TMM/RLE normalization).
-    4. Fit a negative binomial GLM per gene.
-    5. Compute Wald test statistics and adjust p-values (BH).
+    2. Validate types, and that every gene has at least two samples in each group.
+    3. Compute log2 fold change of the case/control mean counts.
+    4. Run a Welch t-test per gene.
+    5. Adjust the p-values with Benjamini-Hochberg.
 
 Math:
     $$\\log_2 FC_g = \\log_2\\!\\left(\\frac{\\mu_{g,\\text{case}}}{\\mu_{g,\\text{control}}}\\right)$$
@@ -16,20 +19,13 @@ Math:
 References:
     - Love et al. (2014) Moderated estimation of fold change and dispersion (DESeq2).
     - PyDESeq2: https://pydeseq2.readthedocs.io/
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar
+from typing import Any
 
 import numpy as np
 from pirn.core.knot import Knot
@@ -39,8 +35,6 @@ from pirn.core.optional_dependency import OptionalDependency
 
 class DifferentialExpressionAnalyzer(Knot):
     """Run differential-expression analysis between case and control groups."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -78,6 +72,7 @@ class DifferentialExpressionAnalyzer(Knot):
 
         Raises:
             TypeError: If case_counts or control_counts are not Mappings or gene_ids is not list/tuple of strings.
+            ValueError: If a gene has fewer than two samples in either group.
         """
         if not isinstance(case_counts, Mapping):
             raise TypeError("DifferentialExpressionAnalyzer: case_counts must be Mapping")
@@ -98,7 +93,11 @@ class DifferentialExpressionAnalyzer(Knot):
         control_counts: dict[str, Mapping[str, float]],
         gene_ids: list[str],
     ) -> dict[str, dict[str, float]]:
-        """Compute log2FC, Welch t-test p-value, and BH-adjusted p-value per gene."""
+        """Compute log2FC, Welch t-test p-value, and BH-adjusted p-value per gene.
+
+        Raises:
+            ValueError: If a gene has fewer than two samples in either group.
+        """
         stats = OptionalDependency.require("scipy.stats", extra="health", package="pirn-health")
         log2fcs: list[float] = []
         pvalues: list[float] = []
@@ -107,19 +106,21 @@ class DifferentialExpressionAnalyzer(Knot):
             case_vals = np.array([s[gid] for s in case_counts.values() if gid in s], dtype=float)
             ctrl_vals = np.array([s[gid] for s in control_counts.values() if gid in s], dtype=float)
 
-            mean_case = float(np.mean(case_vals)) if len(case_vals) > 0 else 0.0
-            mean_ctrl = float(np.mean(ctrl_vals)) if len(ctrl_vals) > 0 else 0.0
+            if len(case_vals) < 2 or len(ctrl_vals) < 2:
+                raise ValueError(
+                    f"DifferentialExpressionAnalyzer: gene {gid!r} needs at least two samples "
+                    f"in each group (case={len(case_vals)}, control={len(ctrl_vals)})"
+                )
+            mean_case = float(np.mean(case_vals))
+            mean_ctrl = float(np.mean(ctrl_vals))
             log2fc = np.log2(max(mean_case, 1e-10) / max(mean_ctrl, 1e-10))
             log2fcs.append(float(log2fc))
 
-            if len(case_vals) < 2 or len(ctrl_vals) < 2:
-                pvalues.append(1.0)
-            else:
-                raw_pvalue: float = stats.ttest_ind(case_vals, ctrl_vals, equal_var=False).pvalue
-                pval = float(raw_pvalue)
-                if np.isnan(pval):
-                    pval = 1.0
-                pvalues.append(pval)
+            raw_pvalue: float = stats.ttest_ind(case_vals, ctrl_vals, equal_var=False).pvalue
+            pval = float(raw_pvalue)
+            if np.isnan(pval):
+                pval = 1.0
+            pvalues.append(pval)
 
         gene_count = len(gene_ids)
         if gene_count == 0:

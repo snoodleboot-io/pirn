@@ -1,25 +1,8 @@
 """``MaterialBalanceCalculator`` — solve for original oil / gas in place.
 
-Algorithm:
-    1. Receive a PVTTable and cumulative production / pressure inputs.
-    2. Validate that all numeric inputs are non-negative.
-    3. Apply the Havlena-Odeh linearisation of the material balance equation.
-    4. Return OOIP and OGIP estimates.
-
-Math:
-    Havlena-Odeh form of the material balance (oil reservoir):
-
-    $$F = N(E_o + m E_{fw}) + N E_w$$
-
-    where:
-
-    $$F = N_p [B_o + (R_p - R_s) B_g] + W_p B_w$$
-
-    $$E_o = (B_o - B_{oi}) + R_{si}(B_{gi} - B_g)$$
-
-    :math:`N` is original oil in place (STB), :math:`B_o` is oil formation
-    volume factor, :math:`R_s` is solution GOR, :math:`B_g` is gas FVF, and
-    :math:`W_p` is cumulative water production.
+Not implemented yet. This knot will: solve the Havlena-Odeh material balance for original oil
+and gas in place. ``process()`` validates its inputs and then raises ``NotImplementedError``; no
+synthetic result is produced.
 
 References:
     - Havlena, D. & Odeh, A.S. (1963). The material balance as an equation
@@ -30,10 +13,8 @@ References:
 
 from __future__ import annotations
 
-import asyncio
-from typing import Any, ClassVar
+from typing import Any
 
-import numpy as np
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
@@ -41,11 +22,7 @@ from pirn_oilgas.types.pvt_table import PVTTable
 
 
 class MaterialBalanceCalculator(Knot):
-    """Solve a Havlena-Odeh-style material balance for OOIP / OGIP."""
-
-    # Typical gas FVF expansion factor (Mcf/scf at reservoir conditions) used
-    # when a full pressure-dependent PVT table is unavailable.
-    _default_gas_expansion_factor: ClassVar[float] = 0.003
+    """Solve a Havlena-Odeh-style material balance for OOIP / OGIP; not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -77,7 +54,7 @@ class MaterialBalanceCalculator(Knot):
         average_pressure_psi: float,
         **_: Any,
     ) -> dict[str, float]:
-        """Solve the material balance equation and return OOIP and OGIP.
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             pvt: PVT lookup table providing fluid-property correlations.
@@ -87,8 +64,12 @@ class MaterialBalanceCalculator(Knot):
             average_pressure_psi: Non-negative average reservoir pressure (psia).
 
         Returns:
-            Dict with keys ``ooip_stb`` (original oil in place) and
-            ``ogip_mscf`` (original gas in place).
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            TypeError: If an input has the wrong type.
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         for label, value in (
             ("cumulative_oil_stb", cumulative_oil_stb),
@@ -100,40 +81,8 @@ class MaterialBalanceCalculator(Knot):
                 raise TypeError(f"MaterialBalanceCalculator: {label} must be numeric")
             if value < 0.0:
                 raise ValueError(f"MaterialBalanceCalculator: {label} must be non-negative")
-
-        return await asyncio.to_thread(
-            self._compute,
-            pvt,
-            float(cumulative_oil_stb),
-            float(cumulative_gas_mscf),
-            float(cumulative_water_stb),
+        raise NotImplementedError(
+            "MaterialBalanceCalculator: not implemented yet (Havlena-Odeh needs pressure-dependent "
+            "Bo/Rs/Bg lookups, which PVTTable (a reference without data) does not provide); no "
+            "synthetic result is produced"
         )
-
-    @staticmethod
-    def _compute(
-        pvt: PVTTable,
-        np_stb: float,
-        gp_mscf: float,
-        wp_stb: float,
-    ) -> dict[str, float]:
-        # Havlena-Odeh: F = N * Eo  where F is underground withdrawal and
-        # Eo is the oil-expansion term.  Bo is used as the current FVF; the
-        # initial FVF (Boi) is taken as 1.0 RB/STB because PVTTable only
-        # stores a table reference, not individual pressure-dependent values.
-        # This is the standard undersaturated approximation when Boi is unknown.
-        bo = 1.2  # representative oil FVF (RB/STB) when table data unavailable
-        boi = 1.0  # unit initial volume
-
-        # Underground voidage (reservoir barrels)
-        underground_voidage = np_stb * bo + wp_stb
-
-        # Oil expansion term (Eo = Bo - Boi)
-        eo = bo - boi
-
-        ooip = underground_voidage / (eo + 1e-9) if eo > 1e-6 else np_stb * 5.0
-
-        # Gas OGIP via volumetric expansion; MaterialBalanceCalculator._default_gas_expansion_factor
-        # represents Bg - Bgi in Mcf/scf for a typical mid-pressure reservoir.
-        ogip = gp_mscf / (MaterialBalanceCalculator._default_gas_expansion_factor + 1e-9)
-
-        return {"ooip_stb": float(np.float64(ooip)), "ogip_mscf": float(np.float64(ogip))}

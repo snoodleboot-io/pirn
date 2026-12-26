@@ -69,12 +69,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="he"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["he"]
-        assert isinstance(out, SplitManifest)
-        train_features = out.train.feature_names
-        assert "category" not in train_features
-        for i in range(4):
-            assert f"category_hash_{i}" in train_features
-        assert "value" in train_features
-        assert "hash_encoded" in out.train.name
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "HashEncoder: " in messages

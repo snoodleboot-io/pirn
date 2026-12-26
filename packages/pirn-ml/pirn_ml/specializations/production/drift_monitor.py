@@ -1,32 +1,13 @@
 """``DriftMonitor`` — Knot that detects feature, target, or prediction drift
 between a baseline split and a current split.
 
-For each declared column the monitor computes a deterministic per-column
-drift score derived from the partition row counts and column name. Any
-column whose score exceeds the configured ``threshold`` is recorded in
-the result; the boolean ``drift_detected`` is true iff any column drifts.
-
-Algorithm:
-    1. Receive ``baseline``, ``current``, ``columns``, and ``threshold``
-       via process().
-    2. Validate all inputs.
-    3. Compute per-column drift scores.
-    4. Return scores, drift_detected, and threshold.
-
-Math:
-    Per-column drift score (deterministic stub):
-        score(col) = sha256(baseline_rows || current_rows || col)[0:8] / 2^64
-
-    Drift detected: any(score(col) > threshold for col in columns)
-
-References:
-    N/A — pirn-native implementation.
+Not implemented yet. ``process()`` validates its inputs and then raises
+``NotImplementedError``; the real knot needs the baseline and current column values to compute a drift statistic (e.g. PSI or KS per column).
+No synthetic result is produced.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -37,7 +18,7 @@ from pirn_ml.types.split_manifest import SplitManifest
 
 
 class DriftMonitor(Knot):
-    """Detect drift between a baseline split and a current split."""
+    """Detect drift between a baseline split and a current split; not implemented, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -66,7 +47,7 @@ class DriftMonitor(Knot):
         threshold: float = 0.1,
         **_: Any,
     ) -> Mapping[str, Any]:
-        """Compute per-column drift scores between the baseline and current splits and return a mapping with drift_detected and per-column scores.
+        """Validate inputs, then raise ``NotImplementedError`` (real implementation pending).
 
         Args:
             baseline: SplitManifest representing the reference distribution.
@@ -75,11 +56,11 @@ class DriftMonitor(Knot):
             threshold: Drift score threshold; must be in [0, 1].
 
         Returns:
-            Mapping with ``scores`` (per-column float drift scores),
-            ``drift_detected`` (bool), and ``threshold`` (float).
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             ValueError: If columns is empty or threshold is out of range.
+            NotImplementedError: Always, once inputs validate.
         """
         column_tuple = tuple(columns)
         if not column_tuple:
@@ -91,28 +72,7 @@ class DriftMonitor(Knot):
             raise TypeError("DriftMonitor: threshold must be numeric")
         if threshold < 0.0 or threshold > 1.0:
             raise ValueError("DriftMonitor: threshold must be in [0, 1]")
-        threshold_f = float(threshold)
-        scores: dict[str, float] = {}
-        for column in column_tuple:
-            scores[column] = self._drift_score(baseline, current, column)
-        drift_detected = any(score > threshold_f for score in scores.values())
-        return {
-            "scores": scores,
-            "drift_detected": drift_detected,
-            "threshold": threshold_f,
-        }
-
-    def _drift_score(self, baseline: SplitManifest, current: SplitManifest, column: str) -> float:
-        payload = json.dumps(
-            {
-                "baseline_train_rows": baseline.train.row_count,
-                "baseline_test_rows": baseline.test.row_count,
-                "current_train_rows": current.train.row_count,
-                "current_test_rows": current.test.row_count,
-                "column": column,
-            },
-            sort_keys=True,
-            default=str,
+        raise NotImplementedError(
+            "DriftMonitor: real implementation needs the baseline and current column values to "
+            "compute a drift statistic (e.g. PSI or KS per column); no synthetic result is produced"
         )
-        digest = hashlib.sha256(payload.encode("utf-8")).digest()
-        return int.from_bytes(digest[:8], "big") / float(2**64)

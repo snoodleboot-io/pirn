@@ -2,24 +2,13 @@
 predictions and alerts when they deviate beyond a configurable sigma
 threshold.
 
-Algorithm:
-    1. Receive ``model``, ``baseline``, ``current``, and
-       ``sigma_threshold`` via process().
-    2. Validate all inputs.
-    3. Compute deterministic baseline and current prediction statistics.
-    4. Return z_score and alert flag.
-
-Math:
-    z = |current_mean - baseline_mean| / baseline_std
-
-References:
-    N/A — pirn-native implementation.
+Not implemented yet. ``process()`` validates its inputs and then raises
+``NotImplementedError``; the real knot needs the model predictions on the baseline and current windows to compute rolling mean and std.
+No synthetic result is produced.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -31,7 +20,7 @@ from pirn_ml.types.split_manifest import SplitManifest
 
 
 class PredictionDriftMonitor(Knot):
-    """Track rolling prediction statistics and alert on sigma-threshold deviations."""
+    """Track rolling prediction statistics and alert on sigma-threshold deviations; not implemented, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -60,7 +49,7 @@ class PredictionDriftMonitor(Knot):
         sigma_threshold: float = 3.0,
         **_: Any,
     ) -> Mapping[str, Any]:
-        """Compare rolling prediction statistics between baseline and current windows and alert on deviations.
+        """Validate inputs, then raise ``NotImplementedError`` (real implementation pending).
 
         Args:
             model: ModelManifest whose predictions are being monitored.
@@ -69,42 +58,15 @@ class PredictionDriftMonitor(Knot):
             sigma_threshold: Number of standard deviations for the alert threshold; must be > 0.
 
         Returns:
-            Mapping with ``baseline_mean``, ``baseline_std``, ``current_mean``,
-            ``current_std``, ``z_score`` (float), ``alert`` (bool),
-            and ``sigma_threshold`` (float).
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             ValueError: If sigma_threshold is not positive.
+            NotImplementedError: Always, once inputs validate.
         """
         if not isinstance(sigma_threshold, (int, float)) or sigma_threshold <= 0.0:
             raise ValueError("PredictionDriftMonitor: sigma_threshold must be a positive number")
-        sigma_f = float(sigma_threshold)
-        baseline_mean = self._stat(model, baseline, "mean")
-        baseline_std = max(1e-9, self._stat(model, baseline, "std"))
-        current_mean = self._stat(model, current, "mean")
-        current_std = self._stat(model, current, "std")
-        z_score = abs(current_mean - baseline_mean) / baseline_std
-        alert = z_score > sigma_f
-        return {
-            "baseline_mean": baseline_mean,
-            "baseline_std": baseline_std,
-            "current_mean": current_mean,
-            "current_std": current_std,
-            "z_score": z_score,
-            "alert": alert,
-            "sigma_threshold": sigma_f,
-        }
-
-    def _stat(self, model: ModelManifest, split: SplitManifest, stat: str) -> float:
-        payload = json.dumps(
-            {
-                "model_id": model.model_id,
-                "split_name": split.train.name,
-                "row_count": split.train.row_count,
-                "stat": stat,
-            },
-            sort_keys=True,
-            default=str,
+        raise NotImplementedError(
+            "PredictionDriftMonitor: real implementation needs the model predictions on the baseline "
+            "and current windows to compute rolling mean and std; no synthetic result is produced"
         )
-        digest = hashlib.sha256(payload.encode("utf-8")).digest()
-        return int.from_bytes(digest[:8], "big") / float(2**64)

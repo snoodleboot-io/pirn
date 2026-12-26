@@ -24,16 +24,22 @@ class ClaimSupport(AgentResult[ClaimSupportFrame, tuple[Mapping[str, Any], ...]]
     ``data``.
     """
 
-    def __init__(self, claim: str, hits: Sequence[Mapping[str, Any]]) -> None:
+    def __init__(self, claim: str, hits: Sequence[Mapping[str, Any]], *, supported: bool) -> None:
         """Build the result from the claim and the hits its search returned.
 
         Args:
             claim: The claim that was searched for.
-            hits: The hits the store returned; ``supported`` and ``hit_count``
-                are derived from them.
+            hits: The hits the store returned; ``hit_count`` is derived from them.
+            supported: The verdict, from the caller that judged the hits' relevance
+                (``ClaimVerification`` compares the top hit's score to ``min_score``).
+                Having hits is not support, so there is no default.
         """
         evidence = tuple(hits)
-        frame = ClaimSupportFrame(claim=claim, supported=bool(evidence), hit_count=len(evidence))
+        frame = ClaimSupportFrame(
+            claim=claim,
+            supported=supported,
+            hit_count=len(evidence),
+        )
         super().__init__(metadata=frame, data=evidence)
 
     def _pirn_audit_dict(self) -> dict[str, Any]:

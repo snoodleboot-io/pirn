@@ -47,3 +47,11 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         out = await _KNOT.process(signal=_SIGNAL, frequencies_hz=[8.0, 12.0], method="morlet")
         assert isinstance(out, Mapping)
         assert 8.0 in out
+
+
+class TestUnimplementedMethods(unittest.IsolatedAsyncioTestCase):
+    async def test_other_methods_raise_not_implemented(self) -> None:
+        for method in ("multitaper", "stockwell"):
+            with self.subTest(method=method):
+                with self.assertRaisesRegex(NotImplementedError, "TimeFrequencyDecomposer"):
+                    await _KNOT.process(signal=_SIGNAL, frequencies_hz=[10.0], method=method)

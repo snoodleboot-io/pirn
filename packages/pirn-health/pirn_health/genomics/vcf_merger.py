@@ -1,34 +1,26 @@
 """``VCFMerger`` — merge per-sample VCFs into a cohort VCF.
 
-Production version uses ``bcftools merge`` or ``pysam`` to align
-sites across samples; this stub validates inputs and returns the
-target output path.
+Runs ``bcftools merge`` through a subprocess and writes the cohort VCF to
+``output_vcf_path``. Requires the ``bcftools`` executable on ``PATH``; a
+non-zero exit status raises ``RuntimeError``.
 
 Algorithm:
     1. Receive vcf_paths sequence and output_vcf_path string.
     2. Validate vcf_paths is a non-empty list/tuple of non-empty strings.
     3. Validate output_vcf_path is a non-empty string.
-    4. Merge per-sample VCF records by genomic position across all input files.
+    4. Run bcftools merge over the input VCFs.
     5. Return the path to the merged cohort VCF.
-
 
 References:
     - bcftools merge: https://samtools.github.io/bcftools/bcftools.html#merge
     - VCF specification: https://samtools.github.io/hts-specs/VCFv4.3.pdf
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Sequence
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -36,8 +28,6 @@ from pirn.core.knot_config import KnotConfig
 
 class VCFMerger(Knot):
     """Merge multiple VCF paths into a single cohort VCF."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,

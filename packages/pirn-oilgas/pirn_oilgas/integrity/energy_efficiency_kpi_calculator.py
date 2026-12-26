@@ -24,7 +24,7 @@ References:
 from __future__ import annotations
 
 import asyncio
-from typing import Any, ClassVar
+from typing import Any
 
 import numpy as np
 from pirn.core.knot import Knot
@@ -36,20 +36,19 @@ from pirn_oilgas.types.scada_payload import ScadaPayload
 class EnergyEfficiencyKpiCalculator(Knot):
     """Compute kWh / boe and similar energy-per-production efficiency KPIs."""
 
-    # IOGP 2019e baseline for onshore oil production facilities (kWh per boe).
-    _baseline_kwh_per_boe: ClassVar[float] = 25.0
-
     def __init__(
         self,
         *,
         energy_consumption: Knot,
         production: Knot,
+        baseline_kwh_per_boe: Knot | float,
         _config: KnotConfig,
         **kwargs: Any,
     ) -> None:
         super().__init__(
             energy_consumption=energy_consumption,
             production=production,
+            baseline_kwh_per_boe=baseline_kwh_per_boe,
             _config=_config,
             **kwargs,
         )
@@ -58,6 +57,7 @@ class EnergyEfficiencyKpiCalculator(Knot):
         self,
         energy_consumption: ScadaPayload,
         production: ScadaPayload,
+        baseline_kwh_per_boe: float,
         **_: Any,
     ) -> dict[str, float]:
         """Compute kWh/boe and energy intensity index from the energy and production time series and return the KPI dict.
@@ -67,10 +67,21 @@ class EnergyEfficiencyKpiCalculator(Knot):
                 (kWh) aligned to the production period.
             production: ScadaPayload of hydrocarbon production volumes (boe)
                 over the same period.
+            baseline_kwh_per_boe: Positive reference intensity (kWh per boe) that the
+                index is normalised by, for example a company or IOGP benchmark.
+                There is no default.
 
         Returns:
             Dict with ``kwh_per_boe`` and ``energy_intensity_index`` KPI values.
+
+        Raises:
+            TypeError: If a payload is not a ScadaPayload or the baseline is not numeric.
+            ValueError: If the baseline is not positive or total production is not positive.
         """
+        if not isinstance(baseline_kwh_per_boe, (int, float)):
+            raise TypeError("EnergyEfficiencyKpiCalculator: baseline_kwh_per_boe must be numeric")
+        if baseline_kwh_per_boe <= 0.0:
+            raise ValueError("EnergyEfficiencyKpiCalculator: baseline_kwh_per_boe must be positive")
         if not isinstance(energy_consumption, ScadaPayload):
             raise TypeError(
                 "EnergyEfficiencyKpiCalculator: energy_consumption must be a ScadaPayload"
@@ -82,10 +93,13 @@ class EnergyEfficiencyKpiCalculator(Knot):
             self._compute,
             energy_consumption,
             production,
+            float(baseline_kwh_per_boe),
         )
 
     @staticmethod
-    def _compute(energy_consumption: ScadaPayload, production: ScadaPayload) -> dict[str, float]:
+    def _compute(
+        energy_consumption: ScadaPayload, production: ScadaPayload, baseline: float
+    ) -> dict[str, float]:
         aligned_count = min(len(energy_consumption.data), len(production.data))
 
         # Sample values are instantaneous readings (kW and bbl/day respectively);
@@ -96,8 +110,10 @@ class EnergyEfficiencyKpiCalculator(Knot):
         total_kwh = float(np.sum(energy_consumption.data[:aligned_count]) * e_interval_hr)
         total_boe = float(np.sum(production.data[:aligned_count]) * p_interval_day)
 
-        kwh_per_boe = total_kwh / (total_boe + 1e-9)
-        eii = kwh_per_boe / EnergyEfficiencyKpiCalculator._baseline_kwh_per_boe
+        if total_boe <= 0.0:
+            raise ValueError("EnergyEfficiencyKpiCalculator: total production must be positive")
+        kwh_per_boe = total_kwh / total_boe
+        eii = kwh_per_boe / baseline
 
         return {
             "kwh_per_boe": float(kwh_per_boe),

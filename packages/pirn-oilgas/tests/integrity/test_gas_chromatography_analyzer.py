@@ -54,6 +54,52 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
     async def test_returns_mole_fractions(self) -> None:
         knot = self._make_knot()
         out = await knot.process(gc_report=_GC_REPORT, normalize_fractions=True)
-        assert "mole_fractions" in out
-        assert "gross_heating_value_btu_scf" in out
-        assert "specific_gravity" in out
+        assert abs(out["mole_fractions"]["methane"] - 0.9) < 1e-9
+        assert abs(out["mole_fractions"]["ethane"] - 0.1) < 1e-9
+
+    async def test_heating_value_and_gravity_from_gpa_2145_properties(self) -> None:
+        knot = self._make_knot()
+        out = await knot.process(gc_report=_GC_REPORT, normalize_fractions=True)
+        assert abs(out["gross_heating_value_btu_scf"] - (0.9 * 1010.0 + 0.1 * 1769.6)) < 1e-9
+        assert abs(out["specific_gravity"] - (0.9 * 16.043 + 0.1 * 30.070) / 28.9625) < 1e-9
+
+    async def test_inert_components_add_no_heating_value(self) -> None:
+        knot = self._make_knot()
+        report: dict[str, Any] = {
+            "components": [
+                {"name": "Methane", "area_percent": 50.0},
+                {"name": "nitrogen", "area_percent": 50.0},
+            ],
+            "total_area": 100.0,
+        }
+        out = await knot.process(gc_report=report, normalize_fractions=True)
+        assert abs(out["gross_heating_value_btu_scf"] - 505.0) < 1e-9
+
+    async def test_unnormalised_fractions_keep_percent_scale(self) -> None:
+        knot = self._make_knot()
+        out = await knot.process(gc_report=_GC_REPORT, normalize_fractions=False)
+        assert abs(out["mole_fractions"]["methane"] - 90.0) < 1e-9
+
+    async def test_rejects_unknown_component(self) -> None:
+        knot = self._make_knot()
+        report: dict[str, Any] = {
+            "components": [{"name": "unobtainium", "area_percent": 100.0}],
+            "total_area": 100.0,
+        }
+        with self.assertRaisesRegex(ValueError, "unknown component"):
+            await knot.process(gc_report=report, normalize_fractions=True)
+
+    async def test_rejects_non_positive_total_area(self) -> None:
+        knot = self._make_knot()
+        with self.assertRaisesRegex(ValueError, "total_area"):
+            await knot.process(
+                gc_report={"components": _GC_REPORT["components"], "total_area": 0.0},
+                normalize_fractions=True,
+            )
+
+    async def test_rejects_empty_components(self) -> None:
+        knot = self._make_knot()
+        with self.assertRaisesRegex(ValueError, "components"):
+            await knot.process(
+                gc_report={"components": [], "total_area": 100.0}, normalize_fractions=True
+            )

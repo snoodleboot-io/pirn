@@ -1,48 +1,33 @@
-"""``MultiOmicsIntegrator`` — integrate RNA + DNA + epigenomic features.
+"""``MultiOmicsFeatureMerger`` — merge RNA + DNA + epigenomic feature mappings per sample.
 
-Production version uses MOFA / DIABLO / iCluster; this stub validates
-inputs and returns an empty mapping ``sample_id -> {feature -> value}``.
+Merges per-sample RNA, DNA and epigenomic feature mappings into one mapping
+per sample, prefixing feature names with ``rna_``, ``dna_`` and ``epi_``. It
+performs no latent-factor integration (MOFA / DIABLO / iCluster).
 
 Algorithm:
     1. Receive rna_features, dna_features, epi_features Mappings.
     2. Validate that all three are Mappings.
     3. Union sample IDs across all three feature layers.
-    4. Apply multi-omics factor analysis to derive latent representations.
-    5. Return per-sample integrated feature mapping.
-
-Math:
-    MOFA latent factor model (simplified):
-
-    $$X^{(m)} \\approx Z W^{(m)\\top}$$
-
-    where $Z$ are shared latent factors and $W^{(m)}$ are view-specific weights.
+    4. Merge each sample's features under the rna_ / dna_ / epi_ prefixes.
+    5. Return the per-sample merged feature mapping.
 
 References:
     - Argelaguet et al. (2018) Multi-Omics Factor Analysis (MOFA).
     - DIABLO: https://www.bioconductor.org/packages/mixOmics/
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 
-class MultiOmicsIntegrator(Knot):
+class MultiOmicsFeatureMerger(Knot):
     """Integrate RNA / DNA / epigenomic feature mappings."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -87,7 +72,7 @@ class MultiOmicsIntegrator(Knot):
             ("epi_features", epi_features),
         ):
             if not isinstance(value, Mapping):
-                raise TypeError(f"MultiOmicsIntegrator: {label} must be a Mapping")
+                raise TypeError(f"MultiOmicsFeatureMerger: {label} must be a Mapping")
         return await asyncio.to_thread(
             self._integrate, dict(rna_features), dict(dna_features), dict(epi_features)
         )

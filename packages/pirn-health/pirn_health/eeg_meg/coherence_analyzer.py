@@ -71,7 +71,9 @@ class CoherenceAnalyzer(Knot):
 
         Raises:
             TypeError: If signal is not HealthSignalPayload, channel_pairs is not list/tuple, or pairs are invalid.
-            ValueError: If band limits are non-positive or band_low_hz >= band_high_hz.
+            ValueError: If band limits are non-positive or band_low_hz >= band_high_hz, a
+                channel name is not ``ch<index>`` or is out of range, or no frequency bin
+                falls inside the band.
         """
         if not isinstance(signal, HealthSignalPayload):
             raise TypeError("CoherenceAnalyzer: signal must be a HealthSignalPayload")
@@ -110,17 +112,22 @@ class CoherenceAnalyzer(Knot):
         cxy: np.ndarray
         freqs, cxy = signal.coherence(channel_x, channel_y, fs=fs)
         mask = (freqs >= low) & (freqs <= high)
-        return float(np.mean(cxy[mask])) if mask.any() else 0.0
+        if not mask.any():
+            raise ValueError(
+                f"CoherenceAnalyzer: no frequency bins fall inside {low}-{high} Hz at {fs} Hz"
+            )
+        return float(np.mean(cxy[mask]))
 
     @staticmethod
     def _channel_index(name: str, n_channels: int) -> int:
-        if name.startswith("ch"):
-            try:
-                idx = int(name[2:])
-                return idx if 0 <= idx < n_channels else 0
-            except ValueError:
-                return 0
-        return 0
+        if not name.startswith("ch") or not name[2:].isdigit():
+            raise ValueError(f"CoherenceAnalyzer: channel name {name!r} must look like 'ch<index>'")
+        idx = int(name[2:])
+        if idx >= n_channels:
+            raise ValueError(
+                f"CoherenceAnalyzer: channel {name!r} is out of range for {n_channels} channels"
+            )
+        return idx
 
     @staticmethod
     def _compute_coherence(

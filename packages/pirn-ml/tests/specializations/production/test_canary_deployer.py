@@ -87,9 +87,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="canary"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["canary"]
-        assert "current_score" in out
-        assert "candidate_score" in out
-        assert out["canary_fraction"] == 0.1
-        assert out["recommendation"] in ("promote", "rollback")
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "CanaryDeployer: " in messages

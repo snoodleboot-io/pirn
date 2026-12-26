@@ -2,7 +2,7 @@
 
 Algorithm:
     1. Receive a HealthSignalPayload, channel_names sequence, and method string.
-    2. Validate types and that method is one of plv/coherence/wpli.
+    2. Validate types and that method is one of plv/coherence/wpli; only plv is implemented.
     3. Compute Phase Locking Value (PLV) for each channel pair via scipy.signal.hilbert.
        PLV = |mean(exp(i * phase_diff))|
     4. Return a symmetric nested mapping of channel-to-channel PLV scores.
@@ -72,7 +72,8 @@ class ConnectivityAnalyzer(Knot):
 
         Raises:
             TypeError: If signal is not HealthSignalPayload or channel_names is not list/tuple of strings.
-            ValueError: If method is not one of plv/coherence/wpli.
+            ValueError: If method is not one of plv/coherence/wpli, or a channel name has no matching signal channel.
+            NotImplementedError: If method is ``coherence`` or ``wpli``.
         """
         if not isinstance(signal, HealthSignalPayload):
             raise TypeError("ConnectivityAnalyzer: signal must be a HealthSignalPayload")
@@ -84,6 +85,12 @@ class ConnectivityAnalyzer(Knot):
         if method not in ("plv", "coherence", "wpli"):
             raise ValueError("ConnectivityAnalyzer: method must be one of plv/coherence/wpli")
 
+        if method != "plv":
+            raise NotImplementedError(
+                f"ConnectivityAnalyzer: method {method!r} is not implemented (only 'plv' is; real "
+                "implementation needs coherence / wPLI estimators); no other method's result is "
+                "substituted"
+            )
         return await asyncio.to_thread(self._compute_plv_matrix, signal.data, channel_names)
 
     @staticmethod
@@ -108,9 +115,10 @@ class ConnectivityAnalyzer(Knot):
                 elif col_index < row_index:
                     result[ch_i][ch_j] = result[ch_j][ch_i]
                 else:
-                    if data.ndim > 1 and row_index < data.shape[0] and col_index < data.shape[0]:
-                        plv = ConnectivityAnalyzer._plv(data[row_index], data[col_index])
-                    else:
-                        plv = 0.0
-                    result[ch_i][ch_j] = plv
+                    if data.ndim <= 1 or row_index >= data.shape[0] or col_index >= data.shape[0]:
+                        raise ValueError(
+                            f"ConnectivityAnalyzer: channels {ch_i!r} and {ch_j!r} are not both "
+                            f"present in the signal ({data.shape[0] if data.ndim > 1 else 1} channels)"
+                        )
+                    result[ch_i][ch_j] = ConnectivityAnalyzer._plv(data[row_index], data[col_index])
         return result

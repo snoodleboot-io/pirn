@@ -67,7 +67,7 @@ class RegionOfInterestExtractor(Knot):
             Mapping of integer ROI label to mean intensity value.
 
         Raises:
-            ValueError: If nifti_path or atlas_label_path is empty.
+            ValueError: If nifti_path or atlas_label_path is empty, or a label has no voxels in the atlas.
             TypeError: If roi_labels is not list/tuple or contains non-ints.
         """
         for label, value in (
@@ -99,5 +99,9 @@ class RegionOfInterestExtractor(Knot):
         result: dict[int, float] = {}
         for lbl in roi_labels:
             mask = labels == lbl
-            result[lbl] = float(intensity[mask].mean()) if mask.any() else 0.0
+            if not mask.any():
+                raise ValueError(
+                    f"RegionOfInterestExtractor: label {lbl} has no voxels in the atlas"
+                )
+            result[lbl] = float(intensity[mask].mean())
         return result

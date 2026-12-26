@@ -53,3 +53,15 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with patch.dict(sys.modules, {"scipy.signal": None}):
             with self.assertRaisesRegex(ImportError, r"pirn-health\[health\]"):
                 await _KNOT.process(signal=_SIGNAL, channel_names=["ch0", "ch1"], method="plv")
+
+
+class TestUnimplementedAndMissing(unittest.IsolatedAsyncioTestCase):
+    async def test_other_methods_raise_not_implemented(self) -> None:
+        for method in ("coherence", "wpli"):
+            with self.subTest(method=method):
+                with self.assertRaisesRegex(NotImplementedError, "ConnectivityAnalyzer"):
+                    await _KNOT.process(signal=_SIGNAL, channel_names=["ch0", "ch1"], method=method)
+
+    async def test_channel_without_signal_row_raises(self) -> None:
+        with self.assertRaisesRegex(ValueError, "not both present"):
+            await _KNOT.process(signal=_SIGNAL, channel_names=["ch0", "ch1", "ch2"], method="plv")

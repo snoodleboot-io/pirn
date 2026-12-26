@@ -4,7 +4,7 @@ Algorithm:
     1. Receive signal (HealthSignalPayload) and threshold float.
     2. Validate signal is a HealthSignalPayload and threshold is non-negative.
     3. Compute the acceleration magnitude envelope from the tri-axial signal.
-    4. Detect peaks above an adaptive threshold using a windowed peak finder.
+    4. Detect peaks above mean + threshold * std of the magnitude (at least 0.5 s apart).
     5. Return the total number of detected peaks as the step count.
 
 Math:
@@ -52,8 +52,8 @@ class StepCounter(Knot):
 
         Args:
             signal: HealthSignalPayload containing the tri-axial accelerometer recording.
-            threshold: Minimum peak height threshold (must be >= 0). Unused — adaptive
-                threshold is derived from signal statistics.
+            threshold: Peak height threshold in standard deviations above the mean
+                acceleration magnitude (must be >= 0).
 
         Returns:
             Total number of steps detected in the accelerometer signal.
@@ -67,15 +67,16 @@ class StepCounter(Knot):
         if not isinstance(threshold, (int, float)) or float(threshold) < 0:
             raise ValueError("StepCounter: threshold must be a non-negative number")
         fs = signal.metadata.sample_rate_hz
-        return await asyncio.to_thread(self._count_steps, signal.data, fs)
+        return await asyncio.to_thread(self._count_steps, signal.data, fs, float(threshold))
 
     @staticmethod
-    def _count_steps(data: np.ndarray, fs: float) -> int:
+    def _count_steps(data: np.ndarray, fs: float, threshold: float) -> int:
         """Count steps by detecting peaks in accelerometer magnitude.
 
         Args:
             data: Array of shape ``(channels, samples)`` or ``(samples,)``.
             fs: Sampling rate in Hz.
+            threshold: Peak height in standard deviations above the mean magnitude.
 
         Returns:
             Number of detected steps.
@@ -87,8 +88,8 @@ class StepCounter(Knot):
             magnitude = data
         if magnitude.size == 0:
             return 0
-        threshold = 0.5 * float(np.std(magnitude)) + float(np.mean(magnitude))
+        height = threshold * float(np.std(magnitude)) + float(np.mean(magnitude))
         min_distance = max(1, int(0.5 * fs))
         peaks: np.ndarray
-        peaks, _ = signal.find_peaks(magnitude, height=threshold, distance=min_distance)
+        peaks, _ = signal.find_peaks(magnitude, height=height, distance=min_distance)
         return int(peaks.size)

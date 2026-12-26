@@ -2,27 +2,13 @@
 individual predictions and returns per-feature importance for each
 explained instance.
 
-Algorithm:
-    1. Receive ``model``, ``split``, and ``n_samples`` via process().
-    2. Validate all inputs.
-    3. Compute deterministic per-feature LIME importance scores.
-    4. Return feature_importance, n_explained, and n_samples.
-
-Math:
-    LIME locally-weighted linear model around instance x:
-        xi(x') = exp(-D(x, x')^2 / sigma^2)  (kernel weight)
-        w_LIME = argmin_g sum_{z in Z} xi(z) * (f(z) - g(z))^2 + Omega(g)
-
-    Feature importance for i: coefficient w_i of the local linear model g.
-
-References:
-    N/A — pirn-native implementation.
+Not implemented yet. ``process()`` validates its inputs and then raises
+``NotImplementedError``; the real knot needs the fitted model and the test rows to fit local surrogate models (e.g. the lime package).
+No synthetic result is produced.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -34,7 +20,7 @@ from pirn_ml.types.split_manifest import SplitManifest
 
 
 class LIMEExplainer(Knot):
-    """Generate LIME explanations for individual predictions."""
+    """Generate LIME explanations for individual predictions; not implemented, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -60,7 +46,7 @@ class LIMEExplainer(Knot):
         n_samples: int = 100,
         **_: Any,
     ) -> Mapping[str, Any]:
-        """Generate LIME explanations for the test partition instances and return feature importance.
+        """Validate inputs, then raise ``NotImplementedError`` (real implementation pending).
 
         Args:
             model: ModelManifest reference to explain.
@@ -68,42 +54,16 @@ class LIMEExplainer(Knot):
             n_samples: Number of perturbation samples; must be an int >= 1.
 
         Returns:
-            Mapping with ``feature_importance`` (dict[str, float] averaged across instances),
-            ``n_explained`` (int), and ``n_samples`` (int).
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             ValueError: If n_samples < 1.
+            NotImplementedError: Always, once inputs validate.
         """
         if not isinstance(n_samples, int) or n_samples < 1:
             raise ValueError("LIMEExplainer: n_samples must be an int >= 1")
 
-        features = model.feature_names if model.feature_names else split.test.feature_names
-        feature_importance: dict[str, float] = {}
-        for feat in features:
-            feature_importance[feat] = self._lime_value(model, split, feat, n_samples)
-        return {
-            "feature_importance": feature_importance,
-            "n_explained": split.test.row_count,
-            "n_samples": n_samples,
-        }
-
-    def _lime_value(
-        self,
-        model: ModelManifest,
-        split: SplitManifest,
-        feature: str,
-        n_samples: int,
-    ) -> float:
-        payload = json.dumps(
-            {
-                "model_id": model.model_id,
-                "test_name": split.test.name,
-                "test_row_count": split.test.row_count,
-                "feature": feature,
-                "n_samples": n_samples,
-            },
-            sort_keys=True,
-            default=str,
+        raise NotImplementedError(
+            "LIMEExplainer: real implementation needs the fitted model and the test rows to fit local "
+            "surrogate models (e.g. the lime package); no synthetic result is produced"
         )
-        digest = hashlib.sha256(payload.encode("utf-8")).digest()
-        return int.from_bytes(digest[:8], "big") / float(2**64)

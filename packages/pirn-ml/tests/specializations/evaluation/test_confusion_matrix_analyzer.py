@@ -53,10 +53,9 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="cm"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["cm"]
-        assert "confusion_matrix" in out
-        assert "per_class" in out
-        assert "macro_f1" in out
-        assert "neg" in out["per_class"]
-        assert "pos" in out["per_class"]
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert (
+            "ConfusionMatrixAnalyzer: " in messages
+            and "no synthetic result is produced" in messages
+        )

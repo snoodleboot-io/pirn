@@ -6,7 +6,7 @@ Most MRI knots operate on NIfTI file paths: each takes an input path and an outp
 
 Knots that shell out to ANTs, FreeSurfer, or nnU-Net need the tool binary on PATH on the executing worker. Knots that use only Python libraries (SimpleITK, dipy, nibabel) need only `pip install "pirn-health[mri]"`.
 
-Several knots are marked `_is_stub = True` (`AtlasAligner`, `BiasFieldCorrector`, `IntensityNormalizer`, `CorticalThicknessEstimator`, `LesionSegmenter`, `RadiomicsExtractor`, `VolumetricAnalyzer`): they are wired and testable end-to-end but are not production-quality algorithms.
+These knots are not implemented yet: they validate their inputs and then raise `NotImplementedError`, and produce no output file or value: `AtlasAligner`, `BIDSConverter`, `BrainAgeEstimator`, `CorticalThicknessEstimator`, `DTIPreprocessor`, `RadiomicsExtractor`, `SpatialNormalizer`, `TaskFMRIModeler`, `VBMMorphometryAnalyzer`, `VolumetricAnalyzer`, `WhiteMatterAnalyzer`. `IntensityNormalizer` implements `zscore` only (`whitestripe` and `fcm` raise `NotImplementedError`), `ImageRegistrar` implements `rigid` and `affine` only (`syn` raises), `FunctionalConnectivityExtractor` implements `correlation` and `partial_correlation` with `confound_strategy='none'` only, and `RegionOfInterestExtractor` raises `ValueError` for a label with no voxels.
 
 `MRIQualityController` computes SNR, CNR, and mean framewise displacement and returns a dict with `passes_qc` and `qc_flags`; it does not raise on a failing scan, so branch on `passes_qc` downstream.
 
@@ -14,13 +14,13 @@ Several knots are marked `_is_stub = True` (`AtlasAligner`, `BiasFieldCorrector`
 
 ```
 pirn_health/mri/
-├── atlas_aligner.py                      AtlasAligner                    — registers image to a named atlas (MNI152) via ANTs
+├── atlas_aligner.py                      AtlasAligner                    — registers image to a named atlas (MNI152) via ANTs **(not implemented: raises `NotImplementedError`)**
 ├── bias_field_corrector.py               BiasFieldCorrector              — N4 bias field correction via SimpleITK
-├── bids_converter.py                     BIDSConverter                   — converts DICOM or NIfTI files to BIDS format
-├── brain_age_estimator.py                BrainAgeEstimator               — predicts brain age from structural MRI features
+├── bids_converter.py                     BIDSConverter                   — converts DICOM or NIfTI files to BIDS format **(not implemented: raises `NotImplementedError`)**
+├── brain_age_estimator.py                BrainAgeEstimator               — predicts brain age from structural MRI features **(not implemented: raises `NotImplementedError`)**
 ├── brain_mask_extractor.py               BrainMaskExtractor              — skull-strips a T1w volume into a binary brain mask (dipy)
-├── cortical_thickness_estimator.py       CorticalThicknessEstimator      — per-region cortical thickness via FreeSurfer recon-all
-├── dti_preprocessor.py                   DTIPreprocessor                 — denoise, eddy correction and brain extraction for DTI
+├── cortical_thickness_estimator.py       CorticalThicknessEstimator      — per-region cortical thickness via FreeSurfer recon-all **(not implemented: raises `NotImplementedError`)**
+├── dti_preprocessor.py                   DTIPreprocessor                 — denoise, eddy correction and brain extraction for DTI **(not implemented: raises `NotImplementedError`)**
 ├── functional_connectivity_extractor.py  FunctionalConnectivityExtractor — connectivity matrix from resting-state fMRI
 ├── image_registrar.py                    ImageRegistrar                  — rigid / affine / nonlinear image registration
 ├── intensity_normalizer.py               IntensityNormalizer             — z-score / WhiteStripe intensity normalisation
@@ -28,13 +28,13 @@ pirn_health/mri/
 ├── motion_corrector.py                   MotionCorrector                 — rigid-body motion correction
 ├── mri_quality_controller.py             MRIQualityController            — SNR/CNR/motion QC metrics with a pass/fail flag
 ├── nifti_converter.py                    NIfTIConverter                  — converts a DICOM series to NIfTI
-├── radiomics_extractor.py                RadiomicsExtractor              — pyradiomics-style radiomic features
+├── radiomics_extractor.py                RadiomicsExtractor              — pyradiomics-style radiomic features **(not implemented: raises `NotImplementedError`)**
 ├── region_of_interest_extractor.py       RegionOfInterestExtractor       — per-ROI statistics
-├── spatial_normalizer.py                 SpatialNormalizer               — registers subject MRI to a standard atlas space
-├── task_fmri_modeler.py                  TaskFMRIModeler                 — first-level GLM for task fMRI
-├── vbm_morphometry_analyzer.py           VBMMorphometryAnalyzer          — voxel-based morphometry analysis
-├── volumetric_analyzer.py                VolumetricAnalyzer              — per-region volume estimates
-└── white_matter_analyzer.py              WhiteMatterAnalyzer             — white-matter integrity (FA / MD)
+├── spatial_normalizer.py                 SpatialNormalizer               — registers subject MRI to a standard atlas space **(not implemented: raises `NotImplementedError`)**
+├── task_fmri_modeler.py                  TaskFMRIModeler                 — first-level GLM for task fMRI **(not implemented: raises `NotImplementedError`)**
+├── vbm_morphometry_analyzer.py           VBMMorphometryAnalyzer          — voxel-based morphometry analysis **(not implemented: raises `NotImplementedError`)**
+├── volumetric_analyzer.py                VolumetricAnalyzer              — per-region volume estimates **(not implemented: raises `NotImplementedError`)**
+└── white_matter_analyzer.py              WhiteMatterAnalyzer             — white-matter integrity (FA / MD) **(not implemented: raises `NotImplementedError`)**
 ```
 
 ## Canonical pattern
@@ -72,7 +72,8 @@ with Tapestry() as t:
     )
     LesionSegmenter(
         nifti_path=registered,
-        model_name="lesion_flair",
+        dataset="Dataset501_Lesions",
+        configuration="3d_fullres",
         output_segmentation_path="work/sub-01_lesions.nii.gz",
         _config=KnotConfig(id="lesion_seg"),
     )
@@ -91,7 +92,7 @@ lesion_mask_path = result.outputs["lesion_seg"]
 
 ## Constraints and gotchas
 
-- Binary dependencies by knot: `AtlasAligner` requires ANTs (`antsRegistrationSyNQuick.sh`); `CorticalThicknessEstimator` requires FreeSurfer (`recon-all`); `LesionSegmenter` requires nnU-Net (`nnUNet_predict`).
+- Binary dependencies by knot: `AtlasAligner` requires ANTs (`antsRegistrationSyNQuick.sh`); `CorticalThicknessEstimator` requires FreeSurfer (`recon-all`); `LesionSegmenter` requires nnU-Net v2 (`nnUNetv2_predict`) and a trained model under `nnUNet_results`.
 - `NiftiFormat` writes to a temp file internally — ensure the temp directory is writable and has space for the volumes being processed (up to several GB for high-res T1w or DWI).
 - `recon-all` takes many hours per subject. Run `CorticalThicknessEstimator` on a dedicated worker and set `KnotConfig(timeout=...)` accordingly.
 - `MRIQualityController` raises `NotImplementedError` when `mri_data` carries no `voxel_data`; it does not load images from `nifti_path` itself.

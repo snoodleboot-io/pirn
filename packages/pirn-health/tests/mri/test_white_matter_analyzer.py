@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import sys
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 from pirn.core.knot_config import KnotConfig
-from pirn.core.optional_dependency import OptionalDependency
 
 from pirn_health.mri.white_matter_analyzer import WhiteMatterAnalyzer
 
@@ -35,7 +33,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "string"):
             await knot.process(dwi_nifti_path="x", bvec_path="b", bval_path="v", tracts=[1])  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the string type check
 
-    async def test_returns_per_tract_mapping(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         knot = self._make_knot()
         mock_nib = MagicMock()
         mock_img = MagicMock()
@@ -55,29 +53,10 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
             "dipy.core.gradients": MagicMock(gradient_table=mock_gradient_table),
             "dipy.reconst.dti": MagicMock(TensorModel=mock_tensor_model),
         }
-        with (
-            patch.object(
-                OptionalDependency,
-                "require",
-                side_effect=lambda module, **_: modules[module],
-            ),
-            patch("numpy.loadtxt", return_value=MagicMock()),
-        ):
-            out = await knot.process(
+        with self.assertRaisesRegex(NotImplementedError, "WhiteMatterAnalyzer"):
+            await knot.process(
                 dwi_nifti_path="dwi.nii.gz",
                 bvec_path="bvecs",
                 bval_path="bvals",
                 tracts=["CST", "CC"],
             )
-        assert isinstance(out, dict)
-        assert "CST" in out
-        assert "fa" in out["CST"]
-        assert "md" in out["CST"]
-
-    async def test_raises_without_dipy(self) -> None:
-        knot = self._make_knot()
-        with patch.dict(sys.modules, {"dipy.reconst.dti": None}):
-            with self.assertRaisesRegex(ImportError, "pirn-health\\[mri\\]"):
-                await knot.process(
-                    dwi_nifti_path="dwi.nii.gz", bvec_path="b", bval_path="v", tracts=["CC"]
-                )

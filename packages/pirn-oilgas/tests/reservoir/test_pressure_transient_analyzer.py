@@ -43,18 +43,15 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 fluid_viscosity_cp=2.0,
             )
 
-    async def test_returns_reservoir_params(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(
-            test_data=_TEST_DATA,
-            wellbore_radius_ft=0.328,
-            formation_thickness_ft=30.0,
-            fluid_viscosity_cp=2.0,
-        )
-        assert "permeability_md" in out
-        assert "skin_factor" in out
-        assert "wellbore_storage" in out
-        assert "pi_bopd_psi" in out
+        with self.assertRaisesRegex(NotImplementedError, "PressureTransientAnalyzer"):
+            await knot.process(
+                test_data=_TEST_DATA,
+                wellbore_radius_ft=0.328,
+                formation_thickness_ft=30.0,
+                fluid_viscosity_cp=2.0,
+            )
 
     async def test_raises_on_empty_time_series(self) -> None:
         knot = self._make_knot()

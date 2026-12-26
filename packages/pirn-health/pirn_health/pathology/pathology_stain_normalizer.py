@@ -2,7 +2,8 @@
 
 Algorithm:
     1. Validate method and optional reference stain matrix.
-    2. Decompose image tile using Macenko, Vahadane, or Reinhard method.
+    2. Normalise the image tile with the Macenko or Reinhard method (Vahadane raises
+       NotImplementedError).
     3. Return normalized pixel data and the stain matrix used.
 
 Math:
@@ -60,7 +61,9 @@ class PathologyStainNormalizer(Knot):
             image_tile: Dict with width_px (int), height_px (int), and
                 pixel_data (list of [R, G, B] values per pixel).
             method: One of 'macenko', 'vahadane', 'reinhard'.
-            reference_stain_matrix: Optional 2x3 reference stain matrix.
+            reference_stain_matrix: Optional reference matrix. Macenko uses it as the stain
+                matrix; reinhard requires it (row 0 target channel means, row 1 target
+                channel standard deviations).
 
         Returns:
             Dict with normalized_pixel_data (list), stain_matrix
@@ -68,13 +71,22 @@ class PathologyStainNormalizer(Knot):
 
         Raises:
             TypeError: If image_tile is not a dict.
-            ValueError: If method is not valid.
+            ValueError: If method is not valid, pixel_data is not a non-empty list of RGB
+                pixels, or a Macenko basis cannot be estimated.
+            NotImplementedError: If method is ``vahadane``.
         """
         if not isinstance(image_tile, dict):
             raise TypeError("PathologyStainNormalizer: image_tile must be a dict")
         if method not in frozenset({"macenko", "vahadane", "reinhard"}):
             raise ValueError(
                 "PathologyStainNormalizer: method must be one of 'macenko', 'vahadane', 'reinhard'"
+            )
+        if method == "vahadane":
+            raise NotImplementedError(
+                "PathologyStainNormalizer: method 'vahadane' is not implemented (real "
+                "implementation needs sparse non-negative matrix factorisation of the optical "
+                "density, for example the staintools or torchstain Vahadane normalizer); macenko "
+                "and reinhard are available and no other method is substituted"
             )
         return await asyncio.to_thread(
             self._normalize_stain, image_tile, method, reference_stain_matrix
@@ -92,7 +104,10 @@ class PathologyStainNormalizer(Knot):
         od = PathologyStainNormalizer._to_od(pixels)
         tissue = od[od.sum(axis=1) > 0.15]
         if tissue.shape[0] < 2:
-            return pixels.tolist(), ([[1.0, 0.0], [0.0, 1.0]] if ref_matrix is None else ref_matrix)
+            raise ValueError(
+                "PathologyStainNormalizer: fewer than two tissue pixels; the stain basis cannot "
+                "be estimated"
+            )
         _, _, right_singular = np.linalg.svd(tissue - tissue.mean(axis=0), full_matrices=False)
         stain_basis = right_singular[:2].T
         if ref_matrix is not None:
@@ -114,13 +129,19 @@ class PathologyStainNormalizer(Knot):
         mean = pixels.mean(axis=0)
         std = pixels.std(axis=0)
         std = np.where(std == 0, 1.0, std)
-        if ref_matrix is not None:
-            ref = np.array(ref_matrix, dtype=float)
-            target_mean = ref[0] if ref.shape[0] > 0 else mean
-            target_std = ref[1] if ref.shape[0] > 1 else std
-        else:
-            target_mean = np.array([148.0, 41.0, 285.0])
-            target_std = np.array([41.0, 18.0, 51.0])
+        if ref_matrix is None:
+            raise ValueError(
+                "PathologyStainNormalizer: reinhard needs reference_stain_matrix "
+                "(row 0: target channel means, row 1: target channel standard deviations)"
+            )
+        ref = np.array(ref_matrix, dtype=float)
+        if ref.ndim != 2 or ref.shape[0] < 2 or ref.shape[1] != pixels.shape[1]:
+            raise ValueError(
+                "PathologyStainNormalizer: reinhard reference_stain_matrix must have a target "
+                "mean row and a target standard-deviation row with one value per pixel channel"
+            )
+        target_mean = ref[0]
+        target_std = ref[1]
         normalized = ((pixels - mean) / std) * target_std + target_mean
         normalized = np.clip(normalized, 0, 255).astype(int)
         stain_mat = [target_mean.tolist(), target_std.tolist()]
@@ -137,12 +158,11 @@ class PathologyStainNormalizer(Knot):
         if pixels.ndim == 1:
             pixels = pixels.reshape(-1, 1)
         if pixels.size == 0 or pixels.ndim < 2 or pixels.shape[1] < 3:
-            return {
-                "normalized_pixel_data": pixel_data,
-                "stain_matrix": reference_stain_matrix or [[1.0, 0.0], [0.0, 1.0]],
-                "method": method,
-            }
-        if method in ("macenko", "vahadane"):
+            raise ValueError(
+                "PathologyStainNormalizer: image_tile['pixel_data'] must be a non-empty list of "
+                "[R, G, B] pixels"
+            )
+        if method == "macenko":
             norm_pixels, mat = PathologyStainNormalizer._macenko_normalize(
                 pixels, reference_stain_matrix
             )

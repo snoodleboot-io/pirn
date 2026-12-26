@@ -1,11 +1,10 @@
 """``LagFeatureGenerator`` — generate ``<column>_lag_<N>`` features for
 time-series datasets.
 
-For every requested ``(column, lag)`` pair the pipeline appends a new
-feature name to each partition of the upstream :class:`SplitManifest`. The
-orchestration layer only updates the feature-name catalogue; concrete
-subclasses are responsible for the row-level shifting that materialises
-the lag values, ordered by the configured ``time_column``.
+For every requested ``(column, lag)`` pair the pipeline would append a lag
+feature to each partition of the upstream :class:`SplitManifest`. It is a
+thin composition over :class:`LagAppendKnot`, which is not implemented yet
+and raises ``NotImplementedError``, so running this pipeline raises as well.
 
 Algorithm:
     1. Receive ``split`` (SplitManifest), ``time_column``, ``columns``, and

@@ -77,3 +77,23 @@ class TestTrainTestSplitProcess(unittest.IsolatedAsyncioTestCase):
                 test_fraction=0.6,
                 validation_fraction=0.5,
             )
+
+    async def test_partitions_are_disjoint_seeded_and_cover_every_row(self) -> None:
+        tts = self._make_knot()
+        first = await tts.process(
+            dataset=_make_dataset(100), test_fraction=0.2, validation_fraction=0.1, random_seed=3
+        )
+        again = await tts.process(
+            dataset=_make_dataset(100), test_fraction=0.2, validation_fraction=0.1, random_seed=3
+        )
+        other = await tts.process(
+            dataset=_make_dataset(100), test_fraction=0.2, validation_fraction=0.1, random_seed=4
+        )
+        assert first.validation is not None
+        parts = (first.train, first.validation, first.test)
+        assert [p.row_count for p in parts] == [70, 10, 20]
+        assert all(p.row_count == len(p.row_indices) for p in parts)
+        covered = sorted(row for p in parts for row in p.row_indices)
+        assert covered == list(range(100))
+        assert first.test.row_indices == again.test.row_indices
+        assert first.test.row_indices != other.test.row_indices

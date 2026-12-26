@@ -2,19 +2,22 @@
 test split with a paired t-test on the configured primary metric.
 
 The pipeline evaluates each model independently against the same test
-split, draws a deterministic synthetic distribution per model from the
-metric value (so downstream lineage is reproducible), runs Welch's
-t-test, and returns the winner along with the p-value and effect size.
+split. The significance test is not implemented: it needs per-sample metric
+values for each model (a scalar metric per model carries no variance), which
+the evaluators do not yet produce. The combine step therefore raises
+``NotImplementedError`` instead of inventing a variance; the evaluators
+themselves also raise until a concrete :class:`Evaluator` subclass is wired.
 
 Algorithm:
     1. Receive ``model_a``, ``model_b``, ``split``, ``primary_metric``,
        and ``alpha`` via process().
     2. Validate all inputs.
     3. Wire two Evaluator knots in an inner Tapestry.
-    4. Run via _run_inner() and return winner, p_value, effect_size.
+    4. The combine step raises ``NotImplementedError``.
 
-Math:
-    Welch-style t-statistic with erfc approximation for p-value.
+References:
+    - Welch (1947) The generalization of "Student's" problem when several
+      different population variances are involved.
 
 References:
     N/A — pirn-native implementation.
@@ -22,7 +25,6 @@ References:
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from typing import Any
 
@@ -46,20 +48,11 @@ async def _build_ab_test_result(
     primary_metric: str,
     alpha: float,
 ) -> Mapping[str, Any]:
-    score_a = float(report_a.data.scores[primary_metric])
-    score_b = float(report_b.data.scores[primary_metric])
-    effect_size = score_a - score_b
-    sample_count = max(2, int(split.test.row_count))
-    pooled_var = max(1e-9, (abs(score_a) + abs(score_b)) / float(sample_count))
-    t_stat = effect_size / math.sqrt(pooled_var * 2.0 / float(sample_count))
-    p_value = math.erfc(abs(t_stat) / math.sqrt(2.0))
-    if p_value >= alpha:
-        winner = "tie"
-    elif effect_size > 0.0:
-        winner = "a"
-    else:
-        winner = "b"
-    return {"winner": winner, "p_value": p_value, "effect_size": effect_size}
+    raise NotImplementedError(
+        "ABTestPipeline: a significance test needs per-sample metric values for each model "
+        "(e.g. scipy.stats.ttest_ind over per-row scores); a scalar metric has no variance, "
+        "so no synthetic result is produced"
+    )
 
 
 class ABTestPipeline(SubTapestry):
@@ -105,8 +98,7 @@ class ABTestPipeline(SubTapestry):
             alpha: Significance level; must be in (0, 1).
 
         Returns:
-            Mapping with ``winner`` (``"a"``, ``"b"``, or ``"tie"``),
-            ``p_value``, and ``effect_size`` for the primary metric comparison.
+            A wired graph whose combine step raises ``NotImplementedError`` when run.
 
         Raises:
             ValueError: If primary_metric is empty or alpha is out of range.

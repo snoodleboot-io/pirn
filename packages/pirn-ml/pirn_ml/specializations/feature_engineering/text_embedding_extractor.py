@@ -5,6 +5,10 @@ Composition: a single :class:`EmbeddingExtractor` step appends a
 ``<text_column>_embedding`` feature to the train / validation / test
 partitions of the upstream split.
 
+Note:
+    The inner :class:`EmbeddingExtractor` step is not implemented yet and raises
+    ``NotImplementedError``, so running this pipeline raises as well.
+
 Algorithm:
     1. Receive ``split`` (SplitManifest), ``text_column``, and
        ``embedding_provider`` via process().

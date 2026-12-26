@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import unittest
 
+import numpy as np
 from pirn.core.knot_config import KnotConfig
 
 from pirn_oilgas.seismic.cmp_gather_extractor import CmpGatherExtractor
+from pirn_oilgas.types.segy_payload import SegyPayload
 from pirn_oilgas.types.segy_volume import SegyVolume
 
-_VOLUME = SegyVolume(volume_id="vol")
+_VOLUME = SegyPayload(metadata=SegyVolume(volume_id="vol"), data=np.zeros((1, 1), dtype=np.float32))
 
 
 class TestProcess(unittest.IsolatedAsyncioTestCase):
@@ -31,8 +33,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "cmp_xline"):
             await knot.process(volume=_VOLUME, cmp_inline=0, cmp_xline=1.5)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the cmp_xline type guard
 
-    async def test_returns_subvolume(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(volume=_VOLUME, cmp_inline=10, cmp_xline=20)
-        assert isinstance(out, SegyVolume)
-        assert "cmp_10_20" in out.volume_id
+        with self.assertRaisesRegex(NotImplementedError, "CmpGatherExtractor"):
+            await knot.process(volume=_VOLUME, cmp_inline=10, cmp_xline=20)

@@ -49,12 +49,13 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
             k = ConfusionMatrixAnalyzer.__new__(ConfusionMatrixAnalyzer)
             object.__setattr__(k, "_config", KnotConfig(id="x"))
         model, split = _fixtures()
-        result = await k.process(model=model, split=split, class_labels=None)
-        assert "confusion_matrix" in result
-        assert "macro_f1" in result
+        with self.assertRaisesRegex(
+            NotImplementedError, "ConfusionMatrixAnalyzer: .*no synthetic result is produced"
+        ):
+            await k.process(model=model, split=split, class_labels=None)
 
     async def test_rejects_empty_class_labels_sequence(self) -> None:
-        """Empty sequence of class labels should still produce output (not raise)."""
+        """An empty label sequence is not validated; the knot raises NotImplementedError."""
         with Tapestry():
             k = ConfusionMatrixAnalyzer.__new__(ConfusionMatrixAnalyzer)
             object.__setattr__(k, "_config", KnotConfig(id="x"))
@@ -62,7 +63,9 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         # An empty tuple defaults to an empty tuple of labels — this is a degenerate
         # but not necessarily invalid call; the main guard is None vs empty.
         # The key validation path tested here is a truly bad class label list.
-        with self.assertRaises((TypeError, ValueError, ZeroDivisionError)):
+        with self.assertRaisesRegex(
+            NotImplementedError, "ConfusionMatrixAnalyzer: .*no synthetic result is produced"
+        ):
             await k.process(model=model, split=split, class_labels=())
 
 
@@ -78,8 +81,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="cm"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["cm"]
-        assert "confusion_matrix" in out
-        assert "per_class" in out
-        assert "macro_f1" in out
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "ConfusionMatrixAnalyzer: " in messages

@@ -104,8 +104,10 @@ _MAX_SPECIALIZATION_MODULES = 430
 # PIR-885 adds seven (``ValueRetentionMode``, ``ValuePersistence``, ``ValueCodec``,
 # ``ReplayRecompute`` and the Arrow, polars and pandas frame serialisers); PIR-853
 # adds ``HookedValueCollector`` and ``IdentityFieldPlan``; the run's commit moves
-# to ``VcsCommitResolver``. Combined measured 1430.
-_MAX_REGISTRY_ENTRIES = 1430
+# to ``VcsCommitResolver``. Combined measured 1430. PIR-872 adds ``CodeResult`` and
+# ``CodeResultFrame`` so ``CodeAgent`` reports ``tests_run=False`` as a real field:
+# measured 1432.
+_MAX_REGISTRY_ENTRIES = 1432
 
 # Linear in the entry ceiling, not quadratic. sweet_tea >= 0.2.65 keys the
 # duplicate check off a set, so a bare import performs *zero* Entry comparisons;

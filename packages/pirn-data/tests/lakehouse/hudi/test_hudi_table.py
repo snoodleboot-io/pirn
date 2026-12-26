@@ -134,6 +134,15 @@ class TestScan(unittest.IsolatedAsyncioTestCase):
                 as_of_timestamp=datetime.now(UTC),
             )
 
+    async def test_scan_time_travel_raises_not_implemented(self) -> None:
+        from datetime import datetime
+
+        table = HudiTable(table=StubTable(rows=[{"id": 1}]))
+        with self.assertRaisesRegex(NotImplementedError, "time-travel"):
+            await table.scan(snapshot_id=1)
+        with self.assertRaisesRegex(NotImplementedError, "time-travel"):
+            await table.scan(as_of_timestamp=datetime.now(UTC))
+
     async def test_scan_requires_scan_pylist_on_stub(self) -> None:
         class NoScan:
             pass

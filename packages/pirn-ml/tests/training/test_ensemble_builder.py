@@ -44,12 +44,9 @@ class TestEnsembleBuilderHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="ens"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out: ModelManifest = result.outputs["ens"]
-        assert out.algorithm == "ensemble:stacking"
-        assert out.feature_names == ("a", "b")
-        child_ids = list(out.hyperparameters["child_model_ids"])
-        assert child_ids == ["m1", "m2"]
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "EnsembleBuilder: " in messages
 
 
 class TestEnsembleBuilderConstruction(unittest.IsolatedAsyncioTestCase):

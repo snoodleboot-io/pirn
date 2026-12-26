@@ -13,8 +13,6 @@ from pirn_ml.specializations.training.bagging_ensemble_builder import (
     BaggingEnsembleBuilder,
 )
 from pirn_ml.types.dataset_manifest import DatasetManifest
-from pirn_ml.types.eval_report_payload import EvalReportPayload
-from pirn_ml.types.model_manifest import ModelManifest
 from pirn_ml.types.split_manifest import SplitManifest
 
 
@@ -62,12 +60,9 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="bag"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["bag"]
-        assert isinstance(out, dict)
-        assert isinstance(out["ensemble_model"], ModelManifest)
-        assert isinstance(out["eval_report"], EvalReportPayload)
-        assert out["n_estimators"] == 3
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages
 
     async def test_regression_task(self) -> None:
         with Tapestry() as t:
@@ -81,5 +76,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="bag"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        assert isinstance(result.outputs["bag"]["ensemble_model"], ModelManifest)
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

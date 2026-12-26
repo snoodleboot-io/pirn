@@ -40,8 +40,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "target_depth_unit"):
             await knot.process(payload=_LAS, target_depth_step=0.5, target_depth_unit="cm")
 
-    async def test_changes_depth_unit(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(payload=_LAS, target_depth_step=0.5, target_depth_unit="ft")
-        assert isinstance(out, LASPayload)
-        assert out.metadata.depth_unit == "ft"
+        with self.assertRaisesRegex(NotImplementedError, "LogNormalizer"):
+            await knot.process(payload=_LAS, target_depth_step=0.5, target_depth_unit="ft")

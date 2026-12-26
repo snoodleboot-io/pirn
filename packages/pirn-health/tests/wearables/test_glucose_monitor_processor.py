@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 from collections.abc import Mapping
 
+import pytest
 from pirn.core.knot_config import KnotConfig
 from pirn.core.run_request import RunRequest
 from pirn.tapestry import Tapestry
@@ -50,7 +51,11 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
     async def test_returns_metric_mapping(self) -> None:
         with Tapestry() as t:
             GlucoseMonitorProcessor(
-                readings=[{"value": 100.0}],
+                readings=[
+                    {"glucose_mg_dl": 60.0},
+                    {"glucose_mg_dl": 100.0},
+                    {"glucose_mg_dl": 200.0},
+                ],
                 target_low_mg_dl=70.0,
                 target_high_mg_dl=180.0,
                 _config=KnotConfig(id="g"),
@@ -58,4 +63,17 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         result = await t.run(RunRequest())
         out = result.outputs["g"]
         assert isinstance(out, Mapping)
-        assert "mean_glucose" in out
+        assert out["mean_glucose"] == 120.0
+        assert out["time_in_range_pct"] == pytest.approx(100.0 / 3.0)
+        assert out["time_below_range_pct"] == pytest.approx(100.0 / 3.0)
+        assert out["time_above_range_pct"] == pytest.approx(100.0 / 3.0)
+
+    async def test_rejects_readings_without_glucose_values(self) -> None:
+        inst = object.__new__(GlucoseMonitorProcessor)
+        with self.assertRaisesRegex(ValueError, "glucose_mg_dl"):
+            await GlucoseMonitorProcessor.process(
+                inst,
+                readings=[{"value": 100.0}],
+                target_low_mg_dl=70.0,
+                target_high_mg_dl=180.0,
+            )

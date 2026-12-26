@@ -58,6 +58,9 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="ifg"),
             )
         result = await t.run(RunRequest())
-        split = result.outputs["ifg"]
-        self.assertIsInstance(split, SplitManifest)
-        self.assertIn("a_x_b", split.train.feature_names)
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert (
+            "InteractionFeatureGenerator: " in messages
+            and "no synthetic result is produced" in messages
+        )

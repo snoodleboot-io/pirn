@@ -31,11 +31,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "bam"):
             await knot.process(bam="not_a_dict", genome="hg38")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the mapping type check
 
-    async def test_returns_dict(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         knot = _make_knot()
-        out = await knot.process(bam=_BAM, genome="hg38")
-        assert isinstance(out, dict)
-        assert "peaks" in out
-        assert "n_peaks" in out
-        assert "tss_enrichment_score" in out
-        assert "frip_score" in out
+        with self.assertRaisesRegex(NotImplementedError, "BulkATACSeqProcessor"):
+            await knot.process(bam=_BAM, genome="hg38")

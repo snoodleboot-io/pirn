@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import unittest
-from collections.abc import Mapping
 
 from pirn.core.knot_config import KnotConfig
 
@@ -31,14 +30,8 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "string"):
             await knot.process(t1_nifti_path="x", regions=[1])  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the string type check
 
-    async def test_returns_per_region_mapping(self) -> None:
-        from unittest.mock import AsyncMock, MagicMock, patch
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
 
         knot = self._make_knot()
-        mock_proc = MagicMock()
-        mock_proc.returncode = 0
-        mock_proc.communicate = AsyncMock(return_value=(b"", b""))
-        with patch("asyncio.create_subprocess_exec", AsyncMock(return_value=mock_proc)):
-            out = await knot.process(t1_nifti_path="x", regions=["frontal", "parietal"])
-        assert isinstance(out, Mapping)
-        assert set(out.keys()) == {"frontal", "parietal"}
+        with self.assertRaisesRegex(NotImplementedError, "CorticalThicknessEstimator"):
+            await knot.process(t1_nifti_path="x", regions=["frontal", "parietal"])

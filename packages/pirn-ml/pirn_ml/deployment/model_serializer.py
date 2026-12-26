@@ -1,15 +1,17 @@
 """``ModelSerializer`` — serialise a :class:`ModelManifest` reference to bytes.
 
-The default implementation emits a JSON payload of the model's metadata
-fields. Real subclasses (joblib / pickle / ONNX) override
-:meth:`process` to serialise the actual fitted artifact.
+Only the ``"json"`` format is implemented, and it serialises exactly what
+the manifest holds: its metadata fields (id, algorithm, hyperparameters,
+feature names, target, timestamp) as UTF-8 JSON. The manifest holds no
+fitted artifact, so the artifact formats (``joblib``, ``pickle``, ``onnx``,
+``xgboost-json``, ``pytorch``) raise ``NotImplementedError`` rather than
+returning metadata labelled as a model file.
 
 Algorithm:
     1. Receive ``model`` (ModelManifest) and ``format`` (str) via process().
     2. Validate format against the known set of valid formats.
-    3. Build a JSON-serialisable payload from model metadata fields.
-    4. Encode the payload to UTF-8 bytes and return.
-
+    3. For ``"json"``, encode the manifest metadata to UTF-8 JSON bytes; any
+       other format raises ``NotImplementedError``.
 
 References:
     N/A — pirn-native implementation.
@@ -44,7 +46,7 @@ class ModelSerializer(Knot):
         super().__init__(model=model, format=format, _config=_config, **kwargs)
 
     async def process(self, model: ModelManifest, format: str = "joblib", **_: Any) -> bytes:
-        """Serialise the ModelManifest metadata to bytes in the configured format and return them.
+        """Serialise the ModelManifest to bytes; only the ``"json"`` metadata format is implemented.
 
         Args:
             model: ModelManifest reference whose metadata is serialised.
@@ -55,9 +57,17 @@ class ModelSerializer(Knot):
 
         Raises:
             ValueError: If format is not a known serialisation format.
+            NotImplementedError: For every known format except ``"json"``; those
+                need a fitted artifact (joblib, onnx, torch, xgboost).
         """
         if format not in self.valid_formats:
             raise ValueError(f"ModelSerializer: format must be one of {sorted(self.valid_formats)}")
+        if format != "json":
+            raise NotImplementedError(
+                f"ModelSerializer: format {format!r} needs a fitted model artifact "
+                "(joblib / pickle / onnx / xgboost / torch), which a ModelManifest does not "
+                "carry; only 'json' metadata serialisation is implemented"
+            )
         payload = {
             "format": format,
             "model_id": model.model_id,

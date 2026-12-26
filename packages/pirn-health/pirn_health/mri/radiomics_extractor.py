@@ -21,19 +21,12 @@ Math:
 References:
     - van Griethuysen et al. (2017) Computational Radiomics System to Decode the Radiographic Phenotype.
     - pyradiomics: https://pyradiomics.readthedocs.io/
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -41,8 +34,6 @@ from pirn.core.knot_config import KnotConfig
 
 class RadiomicsExtractor(Knot):
     """Extract radiomic features from an image and ROI mask."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,

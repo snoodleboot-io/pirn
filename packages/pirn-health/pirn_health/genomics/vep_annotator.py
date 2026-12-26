@@ -1,7 +1,8 @@
 """``VEPAnnotator`` — Ensembl Variant Effect Predictor annotator.
 
-Production version invokes the VEP CLI or REST API; this stub
-validates inputs and returns the annotated VCF path.
+Runs the ``vep`` CLI against a local cache directory and writes the
+annotated VCF to ``output_vcf_path``. Requires the ``vep`` executable on
+``PATH``; a non-zero exit status raises ``RuntimeError``.
 
 Algorithm:
     1. Receive vcf_path, cache_dir, and output_vcf_path strings.
@@ -10,23 +11,15 @@ Algorithm:
     4. Write annotated records to output_vcf_path.
     5. Return the output VCF path.
 
-
 References:
     - McLaren et al. (2016) The Ensembl Variant Effect Predictor.
     - VEP: https://www.ensembl.org/info/docs/tools/vep/
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 import asyncio
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -34,8 +27,6 @@ from pirn.core.knot_config import KnotConfig
 
 class VEPAnnotator(Knot):
     """Annotate a VCF with VEP and return the annotated VCF path."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,

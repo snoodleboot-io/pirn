@@ -1,35 +1,22 @@
 """``OMOPCDMMapper`` — map a :class:`ClinicalRecord` to OMOP CDM rows.
 
-Production version would resolve source codes against the OMOP
-vocabulary tables (``concept``, ``concept_relationship``) and emit one
-row per OMOP target table (``person``, ``visit_occurrence``,
-``observation``, ...). The stub returns a single dict shaped like an
-OMOP ``observation`` row so downstream sinks can be wired.
+Not implemented yet. It will resolve source codes against the OMOP
+vocabulary tables (``concept``, ``concept_relationship``) and emit one row
+per OMOP target table. ``process()`` validates its inputs and then raises
+``NotImplementedError``; no synthetic result is produced.
 
-Algorithm:
-    1. Receive a ClinicalRecord.
-    2. Validate that record is a ClinicalRecord.
-    3. Resolve observation codes against OMOP concept vocabulary.
-    4. Construct OMOP CDM row dict from the record fields.
-    5. Return the rows as a tuple.
-
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - OMOP CDM: https://ohdsi.github.io/CommonDataModel/
     - OHDSI: https://www.ohdsi.org/
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -38,9 +25,7 @@ from pirn_health.types.clinical_record import ClinicalRecord
 
 
 class OMOPCDMMapper(Knot):
-    """Map a :class:`ClinicalRecord` to an OMOP CDM row tuple."""
-
-    _is_stub: ClassVar[bool] = True
+    """Map a :class:`ClinicalRecord` to an OMOP CDM row tuple. Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -62,18 +47,15 @@ class OMOPCDMMapper(Knot):
             record: The ClinicalRecord to map to OMOP CDM format.
 
         Returns:
-            A tuple containing a single OMOP observation row dict derived from the configured ClinicalRecord.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             TypeError: If record is not a ClinicalRecord.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         if not isinstance(record, ClinicalRecord):
             raise TypeError("OMOPCDMMapper: record must be a ClinicalRecord")
-        row: Mapping[str, Any] = {
-            "person_id": record.patient_id,
-            "visit_occurrence_id": record.encounter_id,
-            "observation_concept_id": 0,
-            "observation_date": record.observed_at.isoformat(),
-            "observation_source_value": "|".join(record.observation_codes),
-        }
-        return (row,)
+        raise NotImplementedError(
+            "OMOPCDMMapper: real implementation needs OMOP vocabulary lookups (concept and "
+            "concept_relationship tables) to resolve concept ids; no synthetic result is produced"
+        )

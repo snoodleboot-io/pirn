@@ -78,11 +78,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="ng"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["ng"]
-        assert isinstance(out, SplitManifest)
-        features = out.train.feature_names
-        assert "review" not in features
-        for i in range(4):
-            assert f"ngram_word_2_{i}" in features
-        assert "ngram_word_2" in out.train.name
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "NGramExtractor: " in messages

@@ -1,18 +1,8 @@
 """``VelocityAnalyzer`` — semblance-style velocity picking on a gather.
 
-Algorithm:
-    1. Receive a CMP gather SegyVolume and a positive
-       ``initial_velocity_m_s`` as the starting-point for the scan.
-    2. Validate that ``initial_velocity_m_s`` is a positive number.
-    3. Compute normalised semblance over a grid of trial velocities
-       centred on ``initial_velocity_m_s``.
-    4. Return the velocity (m/s) at the semblance maximum.
-
-Math:
-    Normalised semblance over :math:`N` offsets:
-
-    $$S(v, t_0) = \\frac{\\left(\\sum_{j=1}^{N} s_j(t_{NMO}(v))\\right)^2}
-      {N \\sum_{j=1}^{N} s_j(t_{NMO}(v))^2}$$
+Not implemented yet. This knot will: pick the stacking velocity from a CMP gather by semblance
+analysis. ``process()`` validates its inputs and then raises ``NotImplementedError``; no
+synthetic result is produced.
 
 References:
     - Taner, M.T. & Koehler, F. (1969). Velocity spectra — digital computer
@@ -29,15 +19,15 @@ from typing import Any
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_oilgas.types.segy_volume import SegyVolume
+from pirn_oilgas.types.segy_payload import SegyPayload
 
 
 class VelocityAnalyzer(Knot):
     """Pick a stacking velocity from a CMP gather.
 
-    The output is a stacking velocity in metres per second. Real
-    implementations run a semblance scan; the stub returns the picker's
-    initial velocity guess so downstream NMO knots can be wired.
+    The output will be a stacking velocity in metres per second from a
+    semblance scan. Not implemented yet: ``process()`` raises
+    ``NotImplementedError``.
     """
 
     def __init__(
@@ -57,21 +47,29 @@ class VelocityAnalyzer(Knot):
 
     async def process(
         self,
-        gather: SegyVolume,
+        gather: SegyPayload,
         initial_velocity_m_s: float,
         **_: Any,
     ) -> float:
-        """Pick the stacking velocity from the CMP gather via semblance analysis and return it in metres per second.
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             gather: CMP gather from which to pick the stacking velocity.
             initial_velocity_m_s: Positive initial velocity guess for the scan (m/s).
 
         Returns:
-            Stacking velocity in metres per second (float).
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            TypeError: If an input has the wrong type.
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         if not isinstance(initial_velocity_m_s, (int, float)):
             raise TypeError("VelocityAnalyzer: initial_velocity_m_s must be numeric")
         if initial_velocity_m_s <= 0.0:
             raise ValueError("VelocityAnalyzer: initial_velocity_m_s must be positive")
-        return float(initial_velocity_m_s)
+        raise NotImplementedError(
+            "VelocityAnalyzer: not implemented yet (semblance velocity analysis over the traces of a "
+            "CMP gather); no synthetic result is produced"
+        )

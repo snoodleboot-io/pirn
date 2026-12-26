@@ -1,27 +1,22 @@
 """``Explainer`` — SHAP / permutation feature importance over a model + split.
 
-The orchestration-layer base returns a deterministic mapping derived
-from a hash of (``model_id``, feature, method, dataset name). Concrete
-subclasses override :meth:`process` to compute real importances via
-SHAP or scikit-learn's permutation importance.
+Not implemented yet. ``process()`` validates ``method`` and then raises
+``NotImplementedError``. The real knot will fit-free-score the model on the
+test partition (permutation importance, SHAP values or linear coefficients).
+No synthetic importances are produced.
 
 Algorithm:
     1. Receive ``model`` (ModelManifest), ``split`` (SplitManifest), and ``method`` (str) via process().
     2. Validate method against valid_methods.
-    3. For each feature in model.feature_names, compute a deterministic importance score.
-    4. Return a mapping of feature name to score.
-
-Math:
-    importance[feature] = sha256(model_id || method || test_name || feature)[0:8] as uint64 / 2^64
+    3. Raise ``NotImplementedError``.
 
 References:
-    N/A — pirn-native implementation.
+    - Lundberg & Lee (2017) A Unified Approach to Interpreting Model Predictions.
+    - Breiman (2001) Random Forests (permutation importance).
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Mapping
 from typing import Any, ClassVar
 
@@ -59,30 +54,16 @@ class Explainer(Knot):
             method: Importance method; must be one of ``valid_methods``.
 
         Returns:
-            Mapping of feature name to importance score in [0, 1).
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             ValueError: If method is not in valid_methods.
+            NotImplementedError: Always, once inputs validate; real importances need
+                a fitted model plus ``shap`` or scikit-learn permutation importance.
         """
         if method not in self.valid_methods:
             raise ValueError(f"Explainer: method must be one of {sorted(self.valid_methods)}")
-        return {
-            feature: self._importance(model, split, feature, method)
-            for feature in model.feature_names
-        }
-
-    def _importance(
-        self, model: ModelManifest, split: SplitManifest, feature: str, method: str
-    ) -> float:
-        payload = json.dumps(
-            {
-                "model_id": model.model_id,
-                "method": method,
-                "test_name": split.test.name,
-                "feature": feature,
-            },
-            sort_keys=True,
-            default=str,
+        raise NotImplementedError(
+            "Explainer: real importances need a fitted model scored with shap or scikit-learn "
+            "permutation importance; no synthetic result is produced"
         )
-        digest = hashlib.sha256(payload.encode("utf-8")).digest()
-        return int.from_bytes(digest[:8], "big") / float(2**64)

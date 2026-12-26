@@ -1,19 +1,12 @@
 """``CellDetector`` — detect cells (nuclei) per WSI tile.
 
-Production version uses StarDist / HoVerNet / Cellpose. This implementation
-estimates cell count from pixel variance as a proxy for nuclear density.
+Not implemented yet. It will detect nuclei per tile with a trained model
+(StarDist / HoVerNet / Cellpose) and return the per-tile counts.
+``process()`` validates its inputs and then raises ``NotImplementedError``;
+no synthetic result is produced.
 
-Algorithm:
-    1. Validate the tile payload sequence and model name.
-    2. For each tile, compute pixel variance as a proxy for detected cell count.
-    3. Return a mapping of (tile_x, tile_y) to detected cell count.
-
-Math:
-    Cell density per tile:
-
-    $$d_t = \\frac{N_t}{A_t}$$
-
-    where :math:`N_t` is the detected count and :math:`A_t` is the tile area.
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - Schmidt, U., et al. (2018). Cell Detection with Star-convex Polygons. MICCAI.
@@ -21,11 +14,9 @@ References:
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-import numpy as np
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
@@ -33,7 +24,7 @@ from pirn_health.types.wsi_tile_payload import WSITilePayload
 
 
 class CellDetector(Knot):
-    """Detect cells per WSI tile and return per-tile counts."""
+    """Detect cells per WSI tile and return per-tile counts. Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -58,11 +49,12 @@ class CellDetector(Knot):
             model_name: Name of the cell-detection model to use.
 
         Returns:
-            Mapping of (tile_x, tile_y) coordinate tuple to detected cell count.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             TypeError: If tiles is not a sequence or contains non-WSITilePayload items.
             ValueError: If model_name is empty.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         if not isinstance(tiles, (list, tuple)):
             raise TypeError("CellDetector: tiles must be a list or tuple")
@@ -71,13 +63,7 @@ class CellDetector(Knot):
                 raise TypeError("CellDetector: every tile must be WSITilePayload")
         if not isinstance(model_name, str) or not model_name:
             raise ValueError("CellDetector: model_name must be a non-empty string")
-        return await asyncio.to_thread(self._count_cells, list(tiles))
-
-    @staticmethod
-    def _count_cells(payloads: Sequence[WSITilePayload]) -> Mapping[tuple[int, int], int]:
-        result: dict[tuple[int, int], int] = {}
-        for p in payloads:
-            variance = float(np.var(p.data.astype(float)))
-            count = int(variance * p.metadata.width * p.metadata.height / (255.0**2 + 1e-6))
-            result[(p.metadata.tile_x, p.metadata.tile_y)] = count
-        return result
+        raise NotImplementedError(
+            "CellDetector: real implementation needs a trained nucleus detector (StarDist, "
+            "HoVerNet or Cellpose); no synthetic result is produced"
+        )

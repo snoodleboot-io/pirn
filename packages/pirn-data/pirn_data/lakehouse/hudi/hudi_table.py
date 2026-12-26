@@ -11,7 +11,8 @@ The Python ecosystem for Hudi is limited as of mid-2026:
   metadata directory). For read-only consumption the latest commit's
   Parquet files can be read directly with ``pyarrow``.
 
-Accordingly, this adapter is read-only and stub-with-NotImplementedError
+Accordingly, this adapter is read-only (latest data only; time-travel
+reads raise ``NotImplementedError``) and raises ``NotImplementedError``
 for the write paths. Each NotImplementedError points at the Spark/Java
 writer as the production solution. Tests inject a stub vendor table via
 the ``table=`` keyword to exercise the read path without touching the
@@ -87,6 +88,13 @@ class HudiTable(LakehouseTable):
             )
         if self._closed:
             raise RuntimeError("HudiTable is closed")
+        if snapshot_id is not None or as_of_timestamp is not None:
+            raise NotImplementedError(
+                "HudiTable.scan: time-travel reads (snapshot_id / as_of_timestamp) "
+                "need Hudi timeline parsing and per-commit file-slice resolution, "
+                "which no stable Python library provides; the current table data is "
+                "never returned as a snapshot. Use the Hudi Spark/Java reader."
+            )
         if self._table is not None:
             rows = self._scan_stub(self._table, columns)
         else:

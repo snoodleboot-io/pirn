@@ -1,13 +1,12 @@
 """``ADaMDatasetBuilder`` — build CDISC ADaM-style derived datasets.
 
-Production version emits ADaM (Analysis Data Model) datasets such as
-``ADSL``, ``ADAE``, or ``ADTTE`` from raw SDTM records using vendor
-derivation libraries. This stub applies a caller-supplied
-``derived_column -> source_field`` mapping and pipes through the
-trial-id and subject-id keys.
+Builds ADaM-style rows from clinical trial records by copying the
+caller-named ``derivations`` source fields into the derived columns,
+alongside ``trial_id`` and ``subject_id``. It applies no CDISC derivation
+rules and does not validate the result against the ADaM IG.
 
 Algorithm:
-    1. Validate target_dataset and derivations mapping.
+    1. Validate the derivations mapping.
     2. For each trial record, apply the derivations to build a row dict.
     3. Return the rows as a tuple.
 
@@ -18,19 +17,12 @@ Math:
 
 References:
     - CDISC. (2021). Analysis Data Model (ADaM) Implementation Guide v1.3.
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -41,20 +33,16 @@ from pirn_health.types.clinical_trial_record import ClinicalTrialRecord
 class ADaMDatasetBuilder(Knot):
     """Project trial records into an ADaM-style row tuple."""
 
-    _is_stub: ClassVar[bool] = True
-
     def __init__(
         self,
         *,
         records: Knot | Sequence[ClinicalTrialRecord],
-        target_dataset: Knot | str,
         derivations: Knot | Mapping[str, str],
         _config: KnotConfig,
         **kwargs: Any,
     ) -> None:
         super().__init__(
             records=records,
-            target_dataset=target_dataset,
             derivations=derivations,
             _config=_config,
             **kwargs,
@@ -63,7 +51,6 @@ class ADaMDatasetBuilder(Knot):
     async def process(
         self,
         records: Sequence[ClinicalTrialRecord],
-        target_dataset: str,
         derivations: Mapping[str, str],
         **_: Any,
     ) -> tuple[Mapping[str, Any], ...]:
@@ -71,18 +58,15 @@ class ADaMDatasetBuilder(Knot):
 
         Args:
             records: Sequence of ClinicalTrialRecord objects to project.
-            target_dataset: Non-empty name of the target ADaM dataset.
             derivations: Non-empty mapping of derived column name to source field name.
 
         Returns:
             Tuple of dicts with trial_id, subject_id, and all configured derived columns.
 
         Raises:
-            ValueError: If target_dataset is empty or derivations is empty/has invalid keys.
+            ValueError: If derivations is empty or has invalid keys.
             TypeError: If derivations is not a Mapping.
         """
-        if not isinstance(target_dataset, str) or not target_dataset:
-            raise ValueError("ADaMDatasetBuilder: target_dataset must be a non-empty string")
         if not isinstance(derivations, Mapping):
             raise TypeError("ADaMDatasetBuilder: derivations must be a Mapping")
         if len(derivations) == 0:

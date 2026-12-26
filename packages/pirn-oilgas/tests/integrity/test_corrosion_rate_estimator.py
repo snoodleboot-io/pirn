@@ -38,8 +38,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "feature_count"):
             await knot.process(previous_run=_RUN, current_run={}, years_between=5.0)
 
-    async def test_returns_corrosion_rate(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot(years=5.0)
-        out = await knot.process(previous_run=_RUN, current_run=_RUN, years_between=5.0)
-        assert out["max_rate_mpy"] == 5.0
-        assert out["feature_count"] == 10.0
+        with self.assertRaisesRegex(NotImplementedError, "CorrosionRateEstimator"):
+            await knot.process(previous_run=_RUN, current_run=_RUN, years_between=5.0)

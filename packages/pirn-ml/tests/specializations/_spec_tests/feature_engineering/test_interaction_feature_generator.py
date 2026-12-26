@@ -71,11 +71,9 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="ifg"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["ifg"]
-        assert isinstance(out, SplitManifest)
-        features = out.train.feature_names
-        assert "age_x_income" in features
-        assert "age" in features
-        assert "income" in features
-        assert "interactions" in out.train.name
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert (
+            "InteractionFeatureGenerator: " in messages
+            and "no synthetic result is produced" in messages
+        )
