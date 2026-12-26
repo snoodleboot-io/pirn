@@ -14,12 +14,11 @@ Algorithm:
     2. Validate that ``target_table``, when set, is a non-empty string.
     3. Compile the deferred expression to a SQL string via
        ``connection.compile(expression)``.
-    4. If no ``target_table``: execute the expression with
-       ``connection.execute(expression)`` and count resulting rows.
-    5. If ``target_table`` is set: optionally drop the existing table when
+    4. If ``target_table`` is set: optionally drop the existing table when
        ``overwrite=True``, then call ``connection.create_table(target_table, expression)``
-       to materialise the result server-side; count rows via
-       ``connection.execute(expression.count())``.
+       to materialise the result server-side.
+    5. Count rows in the engine via ``connection.execute(expression.count())``,
+       so no result frame is pulled into memory.
     6. Return an :class:`IbisExecutionReceipt` describing the outcome.
 
     ```text
@@ -114,14 +113,11 @@ class IbisToTable(Sink):
         backend = connection.backend if isinstance(connection, IbisConnection) else connection
         compiled_sql = str(backend.compile(batch.expression))
 
-        row_count: int | None = None
-        if target_table is None:
-            executed = backend.execute(batch.expression)
-            row_count = self._row_count(executed)
-        else:
+        if target_table is not None:
             self._materialise_to_table(batch, backend, target_table, overwrite)
-            count_expr = batch.expression.count()
-            row_count = int(backend.execute(count_expr))
+        # Count in the engine: executing the expression to a pandas frame only to
+        # take its length would pull every row into memory.
+        row_count = int(backend.execute(batch.expression.count()))
 
         return IbisExecutionReceipt(
             backend_name=batch.backend_name,
@@ -141,12 +137,3 @@ class IbisToTable(Sink):
         if overwrite and target_table in connection.list_tables():
             connection.drop_table(target_table)
         connection.create_table(target_table, batch.expression)
-
-    @staticmethod
-    def _row_count(executed: Any) -> int | None:
-        # Most Ibis backends return a pandas DataFrame; some return a
-        # PyArrow Table. Both expose len().
-        try:
-            return len(executed)
-        except TypeError:
-            return None
