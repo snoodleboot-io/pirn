@@ -14,8 +14,10 @@ from pirn.backends.in_memory.in_memory_history import InMemoryHistory
 from pirn.core.content_hasher import ContentHasher
 from pirn.core.knot_config import KnotConfig
 from pirn.exceptions.value_evicted_error import ValueEvictedError
+from pirn.tapestry import Tapestry
 
 from pirn_agents.memory.stores.keyed_lineage_store import KeyedLineageStore
+from tests.memory.tapestry_reference_keyed_write import TapestryReferenceKeyedWrite
 
 
 @pytest.fixture
@@ -187,3 +189,43 @@ class TestALostValueIsNotReportedAsAbsence:
         await store.put(namespace="ns", key="k1", value={"a": 1})
         await store.delete(namespace="ns", key="k1")
         assert await store.get(namespace="ns", key="k1") is None
+
+
+class TestWriteIsADirectAppend:
+    """PIR-904: a write records the row a one-knot run did, without running an engine."""
+
+    async def test_row_matches_the_one_knot_tapestry_row(self) -> None:
+        # Arrange
+        direct = KeyedLineageStore(history=InMemoryHistory(), data_store=InMemoryDataStore())
+        reference_history = InMemoryHistory()
+        reference_data = InMemoryDataStore()
+        value = {"v": 1, "text": "hello"}
+
+        # Act
+        await direct.put(namespace="ns", key="k1", value=value)
+        await TapestryReferenceKeyedWrite.put(reference_history, reference_data, "ns:k1", value)
+
+        # Assert -- identical but for run identity, timing, dispatcher and source snapshot
+        mine = (await direct.history.query_lineage_by_knot_id("ns:k1"))[0]
+        theirs = (await reference_history.query_lineage_by_knot_id("ns:k1"))[0]
+        skip = {"run_id", "started_at", "finished_at", "dispatcher", "source_hash"}
+        assert mine.model_dump(exclude=skip) == theirs.model_dump(exclude=skip)
+        assert await direct.data_store.get(mine.output_hash or "") == value
+
+    async def test_the_run_is_recorded_and_retrievable(self, store: KeyedLineageStore) -> None:
+        await store.put(namespace="ns", key="k1", value={"v": 1})
+        row = (await store.history.query_lineage_by_knot_id("ns:k1"))[0]
+        run = await store.history.get_run(row.run_id)
+        assert run is not None
+        assert run.terminals_requested == ["ns:k1"]
+        assert run.outputs == {"ns:k1": {"v": 1}}
+
+    async def test_a_write_does_not_build_a_tapestry(
+        self, store: KeyedLineageStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def forbidden(*_: object, **__: object) -> None:
+            raise AssertionError("put must not construct a Tapestry")
+
+        monkeypatch.setattr(Tapestry, "__init__", forbidden)
+        await store.put(namespace="ns", key="k1", value={"v": 1})
+        assert await store.get(namespace="ns", key="k1") == {"v": 1}

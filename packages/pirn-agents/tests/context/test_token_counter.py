@@ -104,3 +104,31 @@ class TestValidation(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCacheIsBounded(unittest.TestCase):
+    """PIR-904: the memo cache was unbounded; it is now an LRU."""
+
+    def test_default_bound_is_documented_4096(self) -> None:
+        counter = TokenCounter(estimator=StubWordTokenEstimator())
+        for i in range(5000):
+            counter.count(f"text {i}")
+        assert counter.cache_info()["size"] == 4096
+
+    def test_evicts_the_least_recently_used_text(self) -> None:
+        est = StubWordTokenEstimator()
+        counter = TokenCounter(estimator=est, max_cache_entries=2)
+        counter.count("a")
+        counter.count("b")
+        counter.count("a")  # refresh "a"; "b" is now the oldest
+        counter.count("c")  # evicts "b"
+        before = counter.cache_info()["misses"]
+        counter.count("a")
+        assert counter.cache_info()["misses"] == before
+        counter.count("b")
+        assert counter.cache_info()["misses"] == before + 1
+
+    def test_rejects_non_positive_bound(self) -> None:
+        for bad in (0, -1, True):
+            with self.assertRaises(ValueError):
+                TokenCounter(estimator=StubWordTokenEstimator(), max_cache_entries=bad)

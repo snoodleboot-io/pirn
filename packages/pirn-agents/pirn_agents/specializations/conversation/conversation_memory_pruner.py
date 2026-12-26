@@ -30,7 +30,6 @@ References:
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Any
 
 from pirn.core.knot import Knot
@@ -95,16 +94,15 @@ class ConversationMemoryPruner(Knot):
                     f"ConversationMemoryPruner: messages[{index}] must be an "
                     f"AgentMessage, got {type(msg).__name__}"
                 )
-        result = list(messages.data)
-        total = sum(len(msg.content) for msg in result)
-        prunable_index = self._oldest_prunable(result)
-        while total > token_budget and prunable_index is not None:
-            total -= len(result.pop(prunable_index).content)
-            prunable_index = self._oldest_prunable(result)
+        # One pass: the oldest non-system message is always the next one met, so
+        # dropping each as it is reached (while over budget) removes exactly the
+        # messages repeated "remove the oldest non-system" would, in O(M).
+        total = sum(len(msg.content) for msg in messages.data)
+        result: list[AgentMessage] = []
+        for msg in messages.data:
+            if total > token_budget and msg.role != "system":
+                total -= len(msg.content)
+                continue
+            result.append(msg)
         removed = len(result) < len(messages.data)
         return messages.derive(result, truncated=messages.metadata.truncated or removed)
-
-    @staticmethod
-    def _oldest_prunable(messages: Sequence[AgentMessage]) -> int | None:
-        """Index of the oldest non-system message, or ``None`` when only system turns remain."""
-        return next((i for i, msg in enumerate(messages) if msg.role != "system"), None)

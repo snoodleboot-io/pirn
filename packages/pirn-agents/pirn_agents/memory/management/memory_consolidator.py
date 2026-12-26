@@ -45,6 +45,7 @@ Clean input (no group of two or more) starts no inner run.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Sequence
 from typing import Any
 
@@ -132,7 +133,9 @@ class MemoryConsolidator(NestedRunKnot):
         episodic = [
             self._require_record(record) for record in records if record.data.kind == "episodic"
         ]
-        groups = [tuple(group) for group in grouper.group(episodic) if len(group) >= 2]
+        # Grouping is CPU-bound pure python; keep it off the event loop.
+        grouped = await asyncio.to_thread(grouper.group, episodic)
+        groups = [tuple(group) for group in grouped if len(group) >= 2]
         if not groups:
             return []
         return await self._consolidate(groups, summarizer, conflict_policy, store)

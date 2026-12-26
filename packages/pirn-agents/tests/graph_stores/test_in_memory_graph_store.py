@@ -77,3 +77,25 @@ class TestInMemoryGraphStoreSpecifics(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestInMemoryGraphStoreDetach(unittest.IsolatedAsyncioTestCase):
+    async def test_high_degree_node_keeps_edge_order_through_deletes_and_reupsert(self) -> None:
+        store = InMemoryGraphStore()
+        await store.upsert_nodes([GraphNode.create(id=f"n{i}", type="T") for i in range(50)])
+        await store.upsert_edges(
+            [
+                GraphEdge.create(id=f"e{i}", source_id="n0", target_id=f"n{i}", type="R")
+                for i in range(1, 50)
+            ]
+        )
+        await store.delete_edges([f"e{i}" for i in range(1, 50, 2)])
+        await store.upsert_edges(
+            [GraphEdge.create(id="e2", source_id="n0", target_id="n2", type="R")]
+        )
+        hits = await store.neighbors("n0", direction="out")
+        order = [hit.edge.id for hit in hits]
+        survivors = [f"e{i}" for i in range(2, 50, 2) if i != 2] + ["e2"]
+        assert order == survivors
+        await store.delete_nodes(["n0"])
+        assert await store.neighbors("n5", direction="in") == []

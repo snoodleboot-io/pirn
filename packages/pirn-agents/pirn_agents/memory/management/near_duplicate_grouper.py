@@ -19,6 +19,7 @@ their earliest member — so consolidation is deterministic.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -77,14 +78,60 @@ class NearDuplicateGrouper(PirnOpaqueValue):
                 )
         token_sets = [self._tokenize(record.data.content) for record in items]
         parent = list(range(len(items)))
-        for i in range(len(items)):
-            for j in range(i + 1, len(items)):
-                if self._jaccard(token_sets[i], token_sets[j]) >= self.threshold:
-                    self._union(parent, i, j)
+        self._link_similar(token_sets, parent)
         groups: dict[int, list[MemoryRecord]] = {}
         for index, record in enumerate(items):
             groups.setdefault(self._find(parent, index), []).append(record)
         return [groups[root] for root in sorted(groups)]
+
+    def _link_similar(self, token_sets: Sequence[frozenset[str]], parent: list[int]) -> None:
+        """Union every pair whose Jaccard similarity meets ``threshold``.
+
+        Finds exactly the pairs the all-pairs scan would, without scoring them
+        all. Two exact filters bound the candidates:
+
+        * **size bound** -- ``J(a, b) <= min(|a|, |b|) / max(|a|, |b|)``, so a
+          pair whose size ratio is already below ``threshold`` cannot match;
+        * **prefix filter** -- with every set's tokens ordered rarest-first, a
+          pair with ``J >= t`` must share a token inside both sets' first
+          ``|x| - ceil(t * |x|) + 1`` tokens, so only those tokens are indexed.
+
+        Survivors are scored with :meth:`_jaccard`, so the edge set (and hence
+        the connected components) is identical to the all-pairs result. Two
+        empty sets have ``J == 1.0`` and are linked directly.
+        """
+        frequency: dict[str, int] = {}
+        for tokens in token_sets:
+            for token in tokens:
+                frequency[token] = frequency.get(token, 0) + 1
+        rank = {
+            token: position
+            for position, token in enumerate(sorted(frequency, key=frequency.__getitem__))
+        }
+        index: dict[str, list[int]] = {}
+        first_empty: int | None = None
+        for current, tokens in enumerate(token_sets):
+            if not tokens:
+                if first_empty is None:
+                    first_empty = current
+                else:
+                    self._union(parent, first_empty, current)
+                continue
+            size = len(tokens)
+            needed = max(1, math.ceil(self.threshold * size - 1e-9))
+            prefix = sorted(tokens, key=rank.__getitem__)[: size - needed + 1]
+            candidates: set[int] = set()
+            for token in prefix:
+                candidates.update(index.get(token, ()))
+                index.setdefault(token, []).append(current)
+            for other in sorted(candidates):
+                if self._find(parent, other) == self._find(parent, current):
+                    continue
+                other_size = len(token_sets[other])
+                if min(size, other_size) / max(size, other_size) < self.threshold:
+                    continue
+                if self._jaccard(token_sets[other], tokens) >= self.threshold:
+                    self._union(parent, other, current)
 
     def _pirn_audit_dict(self) -> dict[str, Any]:
         return {"threshold": self.threshold}
