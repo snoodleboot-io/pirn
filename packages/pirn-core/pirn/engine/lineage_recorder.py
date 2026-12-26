@@ -8,10 +8,11 @@ arguments), so both are ``@staticmethod``.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from pirn.core.content_hasher import ContentHasher
 from pirn.core.err import Err
+from pirn.core.identity_weak_memo import IdentityWeakMemo
 from pirn.core.knot_lineage import KnotLineage
 from pirn.core.knot_source_record import KnotSourceRecord
 from pirn.core.ok import Ok
@@ -21,6 +22,7 @@ from pirn.recording.invocation_identity import InvocationIdentity
 
 if TYPE_CHECKING:
     from pirn.core.knot import Knot
+    from pirn.core.knot_config import KnotConfig
     from pirn.core.result import Result
     from pirn.core.run_context import RunContext
     from pirn.engine.run_value_hashes import RunValueHashes
@@ -29,10 +31,22 @@ if TYPE_CHECKING:
 class LineageRecorder:
     """Stateless helpers that build and stash a ``KnotLineage`` record."""
 
-    @staticmethod
-    def config_hash(knot: Knot) -> str:
+    # ``config_hash`` per live ``KnotConfig``.  The config is frozen and every
+    # field its dump covers is immutable, so the hash is a property of the object;
+    # recomputing it for every knot on every run was a measurable share of the
+    # engine loop (PIR-904).  Keyed by identity, held weakly.
+    _config_hashes: ClassVar[IdentityWeakMemo[KnotConfig, str]] = IdentityWeakMemo()
+
+    @classmethod
+    def config_hash(cls, knot: Knot) -> str:
         """Hash the knot's canonical config — the value lineage records."""
-        return ContentHasher.hash(knot.config.model_dump(mode="json"))
+        config = knot.config
+        cached = cls._config_hashes.get(config)
+        if cached is not None:
+            return cached
+        digest = ContentHasher.hash(config.model_dump(mode="json"))
+        cls._config_hashes.put(config, digest)
+        return digest
 
     @staticmethod
     def record_lineage(
