@@ -26,7 +26,8 @@ Algorithm:
     1. Validate the pools, the table and column identifiers, and that
        ``primary_keys`` is a subset of ``column_names``.
     2. Materialise the source rows from ``rows`` or ``source_query``.
-    3. Fetch every current target row; index it by primary key.
+    3. Fetch only the target rows whose primary key is in the batch (chunked
+       ``IN`` filters); index them by primary key.
     4. Classify each source row: INSERT when its key is absent, UPDATE when a
        non-key value differs, skip when nothing changed.
     5. Inside one transaction on ``target_pool``, issue one ``execute_many`` for
@@ -53,12 +54,17 @@ from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 from pirn_data.pool_validator import PoolValidator
+from pirn_data.specializations.key_filtered_fetch import KeyFilteredFetch
 from pirn_data.specializations.pool_merge_knot import PoolMergeKnot
 from pirn_data.specializations.scd.scd_type_1_queries import ScdType1Queries
 
 
 class ScdType1(PoolMergeKnot):
-    """Perform a Type 1 SCD merge: overwrite changed rows, insert new rows."""
+    """Perform a Type 1 SCD merge: overwrite changed rows, insert new rows.
+
+    The key columns should be indexed: the batch read filters on them and the
+    UPDATE matches on them, so without an index each is a scan of the target.
+    """
 
     def __init__(
         self,
@@ -100,8 +106,13 @@ class ScdType1(PoolMergeKnot):
         select_q = ScdType1Queries.select_query(target_table, column_tuple)
         insert_q = ScdType1Queries.insert_query(target_table, column_tuple)
         update_q = ScdType1Queries.update_query(target_table, primary_key_tuple, non_key_columns)
-        existing_rows = await target_pool.fetch_all(select_q)
         key_indices = tuple(column_tuple.index(k) for k in primary_key_tuple)
+        existing_rows = await KeyFilteredFetch.fetch_all(
+            target_pool,
+            select_q,
+            primary_key_tuple,
+            [tuple(row[i] for i in key_indices) for row in source_rows],
+        )
         non_key_indices = tuple(column_tuple.index(c) for c in non_key_columns)
         existing_by_key = ScdType1._index_rows_by_key(existing_rows, key_indices)
         inserts: list[tuple[Any, ...]] = []

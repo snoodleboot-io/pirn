@@ -12,11 +12,12 @@ Algorithm:
     2. Validate all inputs: pool types, non-empty strings, identifier safety,
        and dim_lookups structure.
     3. Fetch all source rows.
-    4. For each row look up each dimension's surrogate key via the configured
-       ``natural_key_columns`` and ``surrogate_key_column``; substitute
-       ``unknown_sk`` when no match is found.
-    5. INSERT the fact row (fact columns + resolved FKs) into the target
-       table.
+    4. For each dimension, read the natural-key to surrogate-key map once for
+       the keys the batch uses (chunked ``IN`` filters), then resolve every
+       row from that map; substitute ``unknown_sk`` when no match is found.
+       Matching is by Python value equality on the keys the dimension returns.
+    5. INSERT every fact row (fact columns + resolved FKs) with one
+       ``execute_many`` inside one transaction on the target pool.
     6. Return a summary dict with ``succeeded``, ``target_table``,
        ``rows_inserted``, and ``late_arriving_count``.
 
@@ -37,6 +38,7 @@ from pirn.core.knot_config import KnotConfig
 
 from pirn_data.identifier_validator import IdentifierValidator
 from pirn_data.pool_validator import PoolValidator
+from pirn_data.specializations.key_filtered_fetch import KeyFilteredFetch
 from pirn_data.value_shape import ValueShape
 
 
@@ -71,16 +73,37 @@ class FactTableLoad(Knot):
         )
 
     @staticmethod
-    def _build_dim_lookup_query(spec: dict[str, Any]) -> str:
-        sk_col = spec["surrogate_key_column"]
-        dim_table = spec["dim_table"]
+    async def _load_surrogate_map(
+        spec: dict[str, Any],
+        row_dicts: list[dict[str, Any]],
+        target_pool: DatabaseConnectionPool,
+    ) -> dict[tuple[Any, ...], Any]:
+        """Read one dimension's natural-key to surrogate-key map for the batch, once.
+
+        Only the natural keys the batch uses are read (chunked ``IN`` filters).
+        A natural key holding NULL is never looked up (``= NULL`` matches
+        nothing), so it resolves to the unknown key. When a natural key has
+        several dimension rows, the first one returned wins.
+        """
         nk_cols = spec["natural_key_columns"]
+        keys = [tuple(row[c] for c in nk_cols) for row in row_dicts]
+        pool = spec["dim_pool"] or target_pool
+        select_q = (
+            f"SELECT {', '.join(nk_cols)}, {spec['surrogate_key_column']} FROM {spec['dim_table']}"
+        )
         is_current = spec.get("is_current_column")
-        where = " AND ".join(f"{c} = ?" for c in nk_cols)
-        base = f"SELECT {sk_col} FROM {dim_table} WHERE {where}"
-        if is_current:
-            return f"{base} AND {is_current} = 1"
-        return base
+        rows = await KeyFilteredFetch.fetch_all(
+            pool,
+            select_q,
+            nk_cols,
+            [key for key in keys if None not in key],
+            extra_condition=f"{is_current} = 1" if is_current else None,
+        )
+        surrogate_map: dict[tuple[Any, ...], Any] = {}
+        for row in rows:
+            row_t = tuple(row)
+            surrogate_map.setdefault(row_t[: len(nk_cols)], row_t[len(nk_cols)])
+        return surrogate_map
 
     @staticmethod
     def _build_insert_query(
@@ -162,24 +185,28 @@ class FactTableLoad(Knot):
         fk_columns = [spec["fact_fk_column"] for spec in validated_lookups]
         insert_q = self._build_insert_query(target_table, fact_col_tuple, fk_columns)
         source_rows = await source_pool.fetch_all(source_query)
-        rows_inserted = 0
+        row_dicts = [dict(zip(src_col_tuple, row, strict=False)) for row in source_rows]
+        surrogate_maps = [
+            await self._load_surrogate_map(spec, row_dicts, target_pool)
+            for spec in validated_lookups
+        ]
         late_arriving_count = 0
-        for row in source_rows:
-            row_dict = dict(zip(src_col_tuple, row, strict=False))
+        fact_rows: list[tuple[Any, ...]] = []
+        for row_dict in row_dicts:
             fact_values = tuple(row_dict[c] for c in fact_col_tuple)
             fk_values: list[Any] = []
-            for spec in validated_lookups:
-                pool = spec["dim_pool"] or target_pool
-                lookup_q = self._build_dim_lookup_query(spec)
+            for spec, surrogate_map in zip(validated_lookups, surrogate_maps, strict=True):
                 nk_values = tuple(row_dict[c] for c in spec["natural_key_columns"])
-                sk_rows = await pool.fetch_all(lookup_q, nk_values)
-                if sk_rows:
-                    fk_values.append(sk_rows[0][0])
+                if nk_values in surrogate_map:
+                    fk_values.append(surrogate_map[nk_values])
                 else:
                     fk_values.append(unknown_sk)
                     late_arriving_count += 1
-            await target_pool.execute(insert_q, (*fact_values, *fk_values))
-            rows_inserted += 1
+            fact_rows.append((*fact_values, *fk_values))
+        if fact_rows:
+            async with target_pool.transaction() as transaction:
+                await transaction.execute_many(insert_q, fact_rows)
+        rows_inserted = len(fact_rows)
         return {
             "succeeded": True,
             "target_table": target_table,

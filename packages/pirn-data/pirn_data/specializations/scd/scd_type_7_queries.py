@@ -17,9 +17,9 @@ class ScdType7Queries:
     def select_query(
         target_table: str, column_names: tuple[str, ...], current_flag_column: str
     ) -> str:
-        """Select the current row per key."""
+        """Select columns with no WHERE clause; the merge adds the current-row and key filters."""
         column_list = ", ".join(column_names)
-        return f"SELECT {column_list} FROM {target_table} WHERE {current_flag_column} = 1"
+        return f"SELECT {column_list} FROM {target_table}"
 
     @staticmethod
     def max_surrogate_query(target_table: str, surrogate_key_column: str) -> str:

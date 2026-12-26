@@ -55,13 +55,19 @@ from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 from pirn_data.pool_validator import PoolValidator
+from pirn_data.specializations.key_filtered_fetch import KeyFilteredFetch
 from pirn_data.specializations.pool_merge_knot import PoolMergeKnot
 from pirn_data.specializations.scd.scd_type_7_queries import ScdType7Queries
 from pirn_data.value_shape import ValueShape
 
 
 class ScdType7(PoolMergeKnot):
-    """Perform a Type 7 SCD merge: surrogate-keyed history with an optional current view."""
+    """Perform a Type 7 SCD merge: surrogate-keyed history with an optional current view.
+
+    The key columns should be indexed: the batch read filters on them and the
+    expire UPDATE matches on them, so without an index each is a scan of the
+    target (O(batch x target) for the UPDATE).
+    """
 
     def __init__(
         self,
@@ -148,10 +154,16 @@ class ScdType7(PoolMergeKnot):
         expire_q = ScdType7Queries.expire_query(
             target_table, primary_key_tuple, expiry_date_column, current_flag_column
         )
-        existing_rows = await target_pool.fetch_all(select_q)
+        key_indices = tuple(column_tuple.index(k) for k in primary_key_tuple)
+        existing_rows = await KeyFilteredFetch.fetch_all(
+            target_pool,
+            select_q,
+            primary_key_tuple,
+            [tuple(row[i] for i in key_indices) for row in source_rows],
+            extra_condition=f"{current_flag_column} = 1",
+        )
         max_surrogate_rows = await target_pool.fetch_all(max_q)
         next_surrogate = int(max_surrogate_rows[0][0]) + 1 if max_surrogate_rows else 1
-        key_indices = tuple(column_tuple.index(k) for k in primary_key_tuple)
         non_key_columns = tuple(c for c in column_tuple if c not in primary_key_tuple)
         non_key_indices = tuple(column_tuple.index(c) for c in non_key_columns)
         existing_by_key = ScdType7._index_rows_by_key(existing_rows, key_indices)

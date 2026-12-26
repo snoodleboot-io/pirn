@@ -17,11 +17,15 @@ Algorithm:
        and scd_type membership.
     3. Fetch all source rows and determine the next surrogate key from
        ``MAX(surrogate_key_column)`` on the target table.
-    4. For each source row look up whether the natural key already exists.
-       - Type 1: INSERT new rows; UPDATE changed rows.
-       - Type 2: INSERT new rows with history columns; close out existing
+    4. Fetch the existing target rows for the batch's natural keys once
+       (chunked ``IN`` filters), classify every source row in Python, and
+       assign surrogate keys in source order.
+       - Type 1: INSERT new rows; UPDATE known rows.
+       - Type 2: INSERT new rows with history columns; close out changed
          rows before inserting the new version.
-    5. Return a summary dict with ``succeeded``, ``target_table``,
+    5. Apply one ``execute_many`` per statement kind inside one transaction,
+       so a failure leaves the dimension untouched.
+    6. Return a summary dict with ``succeeded``, ``target_table``,
        ``rows_inserted``, and ``rows_updated`` (Type 1) or ``rows_closed``
        (Type 2).
 
@@ -43,6 +47,7 @@ from pirn.core.knot_config import KnotConfig
 
 from pirn_data.identifier_validator import IdentifierValidator
 from pirn_data.pool_validator import PoolValidator
+from pirn_data.specializations.key_filtered_fetch import KeyFilteredFetch
 
 
 class DimTableLoad(Knot):
@@ -80,20 +85,6 @@ class DimTableLoad(Knot):
             _config=_config,
             **kwargs,
         )
-
-    @staticmethod
-    def _select_current_query(
-        target_table: str,
-        natural_key_columns: tuple[str, ...],
-        non_key_columns: tuple[str, ...],
-        scd_type: int,
-        current_flag_column: str,
-    ) -> str:
-        cols = ", ".join(non_key_columns)
-        where = " AND ".join(f"{c} = ?" for c in natural_key_columns)
-        if scd_type == 2:
-            return f"SELECT {cols} FROM {target_table} WHERE {where} AND {current_flag_column} = 1"
-        return f"SELECT {cols} FROM {target_table} WHERE {where}"
 
     @staticmethod
     def _max_sk_query(target_table: str, surrogate_key_column: str) -> str:
@@ -157,6 +148,136 @@ class DimTableLoad(Knot):
         placeholders = ", ".join(["?"] * len(all_cols))
         return f"INSERT INTO {target_table} ({col_list}) VALUES ({placeholders})"
 
+    @staticmethod
+    async def _load_type1(
+        batch: list[tuple[tuple[Any, ...], tuple[Any, ...]]],
+        target_pool: DatabaseConnectionPool,
+        target_table: str,
+        surrogate_key_column: str,
+        nk_tuple: tuple[str, ...],
+        non_key_tuple: tuple[str, ...],
+        next_sk: int,
+    ) -> dict[str, int]:
+        """Insert new keys and overwrite known ones: two statements, one transaction.
+
+        The batch is read in source order, so a natural key repeated in the
+        batch is inserted by its first row and updated by each later one, exactly
+        as a row-at-a-time load does. A key holding NULL never matches a stored
+        row (``= NULL`` is never true), so each such row is inserted.
+        """
+        select_q = f"SELECT {', '.join(nk_tuple)} FROM {target_table}"
+        existing = await KeyFilteredFetch.fetch_all(
+            target_pool,
+            select_q,
+            nk_tuple,
+            [nk for nk, _ in batch if None not in nk],
+        )
+        known = {tuple(row) for row in existing}
+        inserts: list[tuple[Any, ...]] = []
+        updates: list[tuple[Any, ...]] = []
+        for nk_values, non_key_values in batch:
+            if None in nk_values or nk_values not in known:
+                inserts.append((next_sk, *nk_values, *non_key_values))
+                next_sk += 1
+                if None not in nk_values:
+                    known.add(nk_values)
+            else:
+                updates.append((*non_key_values, *nk_values))
+        async with target_pool.transaction() as transaction:
+            if inserts:
+                await transaction.execute_many(
+                    DimTableLoad._insert_type1_query(
+                        target_table, surrogate_key_column, nk_tuple, non_key_tuple
+                    ),
+                    inserts,
+                )
+            if updates:
+                await transaction.execute_many(
+                    DimTableLoad._update_type1_query(target_table, nk_tuple, non_key_tuple),
+                    updates,
+                )
+        return {"rows_inserted": len(inserts), "rows_updated": len(updates)}
+
+    @staticmethod
+    async def _load_type2(
+        batch: list[tuple[tuple[Any, ...], tuple[Any, ...]]],
+        target_pool: DatabaseConnectionPool,
+        target_table: str,
+        surrogate_key_column: str,
+        nk_tuple: tuple[str, ...],
+        non_key_tuple: tuple[str, ...],
+        history_columns: tuple[str, str, str],
+        next_sk: int,
+    ) -> dict[str, int]:
+        """Version changed keys and insert new ones: two statements, one transaction.
+
+        A natural key repeated in the batch supersedes its own earlier row: that
+        row is inserted already closed, with the later row's timestamp, which is
+        the state a row-at-a-time load leaves behind. A key holding NULL never
+        matches a stored row, so each such row is inserted.
+        """
+        valid_from_column, valid_to_column, current_flag_column = history_columns
+        select_q = f"SELECT {', '.join((*nk_tuple, *non_key_tuple))} FROM {target_table}"
+        existing = await KeyFilteredFetch.fetch_all(
+            target_pool,
+            select_q,
+            nk_tuple,
+            [nk for nk, _ in batch if None not in nk],
+            extra_condition=f"{current_flag_column} = 1",
+        )
+        key_width = len(nk_tuple)
+        stored: dict[tuple[Any, ...], tuple[Any, ...]] = {}
+        for row in existing:
+            row_t = tuple(row)
+            stored.setdefault(row_t[:key_width], row_t[key_width:])
+        value_end = 1 + key_width + len(non_key_tuple)
+        pending: dict[tuple[Any, ...], list[Any]] = {}
+        inserts: list[list[Any]] = []
+        closes: list[tuple[Any, ...]] = []
+        rows_closed = 0
+        for nk_values, non_key_values in batch:
+            now_iso = datetime.now(UTC).isoformat()
+            tracked = None not in nk_values
+            if tracked and nk_values in pending:
+                earlier = pending[nk_values]
+                if tuple(earlier[1 + key_width : value_end]) == non_key_values:
+                    continue
+                earlier[value_end + 1] = now_iso
+                earlier[value_end + 2] = 0
+                rows_closed += 1
+            elif tracked and nk_values in stored:
+                if stored[nk_values] == non_key_values:
+                    continue
+                closes.append((now_iso, *nk_values))
+                rows_closed += 1
+            new_row = [next_sk, *nk_values, *non_key_values, now_iso, None, 1]
+            next_sk += 1
+            inserts.append(new_row)
+            if tracked:
+                pending[nk_values] = new_row
+        async with target_pool.transaction() as transaction:
+            if closes:
+                await transaction.execute_many(
+                    DimTableLoad._close_out_query(
+                        target_table, nk_tuple, valid_to_column, current_flag_column
+                    ),
+                    closes,
+                )
+            if inserts:
+                await transaction.execute_many(
+                    DimTableLoad._insert_type2_query(
+                        target_table,
+                        surrogate_key_column,
+                        nk_tuple,
+                        non_key_tuple,
+                        valid_from_column,
+                        valid_to_column,
+                        current_flag_column,
+                    ),
+                    [tuple(row) for row in inserts],
+                )
+        return {"rows_inserted": len(inserts), "rows_closed": rows_closed}
+
     async def process(
         self,
         *,
@@ -203,70 +324,39 @@ class DimTableLoad(Knot):
             self._max_sk_query(target_table, surrogate_key_column)
         )
         next_sk = sk_rows[0][0] + 1
-        rows_inserted = 0
-        rows_updated = 0
-        rows_closed = 0
-        select_q = self._select_current_query(
-            target_table, nk_tuple, non_key_tuple, scd_type, current_flag_column
-        )
-        if scd_type == 1:
-            insert_q = self._insert_type1_query(
-                target_table, surrogate_key_column, nk_tuple, non_key_tuple
+        batch: list[tuple[tuple[Any, ...], tuple[Any, ...]]] = []
+        for row in source_rows:
+            row_dict = dict(zip(source_columns, row, strict=False))
+            batch.append(
+                (
+                    tuple(row_dict[k] for k in nk_tuple),
+                    tuple(row_dict[k] for k in non_key_tuple),
+                )
             )
-            update_q = self._update_type1_query(target_table, nk_tuple, non_key_tuple)
-            for row in source_rows:
-                row_dict = dict(zip(source_columns, row, strict=False))
-                nk_values = tuple(row_dict[k] for k in nk_tuple)
-                non_key_values = tuple(row_dict[k] for k in non_key_tuple)
-                existing = await target_pool.fetch_all(select_q, nk_values)
-                if not existing:
-                    await target_pool.execute(
-                        insert_q,
-                        (next_sk, *nk_values, *non_key_values),
-                    )
-                    next_sk += 1
-                    rows_inserted += 1
-                else:
-                    await target_pool.execute(update_q, (*non_key_values, *nk_values))
-                    rows_updated += 1
-        else:
-            insert_q = self._insert_type2_query(
+        if scd_type == 1:
+            counts = await DimTableLoad._load_type1(
+                batch,
+                target_pool,
                 target_table,
                 surrogate_key_column,
                 nk_tuple,
                 non_key_tuple,
-                valid_from_column,
-                valid_to_column,
-                current_flag_column,
+                next_sk,
             )
-            close_q = self._close_out_query(
-                target_table, nk_tuple, valid_to_column, current_flag_column
+        else:
+            counts = await DimTableLoad._load_type2(
+                batch,
+                target_pool,
+                target_table,
+                surrogate_key_column,
+                nk_tuple,
+                non_key_tuple,
+                (valid_from_column, valid_to_column, current_flag_column),
+                next_sk,
             )
-            for row in source_rows:
-                row_dict = dict(zip(source_columns, row, strict=False))
-                nk_values = tuple(row_dict[k] for k in nk_tuple)
-                non_key_values = tuple(row_dict[k] for k in non_key_tuple)
-                existing = await target_pool.fetch_all(select_q, nk_values)
-                now_iso = datetime.now(UTC).isoformat()
-                if not existing:
-                    await target_pool.execute(
-                        insert_q,
-                        (next_sk, *nk_values, *non_key_values, now_iso, None, 1),
-                    )
-                    next_sk += 1
-                    rows_inserted += 1
-                    continue
-                current_values = tuple(existing[0])
-                if current_values == non_key_values:
-                    continue
-                await target_pool.execute(close_q, (now_iso, *nk_values))
-                rows_closed += 1
-                await target_pool.execute(
-                    insert_q,
-                    (next_sk, *nk_values, *non_key_values, now_iso, None, 1),
-                )
-                next_sk += 1
-                rows_inserted += 1
+        rows_inserted = counts["rows_inserted"]
+        rows_updated = counts.get("rows_updated", 0)
+        rows_closed = counts.get("rows_closed", 0)
         result: dict[str, Any] = {
             "succeeded": True,
             "target_table": target_table,
