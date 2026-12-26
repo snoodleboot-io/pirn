@@ -72,9 +72,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="ra"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["ra"]
-        assert "histogram" in out
-        assert len(out["histogram"]) == 10
-        assert "durbin_watson" in out
-        assert "heteroscedastic" in out
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "ResidualAnalyzer: " in messages

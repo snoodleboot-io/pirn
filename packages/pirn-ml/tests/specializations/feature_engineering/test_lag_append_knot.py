@@ -38,7 +38,6 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="lag"),
             )
         result = await t.run(RunRequest())
-        split = result.outputs["lag"]
-        self.assertIsInstance(split, SplitManifest)
-        self.assertIn("sales_lag_1", split.train.feature_names)
-        self.assertIn("sales_lag_7", split.train.feature_names)
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "LagAppendKnot: " in messages

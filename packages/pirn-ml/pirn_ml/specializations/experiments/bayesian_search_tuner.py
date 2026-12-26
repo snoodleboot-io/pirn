@@ -1,10 +1,9 @@
 """``BayesianSearchTuner`` — Bayesian hyperparameter search.
 
-Wraps :class:`HyperparamSearch` with ``strategy="bayesian"``. The number
-of evaluated trials is capped by ``n_trials``; the orchestration layer's
-search returns a deterministic best candidate so the pipeline is
-well-defined offline. Concrete subclasses of :class:`HyperparamSearch`
-override scoring to drive a real BO loop.
+Wraps :class:`HyperparamSearch` with ``strategy="bayesian"``. The
+``bayesian`` strategy is not implemented there and raises
+``NotImplementedError`` (it is not silently replaced by random search), so
+running this tuner raises as well.
 
 Algorithm:
     1. Receive ``split`` (SplitManifest), ``algorithm``, ``search_space``,

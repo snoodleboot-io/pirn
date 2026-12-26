@@ -77,8 +77,8 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="cd"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["cd"]
-        assert isinstance(out["drift_detected"], bool)
-        assert 0.0 <= out["statistic"] <= 1.0
-        assert out["method"] == "adwin"
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert (
+            "ConceptDriftDetector: " in messages and "no synthetic result is produced" in messages
+        )

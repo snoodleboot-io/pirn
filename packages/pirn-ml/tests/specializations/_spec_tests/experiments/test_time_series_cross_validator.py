@@ -13,7 +13,6 @@ from pirn_ml.specializations.experiments.time_series_cross_validator import (
     TimeSeriesCrossValidator,
 )
 from pirn_ml.types.dataset_manifest import DatasetManifest
-from pirn_ml.types.eval_report_payload import EvalReportPayload
 
 
 @KnotFactory.knot
@@ -64,13 +63,9 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="tscv"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        report = result.outputs["tscv"]
-        assert isinstance(report, EvalReportPayload)
-        assert "rmse" in report.data.scores
-        assert report.data.details["n_splits"] == 3
-        per_fold = report.data.details["per_fold_metrics"]
-        assert isinstance(per_fold, list) and len(per_fold) == 3
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages
 
     async def test_model_id_contains_algorithm(self) -> None:
         with Tapestry() as t:
@@ -83,6 +78,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="tscv"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        report = result.outputs["tscv"]
-        assert "xgb" in report.metadata.model_id
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

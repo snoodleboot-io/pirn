@@ -1,25 +1,13 @@
 """``FairnessAuditor`` — Knot that computes demographic parity, equalized
 odds, and individual fairness metrics across protected attribute groups.
 
-Algorithm:
-    1. Receive ``model`` (ModelManifest), ``split`` (SplitManifest), and
-       ``protected_attributes`` (Sequence[str]) via process().
-    2. Validate protected_attributes is non-empty with non-empty string elements.
-    3. For each attribute compute demographic parity and equalized odds via SHA-256.
-    4. Compute individual fairness as a single aggregate score.
-    5. Return a mapping with per-attribute and aggregate fairness metrics.
-
-Math:
-    fairness_value(attr, kind) = sha256(model_id || test_name || test_row_count || attr || kind)[0:8] / 2^64
-
-References:
-    N/A — pirn-native implementation.
+Not implemented yet. ``process()`` validates its inputs and then raises
+``NotImplementedError``; the real knot needs model predictions and protected-attribute values on the test rows (e.g. fairlearn MetricFrame).
+No synthetic result is produced.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -31,7 +19,7 @@ from pirn_ml.types.split_manifest import SplitManifest
 
 
 class FairnessAuditor(Knot):
-    """Compute demographic parity, equalized odds, and individual fairness metrics."""
+    """Compute demographic parity, equalized odds, and individual fairness metrics; not implemented, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -57,7 +45,7 @@ class FairnessAuditor(Knot):
         protected_attributes: Sequence[str] = (),
         **_: Any,
     ) -> Mapping[str, Any]:
-        """Compute fairness metrics across protected attribute groups for the model on the test split.
+        """Validate inputs, then raise ``NotImplementedError`` (real implementation pending).
 
         Args:
             model: ModelManifest reference to audit for fairness.
@@ -65,11 +53,11 @@ class FairnessAuditor(Knot):
             protected_attributes: Non-empty sequence of protected attribute column names.
 
         Returns:
-            Mapping with ``demographic_parity`` (dict per attribute), ``equalized_odds``
-            (dict per attribute), and ``individual_fairness`` (float).
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             ValueError: If protected_attributes is empty or contains invalid names.
+            NotImplementedError: Always, once inputs validate.
         """
         attrs = tuple(protected_attributes)
         if not attrs:
@@ -79,35 +67,7 @@ class FairnessAuditor(Knot):
                 raise ValueError(
                     "FairnessAuditor: every protected attribute must be a non-empty string"
                 )
-        demographic_parity: dict[str, float] = {}
-        equalized_odds: dict[str, float] = {}
-        for attr in attrs:
-            demographic_parity[attr] = self._fairness_value(model, split, attr, "dp")
-            equalized_odds[attr] = self._fairness_value(model, split, attr, "eo")
-        individual_fairness = self._fairness_value(model, split, "all", "if")
-        return {
-            "demographic_parity": demographic_parity,
-            "equalized_odds": equalized_odds,
-            "individual_fairness": individual_fairness,
-        }
-
-    def _fairness_value(
-        self,
-        model: ModelManifest,
-        split: SplitManifest,
-        attribute: str,
-        kind: str,
-    ) -> float:
-        payload = json.dumps(
-            {
-                "model_id": model.model_id,
-                "test_name": split.test.name,
-                "test_row_count": split.test.row_count,
-                "attribute": attribute,
-                "kind": kind,
-            },
-            sort_keys=True,
-            default=str,
+        raise NotImplementedError(
+            "FairnessAuditor: real implementation needs model predictions and protected-attribute "
+            "values on the test rows (e.g. fairlearn MetricFrame); no synthetic result is produced"
         )
-        digest = hashlib.sha256(payload.encode("utf-8")).digest()
-        return int.from_bytes(digest[:8], "big") / float(2**64)

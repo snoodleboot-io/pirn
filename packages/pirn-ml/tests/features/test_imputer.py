@@ -32,8 +32,9 @@ class TestImputerHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="imp"),
             )
         result = await t.run(RunRequest())
-        out: SplitManifest = result.outputs["imp"]
-        assert out.train.name.endswith(":imputed_median")
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "Imputer: " in messages
 
 
 class TestImputerConstruction(unittest.IsolatedAsyncioTestCase):

@@ -11,7 +11,6 @@ from pirn.tapestry import Tapestry
 from pirn_ml.specializations.task_pipelines.regression_pipeline import (
     RegressionPipeline,
 )
-from pirn_ml.types.eval_report_payload import EvalReportPayload
 from tests._stubs.recording_database_pool import (
     RecordingDatabasePool,
 )
@@ -43,7 +42,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="reg"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        report: EvalReportPayload = result.outputs["reg"]
-        assert isinstance(report, EvalReportPayload)
-        assert {"rmse", "mae", "r2", "mape"}.issubset(report.data.scores.keys())
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

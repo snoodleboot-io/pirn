@@ -11,7 +11,6 @@ from pirn.tapestry import Tapestry
 from pirn_ml.specializations.task_pipelines.active_learning_loop import (
     ActiveLearningLoop,
 )
-from pirn_ml.types.eval_report_payload import EvalReportPayload
 from tests._stubs.recording_database_pool import (
     RecordingDatabasePool,
 )
@@ -58,7 +57,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="al"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        report: EvalReportPayload = result.outputs["al"]
-        assert isinstance(report, EvalReportPayload)
-        assert "accuracy" in report.data.scores
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

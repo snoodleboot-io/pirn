@@ -42,14 +42,15 @@ def _fixtures():
 
 class TestProcess(unittest.IsolatedAsyncioTestCase):
     async def test_accepts_valid_inputs(self) -> None:
-        """SHAPExplainer.process() with valid inputs should not raise."""
+        """SHAPExplainer.process() with valid inputs raises NotImplementedError."""
         with Tapestry():
             k = SHAPExplainer.__new__(SHAPExplainer)
             object.__setattr__(k, "_config", KnotConfig(id="x"))
         model, split = _fixtures()
-        result = await k.process(model=model, split=split)
-        assert "feature_importance" in result
-        assert "mean_abs_shap" in result
+        with self.assertRaisesRegex(
+            NotImplementedError, "SHAPExplainer: .*no synthetic result is produced"
+        ):
+            await k.process(model=model, split=split)
 
 
 class TestHappyPath(unittest.IsolatedAsyncioTestCase):
@@ -63,8 +64,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="shap"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["shap"]
-        assert "feature_importance" in out
-        assert "mean_abs_shap" in out
-        assert out["model_id"] == "m1"
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "SHAPExplainer: " in messages

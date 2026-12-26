@@ -15,7 +15,6 @@ from pirn_ml.specializations.experiments.group_kfold_cross_validator import (
 )
 from pirn_ml.types.dataset_manifest import DatasetManifest
 from pirn_ml.types.dataset_payload import DatasetPayload
-from pirn_ml.types.eval_report_payload import EvalReportPayload
 from pirn_ml.types.ml_features import MLFeatures
 
 
@@ -109,12 +108,9 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="gcv"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        report = result.outputs["gcv"]
-        assert isinstance(report, EvalReportPayload)
-        assert report.data.details["group_column"] == "patient_id"
-        assert report.data.details["k"] == 3
-        assert len(report.data.details["per_fold_metrics"]) == 3
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages
 
     async def test_no_patient_is_in_both_train_and_test_of_a_fold(self) -> None:
         with Tapestry() as t:
@@ -128,13 +124,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="gcv"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        patients = _patients()
-        fold_rows = result.outputs["gcv"].data.details["fold_test_row_indices"]
-        assert len(fold_rows) == 4
-        assert sorted(row for rows in fold_rows for row in rows) == list(range(80))
-        for rows in fold_rows:
-            test_patients = {patients[row] for row in rows}
-            train_patients = {patients[row] for row in set(range(80)) - set(rows)}
-            assert test_patients
-            assert test_patients.isdisjoint(train_patients)
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

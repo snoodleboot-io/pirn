@@ -1,40 +1,29 @@
 """``FairnessAudit`` — per-group metric audit (demographic parity / equal
 opportunity).
 
-The base implementation produces a deterministic
-:class:`EvalMetadata` whose ``metrics`` map carries one entry per
-sensitive column (the ``parity_<column>`` value) and whose ``details``
-map records per-group placeholder counts. Concrete subclasses override
-:meth:`process` to plug in a real per-group fit/predict/score loop.
+Not implemented yet. ``process()`` validates ``sensitive_columns`` and then
+raises ``NotImplementedError``. The real knot will compute per-group
+selection rates and error rates on the test partition from model
+predictions. No synthetic parity scores are produced.
 
 Algorithm:
     1. Receive ``model`` (ModelManifest), ``split`` (SplitManifest), and
        ``sensitive_columns`` (sequence of str) via process().
     2. Validate that sensitive_columns is non-empty and all elements are non-empty strings.
-    3. For each sensitive column, compute a deterministic parity score.
-    4. Return an EvalMetadata with ``parity_<column>`` metrics.
-
-Math:
-    parity[col] = sha256(model_id || col || test_name || test_row_count)[0:8] as uint64 / 2^64
+    3. Raise ``NotImplementedError``.
 
 References:
-    N/A — pirn-native implementation.
+    - Hardt, Price & Srebro (2016) Equality of Opportunity in Supervised Learning.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Sequence
-from datetime import UTC, datetime
-from types import MappingProxyType
 from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
-from pirn_ml.types.eval_metadata import EvalMetadata
-from pirn_ml.types.eval_metrics import EvalMetrics
 from pirn_ml.types.eval_report_payload import EvalReportPayload
 from pirn_ml.types.model_manifest import ModelManifest
 from pirn_ml.types.split_manifest import SplitManifest
@@ -75,10 +64,12 @@ class FairnessAudit(Knot):
             sensitive_columns: Non-empty sequence of sensitive column name strings.
 
         Returns:
-            EvalReportPayload with parity_<column> metrics for every sensitive column.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             ValueError: If sensitive_columns is empty or any element is not a non-empty string.
+            NotImplementedError: Always, once inputs validate; real per-group audits need
+                model predictions and group labels (e.g. fairlearn).
         """
         column_tuple = tuple(sensitive_columns)
         if not column_tuple:
@@ -88,36 +79,7 @@ class FairnessAudit(Knot):
                 raise ValueError(
                     "FairnessAudit: every sensitive column name must be a non-empty string"
                 )
-        parity_scores: dict[str, float] = {}
-        details: dict[str, Any] = {
-            "model_id": model.model_id,
-            "test_row_count": split.test.row_count,
-            "sensitive_columns": list(column_tuple),
-        }
-        for column in column_tuple:
-            parity_scores[f"parity_{column}"] = self._parity_score(model, split, column)
-        return EvalReportPayload(
-            metadata=EvalMetadata(
-                model_id=model.model_id,
-                dataset_name=split.test.name,
-                evaluated_at=datetime.now(UTC),
-            ),
-            data=EvalMetrics(
-                scores=MappingProxyType(parity_scores),
-                details=MappingProxyType(details),
-            ),
+        raise NotImplementedError(
+            "FairnessAudit: real per-group parity needs model predictions and group labels "
+            "(e.g. fairlearn MetricFrame); no synthetic result is produced"
         )
-
-    def _parity_score(self, model: ModelManifest, split: SplitManifest, column: str) -> float:
-        payload = json.dumps(
-            {
-                "model_id": model.model_id,
-                "column": column,
-                "test_name": split.test.name,
-                "test_row_count": split.test.row_count,
-            },
-            sort_keys=True,
-            default=str,
-        )
-        digest = hashlib.sha256(payload.encode("utf-8")).digest()
-        return int.from_bytes(digest[:8], "big") / float(2**64)

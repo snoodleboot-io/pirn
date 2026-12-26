@@ -72,9 +72,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="lag"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["lag"]
-        assert isinstance(out, SplitManifest)
-        assert "value_lag_1" in out.train.feature_names
-        assert "value_lag_7" in out.train.feature_names
-        assert "value_lag_1" in out.test.feature_names
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

@@ -11,8 +11,6 @@ from pirn.tapestry import Tapestry
 
 from pirn_ml.evaluation.evaluator import Evaluator
 from pirn_ml.types.dataset_manifest import DatasetManifest
-from pirn_ml.types.eval_metadata import EvalMetadata
-from pirn_ml.types.eval_report_payload import EvalReportPayload
 from pirn_ml.types.model_manifest import ModelManifest
 from pirn_ml.types.split_manifest import SplitManifest
 
@@ -46,13 +44,9 @@ class TestEvaluatorHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="eval"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out: EvalReportPayload = result.outputs["eval"]
-        assert isinstance(out, EvalReportPayload)
-        assert isinstance(out.metadata, EvalMetadata)
-        assert out.metadata.model_id == "m1"
-        assert set(out.data.scores.keys()) == {"accuracy", "f1"}
-        assert out.metadata.dataset_name == "d:test"
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "Evaluator: " in messages
 
 
 class TestEvaluatorProcess(unittest.IsolatedAsyncioTestCase):

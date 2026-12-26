@@ -73,9 +73,9 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="adv"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["adv"]
-        assert 0.0 <= out["clean_accuracy"] <= 1.0
-        assert 0.0 <= out["adversarial_accuracy"] <= 1.0
-        assert out["attack"] == "fgsm"
-        assert out["epsilon"] == 0.1
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert (
+            "AdversarialRobustnessEvaluator: " in messages
+            and "no synthetic result is produced" in messages
+        )

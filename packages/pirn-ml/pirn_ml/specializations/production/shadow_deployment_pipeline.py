@@ -111,7 +111,7 @@ class ShadowDeploymentPipeline(SubTapestry):
 
         Returns:
             Mapping with ``champion_deployment_id``, ``challenger_deployment_id``,
-            and ``divergence_id`` (a deterministic digest of the two model ids).
+            and ``divergence_id`` (an opaque digest of the two model ids and the record time).
 
         Raises:
             TypeError: If lineage is not a LineageStore.

@@ -5,12 +5,13 @@ impact relative to the full-feature model.
 The pipeline composes one :class:`Trainer` + :class:`Evaluator` per
 ablation arm in a single inner :class:`Tapestry`. The output is a
 ``Mapping[str, EvalReportPayload]`` keyed by ablation arm name; the ``"full"``
-arm is the no-ablation reference, and each leave-out arm uses the same
-algorithm with the same hyperparameters but is logically associated
-with the smaller feature subset (the upstream split is shared so the
-baseline :class:`Trainer` records the same train metadata across arms;
-real ablation behaviour is realised by subclassing :class:`Trainer`
-to consult a per-arm feature mask).
+arm is the no-ablation reference. Each leave-out arm receives its own
+:class:`SplitManifest` whose partitions have that group's columns removed
+from ``feature_names``, so the arm's :class:`Trainer` sees only the remaining
+features. Every column named in a group must be a feature of the split's train
+partition. Fitting and scoring are done by the :class:`Trainer` and
+:class:`Evaluator` knots, which raise ``NotImplementedError`` in their base
+classes until concrete subclasses are supplied.
 
 Algorithm:
     1. Receive ``split`` (SplitManifest), ``algorithm`` (str), ``feature_groups``
@@ -27,6 +28,7 @@ References:
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any, ClassVar
 
 from pirn.core.knot import Knot
@@ -38,6 +40,7 @@ from pirn.nodes.sub_tapestry import SubTapestry
 
 from pirn_ml.evaluation.evaluator import Evaluator
 from pirn_ml.training.trainer import Trainer
+from pirn_ml.types.dataset_manifest import DatasetManifest
 from pirn_ml.types.eval_report_payload import EvalReportPayload
 from pirn_ml.types.split_manifest import SplitManifest
 
@@ -94,7 +97,8 @@ class AblationStudyPipeline(SubTapestry):
             Mapping of arm name (including ``"full"``) to EvalReportPayload for that arm.
 
         Raises:
-            ValueError: If algorithm, feature_groups, or metrics are invalid.
+            ValueError: If algorithm, feature_groups, or metrics are invalid, or a
+                group names a column that is not a feature of the train partition.
             TypeError: If any inner evaluator output is not an EvalReportPayload.
         """
         if not isinstance(algorithm, str) or not algorithm:
@@ -134,12 +138,28 @@ class AblationStudyPipeline(SubTapestry):
                     "AblationStudyPipeline: every metric name must be a non-empty string"
                 )
         frozen_groups = {name: tuple(cols) for name, cols in fg.items()}
+        known_features = set(split.train.feature_names)
+        for group_name, group_columns in frozen_groups.items():
+            unknown = [c for c in group_columns if c not in known_features]
+            if unknown:
+                raise ValueError(
+                    f"AblationStudyPipeline: feature_groups[{group_name!r}] names columns "
+                    f"{unknown} that are not features of the train partition"
+                )
         arm_names = [self._full_arm_name, *sorted(frozen_groups.keys())]
-        split_node = Parameter(
-            "split", SplitManifest, default=split, _config=KnotConfig(id="split")
-        )
         arm_report_nodes: list[Knot] = []
         for arm in arm_names:
+            arm_split = (
+                split
+                if arm == self._full_arm_name
+                else self._without_columns(split, frozen_groups[arm])
+            )
+            split_node = Parameter(
+                f"split_{arm}",
+                SplitManifest,
+                default=arm_split,
+                _config=KnotConfig(id=f"split_{arm}"),
+            )
             model = Trainer(
                 split=split_node,
                 algorithm=algorithm,
@@ -166,6 +186,26 @@ class AblationStudyPipeline(SubTapestry):
             arm_names=arm_names_node,
             arm_reports=collected_reports,
             _config=KnotConfig(id="combine"),
+        )
+
+    @staticmethod
+    def _without_columns(split: SplitManifest, columns: tuple[str, ...]) -> SplitManifest:
+        """Return ``split`` with ``columns`` removed from every partition's feature names."""
+        dropped = frozenset(columns)
+        return SplitManifest(
+            train=AblationStudyPipeline._strip(split.train, dropped),
+            test=AblationStudyPipeline._strip(split.test, dropped),
+            validation=(
+                AblationStudyPipeline._strip(split.validation, dropped)
+                if split.validation is not None
+                else None
+            ),
+        )
+
+    @staticmethod
+    def _strip(dataset: DatasetManifest, dropped: frozenset[str]) -> DatasetManifest:
+        return replace(
+            dataset, feature_names=tuple(f for f in dataset.feature_names if f not in dropped)
         )
 
     @staticmethod

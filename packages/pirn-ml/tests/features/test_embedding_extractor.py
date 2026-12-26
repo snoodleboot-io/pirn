@@ -36,11 +36,9 @@ class TestEmbeddingExtractorHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="emb"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out: SplitManifest = result.outputs["emb"]
-        assert "review_embedding" in out.train.feature_names
-        assert "review_embedding" in out.test.feature_names
-        assert provider.calls and provider.calls[0][0] == ["review"]
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "EmbeddingExtractor: " in messages
 
 
 class TestEmbeddingExtractorProcess(unittest.IsolatedAsyncioTestCase):

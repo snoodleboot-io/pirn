@@ -13,7 +13,6 @@ from pirn_ml.specializations.evaluation.walk_forward_validator import (
     WalkForwardValidator,
 )
 from pirn_ml.types.dataset_manifest import DatasetManifest
-from pirn_ml.types.eval_report_payload import EvalReportPayload
 
 
 @KnotFactory.knot
@@ -84,10 +83,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="walk"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        reports = result.outputs["walk"]
-        assert isinstance(reports, tuple)
-        assert len(reports) == 3
-        for report in reports:
-            assert isinstance(report, EvalReportPayload)
-            assert set(report.data.scores.keys()) == {"mape", "smape", "mase"}
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

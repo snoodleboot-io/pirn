@@ -1,23 +1,20 @@
-"""``HyperparamSearch`` — grid / random / bayesian search over an
-algorithm's hyperparameter space.
+"""``HyperparamSearch`` — grid / random search over an algorithm's
+hyperparameter space.
 
-This orchestration-layer knot picks the first candidate from the search
-space (deterministic given the seed) and emits a :class:`ModelManifest`
-reference. Concrete subclasses can override :meth:`_score_candidate` to
-plug in a real fit/score loop; the base class returns a constant score
-for every candidate so the search remains well-defined offline.
+The enumeration of candidates is real (grid: the full cartesian product;
+random: a seeded shuffled sample of up to ``n_trials``). Scoring a
+candidate is not: ``_score_candidate`` is a hook that concrete subclasses
+override with a real fit/score loop, and the base hook raises
+``NotImplementedError``. The ``bayesian`` strategy is not implemented and
+raises ``NotImplementedError`` rather than silently running a random search.
+No synthetic score is produced.
 
 Algorithm:
     1. Receive split, algorithm, search_space, strategy, n_trials, and random_seed via process().
     2. Validate all inputs.
-    3. Enumerate candidates (grid: all combos; random/bayesian: shuffled sample up to n_trials).
-    4. Score each candidate via _score_candidate (deterministic hash in base class).
-    5. Select the highest-scoring candidate and derive a model_id.
-    6. Return a ModelManifest for the best candidate.
-
-Math:
-    candidate_score = sha256(random_seed || candidate)[0:8] as uint64 / 2^64
-    model_id = "<algorithm>:<strategy>:" + sha256(algorithm || candidate || strategy || split)[0:16]
+    3. Enumerate candidates (grid: all combos; random: shuffled sample up to n_trials).
+    4. Score each candidate via ``_score_candidate`` (subclass hook).
+    5. Select the highest-scoring candidate and return its ModelManifest.
 
 References:
     N/A — pirn-native implementation.
@@ -42,7 +39,12 @@ from pirn_ml.types.split_manifest import SplitManifest
 
 
 class HyperparamSearch(Knot):
-    """Emit the best :class:`ModelManifest` from an enumerated search space."""
+    """Emit the best-scoring configuration from an enumerated search space.
+
+    The returned :class:`ModelManifest` references the winning hyperparameter
+    configuration (its ``model_id`` is a digest of algorithm, candidate,
+    strategy and train split); it is not a trained artifact.
+    """
 
     valid_strategies: ClassVar[frozenset[str]] = frozenset({"grid", "random", "bayesian"})
 
@@ -86,16 +88,18 @@ class HyperparamSearch(Knot):
                 the deterministic model_id for the winning candidate.
             algorithm: Non-empty algorithm name string.
             search_space: Non-empty mapping of hyperparameter name to candidate values.
-            strategy: Search strategy; must be one of ``valid_strategies``.
+            strategy: Search strategy; must be one of ``valid_strategies`` (``"bayesian"`` raises).
             n_trials: Maximum candidates to evaluate (for random/bayesian); must be >= 1.
             random_seed: Seed for deterministic candidate shuffling.
 
         Returns:
-            ModelManifest for the highest-scoring candidate hyperparameter set.
+            ModelManifest referencing the highest-scoring candidate hyperparameter set.
 
         Raises:
             ValueError: If inputs fail validation.
             TypeError: If n_trials or random_seed are not ints.
+            NotImplementedError: If ``strategy`` is ``"bayesian"``, or the subclass does
+                not override ``_score_candidate``.
         """
         if not isinstance(algorithm, str) or not algorithm:
             raise ValueError("HyperparamSearch: algorithm must be a non-empty string")
@@ -146,8 +150,11 @@ class HyperparamSearch(Knot):
             return [
                 dict(zip(names, combo, strict=False)) for combo in itertools.product(*value_lists)
             ]
-        # random + bayesian both walk the cartesian product up to n_trials,
-        # the bayesian variant additionally shuffles to a deterministic order.
+        if strategy == "bayesian":
+            raise NotImplementedError(
+                "HyperparamSearch: strategy 'bayesian' needs a surrogate-model optimizer "
+                "(e.g. optuna or scikit-optimize); it is not silently replaced by random search"
+            )
         rng = random.Random(random_seed)
         full: list[dict[str, Any]] = [
             dict(zip(names, combo, strict=False)) for combo in itertools.product(*value_lists)
@@ -156,25 +163,21 @@ class HyperparamSearch(Knot):
         return full[:n_trials]
 
     def _best_candidate(self, candidates: list[dict[str, Any]], random_seed: int) -> dict[str, Any]:
-        # Score every candidate; pick the one with the highest score.
-        # Subclasses override _score_candidate to plug in real metrics.
         scored = [(self._score_candidate(c, random_seed), c) for c in candidates]
         scored.sort(key=lambda pair: pair[0], reverse=True)
         return scored[0][1]
 
     def _score_candidate(self, candidate: Mapping[str, Any], random_seed: int) -> float:
-        """Default scoring: deterministic hash, seeded by random_seed.
+        """Score one candidate; subclasses must override with a real fit/score loop.
 
-        Real subclasses fit a model on the train split and score it on
-        the validation split.
+        Raises:
+            NotImplementedError: Always in the base class.
         """
-        payload = json.dumps(
-            {"seed": random_seed, "candidate": dict(candidate)},
-            sort_keys=True,
-            default=str,
+        raise NotImplementedError(
+            "HyperparamSearch: the base class has no scoring backend; a concrete subclass "
+            "must override _score_candidate to fit on the train split and score on a "
+            "validation split; no synthetic result is produced"
         )
-        digest = hashlib.sha256(payload.encode("utf-8")).digest()
-        return int.from_bytes(digest[:8], "big") / float(2**64)
 
     def _derive_model_id(
         self, split: SplitManifest, candidate: Mapping[str, Any], algorithm: str, strategy: str

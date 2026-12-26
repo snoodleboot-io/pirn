@@ -63,3 +63,9 @@ class TestModelSerializerProcess(unittest.IsolatedAsyncioTestCase):
         ser = self._make_knot()
         with self.assertRaises((TypeError, ValueError)):
             await ser.process(model=_make_model(), format="bogus")
+
+    async def test_artifact_formats_raise_not_implemented(self) -> None:
+        ser = self._make_knot()
+        for fmt in ("joblib", "pickle", "onnx", "xgboost-json", "pytorch"):
+            with self.assertRaisesRegex(NotImplementedError, "ModelSerializer: format"):
+                await ser.process(model=_make_model(), format=fmt)

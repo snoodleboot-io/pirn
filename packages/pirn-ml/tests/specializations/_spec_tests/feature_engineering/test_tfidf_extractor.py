@@ -69,12 +69,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="te"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["te"]
-        assert isinstance(out, SplitManifest)
-        features = out.train.feature_names
-        assert "text" not in features
-        assert "label" in features
-        for i in range(5):
-            assert f"tfidf_{i}" in features
-        assert "tfidf" in out.train.name
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "TFIDFExtractor: " in messages

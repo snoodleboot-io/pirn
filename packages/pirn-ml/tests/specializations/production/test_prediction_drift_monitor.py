@@ -68,8 +68,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="pdm"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["pdm"]
-        assert "z_score" in out
-        assert isinstance(out["alert"], bool)
-        assert out["sigma_threshold"] == 3.0
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "PredictionDriftMonitor: " in messages

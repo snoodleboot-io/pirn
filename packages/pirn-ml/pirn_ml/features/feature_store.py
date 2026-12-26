@@ -1,10 +1,10 @@
 """``FeatureStore`` — write feature rows from a :class:`SplitManifest` to a
 :class:`FeatureStoreProvider`.
 
-The knot writes one summary row per partition (train / validation /
-test) using the partition's metadata. Concrete provider implementations
-that need full row payloads should subclass and override the row
-generation.
+The knot writes one metadata row per partition (train / validation /
+test) describing the partition: its name, feature names, target, row count
+and source URI. It does not write feature values; it is a registry of
+partition metadata, and the returned count is the provider's write count.
 
 Algorithm:
     1. Receive ``split`` (SplitManifest) and ``provider`` (FeatureStoreProvider) via process().

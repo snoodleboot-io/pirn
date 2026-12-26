@@ -32,11 +32,9 @@ class TestPolynomialFeaturesHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="poly"),
             )
         result = await t.run(RunRequest())
-        out: SplitManifest = result.outputs["poly"]
-        # Original "a", "b" plus a*a, a*b, b*b derived features.
-        assert "a*a" in out.train.feature_names
-        assert "a*b" in out.train.feature_names
-        assert "b*b" in out.train.feature_names
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "PolynomialFeatures: " in messages
 
 
 class TestPolynomialFeaturesConstruction(unittest.IsolatedAsyncioTestCase):

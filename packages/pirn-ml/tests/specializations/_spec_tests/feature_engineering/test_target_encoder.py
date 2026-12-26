@@ -65,7 +65,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="te"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["te"]
-        assert isinstance(out, SplitManifest)
-        assert out.train.name.endswith("encoded_target")
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

@@ -1,8 +1,9 @@
-"""``FeatureStoreWriter`` — write computed features to a
-:class:`FeatureStoreProvider`.
+"""``FeatureStoreWriter`` — write a :class:`SplitManifest`'s partition metadata
+to a :class:`FeatureStoreProvider`.
 
-Wraps the core :class:`FeatureStore` knot. Returns the count of rows
-written by the underlying provider.
+Wraps the core :class:`FeatureStore` knot, which writes one metadata row per
+partition (name, feature names, target, row count, source URI), not feature
+values. Returns the count of rows written by the underlying provider.
 
 Algorithm:
     1. Receive ``split`` (SplitManifest) and ``feature_store`` (FeatureStoreProvider) via process().

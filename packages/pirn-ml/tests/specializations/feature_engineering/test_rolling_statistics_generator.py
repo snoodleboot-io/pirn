@@ -77,6 +77,9 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="rsg"),
             )
         result = await t.run(RunRequest())
-        split = result.outputs["rsg"]
-        self.assertIsInstance(split, SplitManifest)
-        self.assertIn("price_roll7_mean", split.train.feature_names)
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert (
+            "RollingStatisticsGenerator: " in messages
+            and "no synthetic result is produced" in messages
+        )

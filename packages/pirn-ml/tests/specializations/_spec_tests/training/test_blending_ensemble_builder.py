@@ -13,8 +13,6 @@ from pirn_ml.specializations.training.blending_ensemble_builder import (
     BlendingEnsembleBuilder,
 )
 from pirn_ml.types.dataset_manifest import DatasetManifest
-from pirn_ml.types.eval_report_payload import EvalReportPayload
-from pirn_ml.types.model_manifest import ModelManifest
 from pirn_ml.types.split_manifest import SplitManifest
 
 
@@ -60,9 +58,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="blnd"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["blnd"]
-        assert isinstance(out, dict)
-        assert isinstance(out["ensemble_model"], ModelManifest)
-        assert isinstance(out["eval_report"], EvalReportPayload)
-        assert out["n_base_models"] == 2
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

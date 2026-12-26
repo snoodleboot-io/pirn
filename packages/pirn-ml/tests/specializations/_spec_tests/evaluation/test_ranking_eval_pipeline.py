@@ -13,7 +13,6 @@ from pirn_ml.specializations.evaluation.ranking_eval_pipeline import (
     RankingEvalPipeline,
 )
 from pirn_ml.types.dataset_manifest import DatasetManifest
-from pirn_ml.types.eval_report_payload import EvalReportPayload
 from pirn_ml.types.model_manifest import ModelManifest
 from pirn_ml.types.split_manifest import SplitManifest
 
@@ -78,8 +77,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="rank"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        report: EvalReportPayload = result.outputs["rank"]
-        assert "ndcg_at_5" in report.data.scores
-        assert "mrr" in report.data.scores
-        assert "map_at_5" in report.data.scores
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages

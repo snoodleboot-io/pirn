@@ -6,15 +6,17 @@ contains the next chunk. The cut points are evenly distributed across
 the row range so consecutive splits expand the train window forward
 in time.
 
-The orchestration layer's logical splitting computes row counts only;
-concrete subclasses must consult the actual ``time_column`` for ordering
-the rows on a real dataset.
+The split is positional: the source rows are assumed to already be ordered by
+``time_column`` (the knot cannot sort rows it does not load), and the name is
+only recorded in the report. Each partition carries its member positions in
+``row_indices`` so train and test membership is explicit and test rows always
+follow train rows.
 
 Algorithm:
     1. Receive ``dataset`` (DatasetManifest), ``time_column``, ``algorithm``,
        ``metrics``, and ``n_splits`` via process().
     2. Validate all inputs.
-    3. Build chronological train/test splits via row-count partitioning.
+    3. Build chronological train/test splits as contiguous row-index ranges.
     4. Wire Trainer + Evaluator per split (shared wiring in
        :class:`~pirn_ml.specializations.experiments.kfold_validator_base.KFoldValidatorBase`).
     5. Aggregate per-split metrics and return an EvalMetadata.
@@ -204,6 +206,8 @@ class TimeSeriesSplitterValidator(KFoldValidatorBase):
         for split_index in range(n_splits):
             train_count = chunk * (split_index + 1)
             test_count = chunk
+            train_rows = dataset.row_indices.compose(range(train_count))
+            test_rows = dataset.row_indices.compose(range(train_count, train_count + test_count))
             train = DatasetManifest(
                 name=f"{dataset.name}:tscv{split_index}:train",
                 feature_names=dataset.feature_names,
@@ -211,6 +215,7 @@ class TimeSeriesSplitterValidator(KFoldValidatorBase):
                 row_count=train_count,
                 source_uri=dataset.source_uri,
                 fetched_at=now,
+                row_indices=train_rows,
             )
             test = DatasetManifest(
                 name=f"{dataset.name}:tscv{split_index}:test",
@@ -219,6 +224,7 @@ class TimeSeriesSplitterValidator(KFoldValidatorBase):
                 row_count=test_count,
                 source_uri=dataset.source_uri,
                 fetched_at=now,
+                row_indices=test_rows,
             )
             splits.append(SplitManifest(train=train, test=test, validation=None))
         return splits

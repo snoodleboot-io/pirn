@@ -1,5 +1,7 @@
 `pirn_ml.specializations` provides pre-built machine learning pipeline patterns across training, evaluation, production deployment, experiments, feature engineering, and task pipelines — it does not provide model implementations; models are user-supplied as `Estimator` objects conforming to the ML tier interface.
 
+> **Implementation status.** Specialization knots either compute their real result or raise `NotImplementedError`. The evaluation analyzers, drift and explanation knots, `CanaryDeployer`, `BatchInferencePipeline`, `HyperbandTuner`, the significance step of `ABTestPipeline`, and the ten manifest-only feature-engineering knots are not implemented yet and raise; pipelines composed from them (training, evaluation, experiments, task pipelines) raise when that step runs. The full list is in `pirn_ml/AGENTIC_USE.md`.
+
 ---
 
 ## Mental model
@@ -32,7 +34,6 @@ pirn_ml/specializations/
 ├── production/
 │   ├── batch_inference_pipeline.py      BatchInferencePipeline     — run model on a DataBatch; emit predictions
 │   ├── ab_test_pipeline.py              ABTestPipeline             — split traffic; run two models; collect metrics
-│   ├── ab_test_deployer.py              ABTestDeployer             — deploy A/B test configuration
 │   ├── canary_deployer.py               CanaryDeployer             — ramp new model from 0–100% traffic
 │   ├── data_drift_detector.py           DataDriftDetector          — detect input distribution shift
 │   ├── concept_drift_detector.py        ConceptDriftDetector       — detect prediction accuracy degradation
@@ -129,7 +130,7 @@ with Tapestry() as t:
 ## Constraints and gotchas
 
 - **All pipelines require `pirn[ml]` and the relevant model library** (e.g. `pirn[torch]`, `pirn[sklearn]`).
-- **`CanaryDeployer` manages traffic weights externally** — it emits a weight configuration; the serving layer (model server, feature flag system) must apply it. pirn does not serve models.
+- **`CanaryDeployer` is not implemented yet and raises.** pirn does not serve models; the real knot will need live traffic routing and per-arm metrics from your serving layer.
 - **`ChampionChallengerCheck` reports, it does not halt** — it returns `{"challenger_wins": bool, "comparison": ...}`; wire a real `Gate(check=result["challenger_wins"], ...)` downstream if a losing challenger should stop the promote-to-production knot chain.
 - **`ActiveLearningLoop` iterates within a single tapestry run.** Set `max_iterations` to bound the number of query-label cycles per run.
 

@@ -70,9 +70,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="opt"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["opt"]
-        assert 0.01 <= out["optimal_threshold"] <= 0.99
-        assert 0.0 <= out["best_score"] <= 1.0
-        assert out["metric"] == "f1"
-        assert len(out["scores"]) == 99
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "ThresholdOptimizer: " in messages

@@ -16,7 +16,6 @@ from pirn_ml.specializations.experiments.champion_challenger_check import (
     ChampionChallengerCheck,
 )
 from pirn_ml.types.dataset_manifest import DatasetManifest
-from pirn_ml.types.eval_report_payload import EvalReportPayload
 from pirn_ml.types.model_manifest import ModelManifest
 from pirn_ml.types.split_manifest import SplitManifest
 
@@ -103,13 +102,6 @@ class TestHappyPath(unittest.IsolatedAsyncioTestCase):
                 _config=KnotConfig(id="check"),
             )
         result = await t.run(RunRequest())
-        assert result.succeeded
-        out = result.outputs["check"]
-        assert isinstance(out, dict)
-        assert "challenger_wins" in out
-        assert isinstance(out["challenger_wins"], bool)
-        comparison = out["comparison"]
-        assert isinstance(comparison, EvalReportPayload)
-        assert "champion_accuracy" in comparison.data.scores
-        assert "challenger_accuracy" in comparison.data.scores
-        assert "delta_accuracy" in comparison.data.scores
+        assert not result.succeeded
+        messages = " ".join(record.message for record in result.exceptions)
+        assert "no synthetic result is produced" in messages
