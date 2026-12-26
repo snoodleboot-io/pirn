@@ -20,7 +20,7 @@ class ClaimSupportFrame(PirnOpaqueValue):
     claim:
         The claim that was searched for.
     supported:
-        Whether the search returned at least one hit.
+        Whether the top hit's score met the verification threshold.
     hit_count:
         How many hits the search returned.
     """

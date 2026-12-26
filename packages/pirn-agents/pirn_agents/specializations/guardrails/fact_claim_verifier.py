@@ -5,8 +5,8 @@ independent of every other claim's, so this is a fan-out — one
 :class:`~pirn_agents.specializations.guardrails.claim_verification.ClaimVerification`
 knot per claim wired into an :class:`~pirn.nodes.aggregator.Aggregator` — rather
 than a hand-rolled ``for`` loop awaiting ``store.search`` directly (PIR-867;
-before this, no claim's search had its own lineage row). Claims that return
-zero hits are recorded as unverified; the original :class:`AgentResponse` is
+before this, no claim's search had its own lineage row). A claim is verified only when its top hit's ``score`` is at least
+``min_score``; zero hits or a lower score record it as unverified; the original :class:`AgentResponse` is
 returned with a warning footer appended when at least one claim could not be
 verified.
 
@@ -55,6 +55,7 @@ class FactClaimVerifier(AgentPipeline):
         response: Knot | AgentResponse,
         claims: Knot | Sequence[str],
         store: Knot | MemoryStore,
+        min_score: Knot | float,
         _config: KnotConfig,
         **kwargs: Any,
     ) -> None:
@@ -62,6 +63,7 @@ class FactClaimVerifier(AgentPipeline):
             response=response,
             claims=claims,
             store=store,
+            min_score=min_score,
             _config=_config,
             **kwargs,
         )
@@ -71,6 +73,7 @@ class FactClaimVerifier(AgentPipeline):
         response: AgentResponse,
         claims: Sequence[str],
         store: MemoryStore,
+        min_score: float,
         **_: Any,
     ) -> Knot:
         """Wire one verification knot per valid claim and return the annotating sink.
@@ -79,6 +82,8 @@ class FactClaimVerifier(AgentPipeline):
             response: The original agent response to annotate.
             claims: The list of factual claims to verify against the memory store.
             store: The memory store searched once per claim.
+            min_score: Minimum top-hit ``score`` for a claim to count as verified;
+                validated by each ``ClaimVerification``.
 
         Returns:
             The sink of the inner pipeline: a ``Parameter`` defaulting to
@@ -94,7 +99,10 @@ class FactClaimVerifier(AgentPipeline):
             )
         per_claim: dict[str, Knot] = {
             f"claim_{index}": ClaimVerification(
-                claim=claim, store=store, _config=KnotConfig(id=f"verify_{index}")
+                claim=claim,
+                store=store,
+                min_score=min_score,
+                _config=KnotConfig(id=f"verify_{index}"),
             )
             for index, claim in enumerate(valid_claims)
         }

@@ -42,7 +42,7 @@ class _HitStore(MemoryStore):
 
     async def search(self, query, *, top_k=10) -> Sequence[Mapping[str, Any]]:
         has_hit = any(s in query for s in self._supported)
-        return [{"fact": query}] if has_hit else []
+        return [{"fact": query, "score": 0.9}] if has_hit else []
 
     async def forget(self, key) -> None:
         pass
@@ -57,6 +57,7 @@ def _make_knot(store: MemoryStore) -> FactClaimVerifier:
             response=AgentResponse(content="ok", finish_reason="stop"),
             claims=[],
             store=store,
+            min_score=0.5,
             _config=KnotConfig(id="fcv"),
         )
 
@@ -70,11 +71,27 @@ class TestFactClaimVerifierProcess(unittest.IsolatedAsyncioTestCase):
                 response=response,
                 claims=["water is wet"],
                 store=store,
+                min_score=0.5,
                 _config=KnotConfig(id="fcv"),
             )
         result = await t.run(RunRequest())
         assert result.succeeded, result.exceptions
         assert result.outputs["fcv"].data == "ok"
+
+    async def test_low_scoring_hit_is_unverified(self) -> None:
+        store = _HitStore(supported=("moon",))
+        response = AgentResponse(content="The moon is cheese.", finish_reason="stop")
+        with Tapestry() as t:
+            FactClaimVerifier(
+                response=response,
+                claims=["moon is cheese"],
+                store=store,
+                min_score=0.95,  # above the store's 0.9 hit score
+                _config=KnotConfig(id="fcv"),
+            )
+        result = await t.run(RunRequest())
+        assert result.succeeded, result.exceptions
+        assert "moon is cheese" in result.outputs["fcv"].data.split("Unverified claims:")[1]
 
     async def test_appends_warning_for_unverified_claim(self) -> None:
         store = _HitStore(supported=())  # no hits
@@ -84,6 +101,7 @@ class TestFactClaimVerifierProcess(unittest.IsolatedAsyncioTestCase):
                 response=response,
                 claims=["moon is cheese"],
                 store=store,
+                min_score=0.5,
                 _config=KnotConfig(id="fcv"),
             )
         result = await t.run(RunRequest())
@@ -100,6 +118,7 @@ class TestFactClaimVerifierProcess(unittest.IsolatedAsyncioTestCase):
                 response=response,
                 claims=[""],
                 store=store,
+                min_score=0.5,
                 _config=KnotConfig(id="fcv"),
             )
         result = await t.run(RunRequest())
@@ -114,6 +133,7 @@ class TestFactClaimVerifierProcess(unittest.IsolatedAsyncioTestCase):
                 response=response,
                 claims=["water is wet", "moon is cheese"],
                 store=store,
+                min_score=0.5,
                 _config=KnotConfig(id="fcv"),
             )
         result = await t.run(RunRequest())
@@ -138,6 +158,7 @@ class TestFactClaimVerifierProcess(unittest.IsolatedAsyncioTestCase):
                 response=response,
                 claims=["water is wet", "moon is cheese"],
                 store=store,
+                min_score=0.5,
                 _config=KnotConfig(id="fcv"),
             )
         result = await t.run(RunRequest())

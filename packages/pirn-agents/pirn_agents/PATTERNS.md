@@ -402,6 +402,8 @@ being returned to the caller.
 **Knots:** `SafetyCheck`, `InputGuardrailCheck`, `OutputGuardrailCheck`,
 `PiiRedactorCheck`, `FactCheck`.
 
+`FactCheck` takes a required `min_score`: a claim is supported only when the top hit from the memory store has a numeric `score` at least that high (a store whose hits carry no `score` raises `ValueError`). There is no default; the right value depends on the embedding model.
+
 Gates follow a common interface: they accept the upstream response and either
 pass it through, redact it, or raise to abort the run.
 
