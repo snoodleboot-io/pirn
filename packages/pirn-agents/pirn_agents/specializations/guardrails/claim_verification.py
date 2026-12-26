@@ -77,7 +77,7 @@ class ClaimVerification(Knot):
             raise ValueError(f"ClaimVerification: min_score must be finite, got {min_score!r}")
         hits = await store.search(claim, top_k=1)
         if not hits:
-            return ClaimSupport(claim, hits)
+            return ClaimSupport(claim, hits, supported=False)
         score = hits[0].get("score")
         if isinstance(score, bool) or not isinstance(score, (int, float)):
             raise ValueError(
