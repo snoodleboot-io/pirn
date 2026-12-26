@@ -15,11 +15,14 @@ Algorithm:
        in ``process()``.
     2. Validate all inputs: pool types, non-empty strings, identifier safety,
        and required keys in each hub config dict.
-    3. Truncate the target Bridge table (DELETE FROM).
-    4. Fetch all rows from the Link table.
-    5. For each Link row, look up each participating Hub by its FK value and
-       gather the configured bridge columns.
-    6. INSERT one Bridge row per Link row (NULL-filling any missing Hub rows).
+    3. Fetch all rows from the Link table.
+    4. For each participating Hub, read the bridge columns of the hub rows the
+       Link rows reference once (chunked ``IN`` filters).
+    5. Build one Bridge row per Link row from those maps (NULL-filling any
+       missing Hub rows).
+    6. In one transaction on the target, DELETE FROM the Bridge table and
+       INSERT all rows with one ``execute_many``; a failure leaves the old
+       Bridge in place.
     7. Return a summary dict with ``succeeded``, ``target_table``,
        and ``rows_written``.
 
@@ -42,6 +45,7 @@ from pirn.core.knot_config import KnotConfig
 
 from pirn_data.identifier_validator import IdentifierValidator
 from pirn_data.pool_validator import PoolValidator
+from pirn_data.specializations.key_filtered_fetch import KeyFilteredFetch
 
 
 class DataVaultBridgeTableBuilder(Knot):
@@ -71,11 +75,31 @@ class DataVaultBridgeTableBuilder(Knot):
         )
 
     @staticmethod
-    def _hub_lookup_query(hub_cfg: dict[str, Any]) -> str:
-        cols = ", ".join(hub_cfg["bridge_columns"])
-        return (
-            f"SELECT {cols} FROM {hub_cfg['hub_table']} WHERE {hub_cfg['hub_hash_key_column']} = ?"
+    async def _hub_rows_by_key(
+        hub_cfg: dict[str, Any],
+        link_rows: list[Any],
+        fk_position: int,
+        source_pool: DatabaseConnectionPool,
+    ) -> dict[Any, tuple[Any, ...]]:
+        """Read the bridge columns of every hub row the link rows reference, once.
+
+        A NULL foreign key is never looked up (``= NULL`` matches nothing), so
+        that link row's hub columns are NULL-filled. When a hash key matches
+        several hub rows the first one returned wins.
+        """
+        hash_key_column = hub_cfg["hub_hash_key_column"]
+        bridge_columns = hub_cfg["bridge_columns"]
+        hub_fks = [(row[fk_position],) for row in link_rows if row[fk_position] is not None]
+        found = await KeyFilteredFetch.fetch_all(
+            source_pool,
+            f"SELECT {hash_key_column}, {', '.join(bridge_columns)} FROM {hub_cfg['hub_table']}",
+            (hash_key_column,),
+            hub_fks,
         )
+        by_key: dict[Any, tuple[Any, ...]] = {}
+        for found_row in found:
+            by_key.setdefault(found_row[0], tuple(found_row[1:]))
+        return by_key
 
     async def process(
         self,
@@ -138,33 +162,40 @@ class DataVaultBridgeTableBuilder(Knot):
                     "bridge_columns": bridge_cols,
                 }
             )
-        await target_pool.execute(f"DELETE FROM {target_table}")
         link_rows = await source_pool.fetch_all(
             f"SELECT {link_hash_key_column}, "
             + ", ".join(c["link_fk_column"] for c in validated_hub_configs)
             + f" FROM {link_table}"
         )
+        hub_maps = [
+            await DataVaultBridgeTableBuilder._hub_rows_by_key(
+                hub_cfg, link_rows, position, source_pool
+            )
+            for position, hub_cfg in enumerate(validated_hub_configs, start=1)
+        ]
         all_bridge_cols = [link_hash_key_column]
         for hub_cfg in validated_hub_configs:
             all_bridge_cols.extend(hub_cfg["bridge_columns"])
         col_list = ", ".join(all_bridge_cols)
         placeholders = ", ".join(["?"] * len(all_bridge_cols))
         insert_sql = f"INSERT INTO {target_table} ({col_list}) VALUES ({placeholders})"
-        rows_written = 0
+        bridge_rows: list[tuple[Any, ...]] = []
         for link_row in link_rows:
-            link_hk = link_row[0]
-            hub_fk_values = link_row[1:]
-            bridge_values: list[Any] = [link_hk]
-            for hub_cfg, hub_fk in zip(validated_hub_configs, hub_fk_values, strict=False):
-                hub_rows = await source_pool.fetch_all(
-                    DataVaultBridgeTableBuilder._hub_lookup_query(hub_cfg), (hub_fk,)
-                )
-                if hub_rows:
-                    bridge_values.extend(hub_rows[0])
+            bridge_values: list[Any] = [link_row[0]]
+            for hub_cfg, hub_map, hub_fk in zip(
+                validated_hub_configs, hub_maps, link_row[1:], strict=False
+            ):
+                hub_values = hub_map.get(hub_fk) if hub_fk is not None else None
+                if hub_values is not None:
+                    bridge_values.extend(hub_values)
                 else:
                     bridge_values.extend([None] * len(hub_cfg["bridge_columns"]))
-            await target_pool.execute(insert_sql, tuple(bridge_values))
-            rows_written += 1
+            bridge_rows.append(tuple(bridge_values))
+        async with target_pool.transaction() as transaction:
+            await transaction.execute(f"DELETE FROM {target_table}")
+            if bridge_rows:
+                await transaction.execute_many(insert_sql, bridge_rows)
+        rows_written = len(bridge_rows)
         return {
             "succeeded": True,
             "target_table": target_table,

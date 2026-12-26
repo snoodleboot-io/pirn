@@ -14,11 +14,13 @@ Algorithm:
     2. Validate all inputs: pool types, non-empty strings, identifier safety,
        and auto_weight/group_key_columns consistency.
     3. Truncate the existing bridge table (bridge tables are rebuilt in full
-       on each run — partial updates yield inconsistent weights).
+       on each run — partial updates yield inconsistent weights). The
+       truncate and the inserts share one transaction, so a failure leaves the
+       old bridge in place.
     4. Fetch the source rows and map them to dicts by ``source_columns``.
     5. If ``auto_weight`` is ``True``, group source rows by
        ``group_key_columns`` and compute ``1.0 / count`` per group.
-    6. Insert all rows into the bridge table.
+    6. Insert all rows into the bridge table with one ``execute_many``.
     7. Return a summary dict with ``succeeded``, ``bridge_table``, and
        ``rows_inserted``.
 
@@ -146,7 +148,6 @@ class BridgeTableBuilder(Knot):
             src_col_tuple = tuple(seen)
 
         source_rows = await source_pool.fetch_all(source_query)
-        await target_pool.execute(self._truncate_query(bridge_table))
         rows_as_dicts = [dict(zip(src_col_tuple, row, strict=False)) for row in source_rows]
         group_counts: dict[tuple[Any, ...], int] = defaultdict(int)
         if auto_weight:
@@ -154,7 +155,7 @@ class BridgeTableBuilder(Knot):
                 group_key = tuple(row_dict[k] for k in gk_tuple)
                 group_counts[group_key] += 1
         insert_q = self._insert_query(bridge_table, lk_tuple, rk_tuple, weight_column)
-        rows_inserted = 0
+        bridge_rows: list[tuple[Any, ...]] = []
         for row_dict in rows_as_dicts:
             lk_values = tuple(row_dict[k] for k in lk_tuple)
             rk_values = tuple(row_dict[k] for k in rk_tuple)
@@ -163,8 +164,12 @@ class BridgeTableBuilder(Knot):
                 weight = 1.0 / group_counts[group_key]
             else:
                 weight = row_dict[weight_column]
-            await target_pool.execute(insert_q, (*lk_values, *rk_values, weight))
-            rows_inserted += 1
+            bridge_rows.append((*lk_values, *rk_values, weight))
+        async with target_pool.transaction() as transaction:
+            await transaction.execute(self._truncate_query(bridge_table))
+            if bridge_rows:
+                await transaction.execute_many(insert_q, bridge_rows)
+        rows_inserted = len(bridge_rows)
         return {
             "succeeded": True,
             "bridge_table": bridge_table,
