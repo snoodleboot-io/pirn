@@ -21,7 +21,14 @@ from pirn_agents.specializations.guardrails.claim_support import ClaimSupport
 
 
 class ClaimVerification(Knot):
-    """Search the memory store for one claim and return the evidence found."""
+    """Search the memory store for one claim and return the evidence found.
+
+    ``supported`` means only that the store returned at least one hit for the
+    claim; it is not an entailment check. A store that returns its nearest
+    neighbour regardless of relevance therefore marks the claim supported, so
+    the store must return only genuine matches for the verdict to mean
+    anything.
+    """
 
     def __init__(
         self,

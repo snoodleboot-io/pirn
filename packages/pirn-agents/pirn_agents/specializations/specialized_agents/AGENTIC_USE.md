@@ -101,6 +101,7 @@ with Tapestry() as t:
 
 - **`SQLAgent` executes generated SQL directly against the pool.** Run with a read-only database user for safety — the agent does not sandbox the generated query.
 - **`ResearchAgent` makes `max_hops` sequential LLM + search calls.** Latency scales linearly with `max_hops`. Default is `3`.
+- **`CodeAgent` never runs tests.** It returns a `CodeResult` (code in `data`); `metadata.tests_run` is always `False` and `metadata.lint_warnings` counts lint warnings.
 - **`CodeAgent` lints output using the language's default linter** (`ruff` for Python, `eslint` for JavaScript). The linter must be installed in the environment.
 - **`DataAnalystAgent` returns a text description of charts**, not rendered images. Pair with a charting knot if visual output is needed.
 

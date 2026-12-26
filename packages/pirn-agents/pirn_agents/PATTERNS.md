@@ -557,7 +557,7 @@ Pre-built `SubTapestry` agents backed by `ReActLoop`:
 | Agent | What it does |
 |---|---|
 | `BrowserAgent` | Web search + scraping tasks |
-| `CodeAgent` | Code generation + linting loop |
+| `CodeAgent` | Code generation + lint pass; tests are not run (`CodeResult.metadata.tests_run` is `False`) |
 | `SQLAgent` | NL → SQL → execute → format (read-only) |
 | `ReadWriteSQLAgent` | `SQLAgent` whose generated statement may write |
 | `ResearchAgent` | Multi-source research with citations |
@@ -581,7 +581,8 @@ agent = CodeAgent(
     language="python",   # optional, defaults to "python"
     _config=KnotConfig(id="code_agent"),
 )
-code_response: AgentResponse = await agent.run()   # lint pass runs internally
+code_result: CodeResult = await agent.run()   # lint pass runs internally
+assert code_result.metadata.tests_run is False   # tests are never executed
 ```
 
 ---

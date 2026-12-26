@@ -1,21 +1,21 @@
-"""``CodeAgent`` — code generation with linting and stubbed test execution.
+"""``CodeAgent`` — code generation with a lint pass; tests are not run.
 
 A :class:`SubTapestry` that asks the LLM to emit code for a given task in
-a target programming language. The generated code is returned via
-``content`` on the :class:`AgentResponse`.
+a target programming language. The generated code is returned as the data
+of a :class:`CodeResult`.
 
-Test execution is intentionally stubbed: real test execution is sandbox-
-sensitive (it requires a hermetic build environment, a language-specific
-runner, and resource limits) and lives outside the scope of this knot.
-The pipeline emits a stubbed ``"tests: skipped (stub)"`` line in the
-response usage block to make the punt explicit downstream.
+Tests are never executed: real test execution is sandbox-sensitive (it
+requires a hermetic build environment, a language-specific runner, and
+resource limits) and lives outside the scope of this knot. The result says
+so explicitly: ``metadata.tests_run`` is ``False``, so a consumer cannot
+mistake the code for tested code.
 
 Algorithm:
     1. Receive ``task`` (str) and ``language`` (str) as plain values.
     2. Validate that ``task`` is a non-empty string.
     3. Build an inner :class:`Tapestry` containing :class:`CodeGenerator`,
        :class:`CodeLinter`, and :class:`CodeResponseFormatter`.
-    4. Run the inner tapestry and extract the ``AgentResponse`` output.
+    4. Run the inner tapestry and extract the :class:`CodeResult` output.
 
 Math:
     None.
@@ -45,7 +45,7 @@ from pirn_agents.specializations.specialized_agents.code_response_formatter impo
 
 
 class CodeAgent(AgentPipeline):
-    """LLM code generation with lint pass; test execution is stubbed."""
+    """LLM code generation with a lint pass; reports that tests were not run."""
 
     def __init__(
         self,
@@ -61,7 +61,7 @@ class CodeAgent(AgentPipeline):
     async def process(
         self, task: str, llm: LLMProvider, language: str = "python", **_: Any
     ) -> Knot:
-        """Generate code for the task, run a lint pass, and return the formatted AgentResponse.
+        """Generate code for the task, run a lint pass, and return the formatted CodeResult.
 
         Args:
             task: The non-empty task description used to prompt the LLM for code.
@@ -69,7 +69,8 @@ class CodeAgent(AgentPipeline):
             language: The target programming language (default: "python").
 
         Returns:
-            An AgentResponse whose content is the generated code with lint metadata in usage.
+            A CodeResult whose data is the generated code and whose metadata
+            carries the lint warning count and ``tests_run=False``.
 
         Raises:
             TypeError: If task is not a non-empty string, llm is not an LLMProvider,

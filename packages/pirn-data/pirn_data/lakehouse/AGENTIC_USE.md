@@ -6,7 +6,7 @@
 
 A `LakehouseTable` is a config object that identifies a table in a specific open table format. Pass it to `LakehouseTableSource` to read or `LakehouseTableSink` to write. The `LakehouseTable` holds no live connection — it is a description of the table location and format, passed as a config constant.
 
-All three formats support ACID writes, time-travel reads, and schema evolution — choose by ecosystem: Delta Lake for Databricks, Hudi for AWS/Spark streaming, Iceberg for multi-engine or Snowflake/BigQuery external table use.
+The formats support ACID writes, time-travel reads, and schema evolution in their own engines; `HudiTable` in this package reads latest data only, writes and time-travel reads raise `NotImplementedError`. Choose by ecosystem: Delta Lake for Databricks, Hudi for AWS/Spark streaming, Iceberg for multi-engine or Snowflake/BigQuery external table use.
 
 ---
 
@@ -89,7 +89,7 @@ table = DeltaTable(config=cfg)
 - **Each format requires its own extra:** `pirn[delta]`, `pirn[hudi]`, `pirn[iceberg]`.
 - **`DeltaTableSink(mode="merge")` requires `merge_key` to identify the column(s) used for matching rows.** Without it, the merge cannot determine which rows to update.
 - **Iceberg requires a catalog** (Hive Metastore, Glue, Nessie, REST) — the table URI alone is not sufficient. Pass `catalog=` to `IcebergTableConfig`.
-- **Time-travel reads via `version=` or `timestamp=` are supported on Delta and Iceberg.** Hudi uses `as_of_instant` syntax — pass via `IcebergTableConfig`/`HudiTableConfig` options.
+- **Time-travel reads via `version=` or `timestamp=` are supported on Delta and Iceberg.** `HudiTable.scan(snapshot_id=..., as_of_timestamp=...)` raises `NotImplementedError` (no stable Python library resolves Hudi commit timelines); it never returns current data as a snapshot.
 
 ---
 
