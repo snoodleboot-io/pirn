@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import zstandard  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("zstandard not installed") from _e
+if importlib.util.find_spec("zstandard") is None:
+    raise unittest.SkipTest("zstandard not installed")
 
 from pirn.connectors.file_formats.codecs.zstd_codec import ZstdCodec
 from tests.unit.domains.connectors.file_formats.codecs._codec_round_trip import (
@@ -22,7 +21,7 @@ class TestZstdCodecConstruction(unittest.TestCase):
 
     def test_level_must_be_int(self) -> None:
         with self.assertRaises(TypeError):
-            ZstdCodec(level="3")  # type: ignore[arg-type]
+            ZstdCodec(level="3")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
 
 class TestZstdCodecRoundTrip(unittest.IsolatedAsyncioTestCase):

@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import pysam  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pysam not installed") from _e
+if importlib.util.find_spec("pysam") is None:
+    raise unittest.SkipTest("pysam not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -35,7 +34,7 @@ class TestBcfFormatConstruction(unittest.TestCase):
 
     def test_header_lines_must_be_sequence(self) -> None:
         with self.assertRaises(TypeError):
-            BcfFormat(header_lines="##contig=<ID=chr1>")  # type: ignore[arg-type]
+            BcfFormat(header_lines="##contig=<ID=chr1>")
 
     def test_empty_header_line_rejected(self) -> None:
         with self.assertRaises(ValueError):

@@ -144,5 +144,5 @@ class EmitStatusTests(unittest.IsolatedAsyncioTestCase):
             )
 
 
-if __name__ == "__main__":  # pragma: no cover
+if __name__ == "__main__":  # pragma: no cover — runs only when executed directly
     unittest.main()

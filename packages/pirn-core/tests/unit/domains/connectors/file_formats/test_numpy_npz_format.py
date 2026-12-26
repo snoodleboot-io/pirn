@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import numpy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("numpy not installed") from _e
+if importlib.util.find_spec("numpy") is None:
+    raise unittest.SkipTest("numpy not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -36,11 +35,11 @@ class TestNumpyNpzFormatConstruction(unittest.TestCase):
 
     def test_non_string_array_name_rejected(self) -> None:
         with self.assertRaises(ValueError):
-            NumpyNpzFormat(array_name=42)  # type: ignore[arg-type]
+            NumpyNpzFormat(array_name=42)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
     def test_invalid_field_names_type(self) -> None:
         with self.assertRaises(TypeError):
-            NumpyNpzFormat(field_names="ab")  # type: ignore[arg-type]
+            NumpyNpzFormat(field_names="ab")
 
     def test_empty_field_name_rejected(self) -> None:
         with self.assertRaises(ValueError):

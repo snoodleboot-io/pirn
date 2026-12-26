@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import odf  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("odf not installed") from _e
+if importlib.util.find_spec("odf") is None:
+    raise unittest.SkipTest("odf not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -37,11 +36,11 @@ class TestOdsFormatConstruction(unittest.TestCase):
 
     def test_non_string_sheet_name(self) -> None:
         with self.assertRaises(ValueError):
-            OdsFormat(sheet_name=123)  # type: ignore[arg-type]
+            OdsFormat(sheet_name=123)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
     def test_non_bool_has_header(self) -> None:
         with self.assertRaises(TypeError):
-            OdsFormat(has_header="yes")  # type: ignore[arg-type]
+            OdsFormat(has_header="yes")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
 
 class TestOdsFormatBasics(unittest.TestCase):

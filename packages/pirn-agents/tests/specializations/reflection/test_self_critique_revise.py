@@ -62,7 +62,7 @@ class TestSelfCritiqueReviseProcess(unittest.IsolatedAsyncioTestCase):
             with Tapestry():
                 SelfCritiqueRevise(
                     prompt="q",
-                    llm="not-llm",  # type: ignore[arg-type]
+                    llm="not-llm",  # pyright: ignore[reportArgumentType]  # string instead of LLM provider: constructor must reject
                     _config=KnotConfig(id="scr"),
                 )
 

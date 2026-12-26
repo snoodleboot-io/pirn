@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import pyreadstat  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pyreadstat not installed") from _e
+if importlib.util.find_spec("pyreadstat") is None:
+    raise unittest.SkipTest("pyreadstat not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -144,7 +143,9 @@ class TestSdtmXptFormatErrors(unittest.IsolatedAsyncioTestCase):
         async def _iter():
             yield b"this is not an xpt file"
 
-        with self.assertRaises(Exception):  # noqa: B017
+        from pyreadstat import ReadstatError
+
+        with self.assertRaises(ReadstatError):
             async for _ in await fmt.read(_iter()):
                 pass
 

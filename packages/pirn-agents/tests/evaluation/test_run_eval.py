@@ -96,7 +96,7 @@ class RunEvalTests(unittest.IsolatedAsyncioTestCase):
             return {}
 
         with self.assertRaises(TypeError):
-            await RunEval.run(dataset=[], target=target, metrics={})  # type: ignore[arg-type]
+            await RunEval.run(dataset=[], target=target, metrics={})  # pyright: ignore[reportArgumentType]  # list instead of EvalDataset: run must raise TypeError
 
 
 if __name__ == "__main__":

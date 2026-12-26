@@ -62,7 +62,7 @@ class TestInputMessageScrubberProcess(unittest.IsolatedAsyncioTestCase):
         k = _make_knot()
         with self.assertRaises(TypeError):
             await k.process(
-                messages=ConversationPayload(["not a message"]),  # type: ignore[arg-type]
+                messages=ConversationPayload(["not a message"]),  # pyright: ignore[reportArgumentType]  # strings instead of messages: exercises the element type check
                 deny_patterns=[],
                 pii_patterns=[],
             )

@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
 import pytest
 
-try:
-    import fiona  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("fiona not installed") from _e
+if importlib.util.find_spec("fiona") is None:
+    raise unittest.SkipTest("fiona not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -59,7 +58,7 @@ class TestGeopackageFormatConstruction(unittest.TestCase):
 
     def test_layer_name_must_be_str(self) -> None:
         with self.assertRaises(TypeError):
-            GeopackageFormat(layer_name=123)  # type: ignore[arg-type]
+            GeopackageFormat(layer_name=123)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
     def test_layer_name_must_be_nonempty(self) -> None:
         with self.assertRaises(ValueError):

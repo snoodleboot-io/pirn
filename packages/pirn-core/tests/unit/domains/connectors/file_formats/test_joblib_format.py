@@ -6,13 +6,12 @@ unsigned payloads unless the caller passes ``allow_unsigned=True``.
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 from typing import Any
 
-try:
-    import joblib  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("joblib not installed") from _e
+if importlib.util.find_spec("joblib") is None:
+    raise unittest.SkipTest("joblib not installed")
 
 from pirn.backends.signer import Signer
 from pirn.connectors.file_formats.batch_file_format import (
@@ -39,7 +38,7 @@ class TestJoblibFormatConstruction(unittest.TestCase):
 
     def test_non_bool_allow_unsigned_rejected(self) -> None:
         with self.assertRaises(TypeError):
-            JoblibFormat(allow_unsigned="yes")  # type: ignore[arg-type]
+            JoblibFormat(allow_unsigned="yes")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
 
 class TestJoblibFormatBasics(unittest.TestCase):

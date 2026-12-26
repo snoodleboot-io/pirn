@@ -19,8 +19,8 @@ class TestMemorySearchRetrieverConstruction(unittest.IsolatedAsyncioTestCase):
         with Tapestry():
             k = MemorySearchRetriever.__new__(MemorySearchRetriever)
             object.__setattr__(k, "_config", KnotConfig(id="msr"))
-        with self.assertRaises((TypeError, ValueError)):
-            await k.process(store="bad", query="q")  # type: ignore[arg-type]
+        with self.assertRaisesRegex(TypeError, "store must be a MemoryStore"):
+            await k.process(store="bad", query="q", top_k=3)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the store guard
 
     async def test_rejects_non_positive_top_k(self) -> None:
         store = StubMemoryStore(hits=[])
@@ -65,7 +65,7 @@ class TestMemorySearchRetrieverProcess(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(TypeError):
                 MemorySearchRetriever(
                     store=store,
-                    query=42,  # type: ignore[arg-type]
+                    query=42,  # pyright: ignore[reportArgumentType]  # int instead of string query: exercises the type check
                     top_k=5,
                     _config=KnotConfig(id="msr"),
                 )

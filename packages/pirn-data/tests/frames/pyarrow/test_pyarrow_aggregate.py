@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import pyarrow  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pyarrow not installed") from _e
+if importlib.util.find_spec("pyarrow") is None:
+    raise unittest.SkipTest("pyarrow not installed")
 
 import pyarrow as pa
 from pirn.core.knot_config import KnotConfig
@@ -141,7 +140,7 @@ class TestValidation(unittest.IsolatedAsyncioTestCase):
             await k.process(
                 batch=_empty_batch(),
                 by=("a",),
-                aggs=[("total", ("a", "sum"))],  # type: ignore[arg-type]
+                aggs=[("total", ("a", "sum"))],
             )
 
     async def test_rejects_empty_aggs(self) -> None:

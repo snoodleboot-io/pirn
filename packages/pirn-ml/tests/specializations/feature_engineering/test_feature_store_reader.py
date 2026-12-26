@@ -84,7 +84,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises((TypeError, ValueError)):
             await k.process(
                 split=self._make_split(),
-                feature_store="bad",  # type: ignore[arg-type]
+                feature_store="bad",  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the feature store type guard
                 entity_keys=["id"],
                 feature_names=["f1"],
             )

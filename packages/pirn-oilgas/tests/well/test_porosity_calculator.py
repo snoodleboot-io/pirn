@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import lasio  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("lasio not installed") from _e
+if importlib.util.find_spec("lasio") is None:
+    raise unittest.SkipTest("lasio not installed")
 
 from unittest.mock import patch
 

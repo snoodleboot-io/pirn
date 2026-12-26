@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import markdown_it  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("markdown_it not installed") from _e
-try:
-    import markdown  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("markdown not installed") from _e
+if importlib.util.find_spec("markdown_it") is None:
+    raise unittest.SkipTest("markdown_it not installed")
+if importlib.util.find_spec("markdown") is None:
+    raise unittest.SkipTest("markdown not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -32,7 +29,7 @@ class TestMarkdownFormatConstruction(unittest.TestCase):
 
     def test_split_on_must_be_str(self) -> None:
         with self.assertRaises(TypeError):
-            MarkdownFormat(split_on=1)  # type: ignore[arg-type]
+            MarkdownFormat(split_on=1)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
     def test_split_on_must_be_supported(self) -> None:
         with self.assertRaises(ValueError):
@@ -40,7 +37,7 @@ class TestMarkdownFormatConstruction(unittest.TestCase):
 
     def test_encoding_must_be_str(self) -> None:
         with self.assertRaises(TypeError):
-            MarkdownFormat(encoding=1)  # type: ignore[arg-type]
+            MarkdownFormat(encoding=1)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
     def test_encoding_must_be_nonempty(self) -> None:
         with self.assertRaises(ValueError):

@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
 import pytest
 
-try:
-    import cfgrib  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("cfgrib not installed") from _e
-try:
-    import eccodes  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("eccodes not installed") from _e
+if importlib.util.find_spec("cfgrib") is None:
+    raise unittest.SkipTest("cfgrib not installed")
+if importlib.util.find_spec("eccodes") is None:
+    raise unittest.SkipTest("eccodes not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -73,9 +70,7 @@ class TestGribFormatRoundTrip(unittest.IsolatedAsyncioTestCase):
             )
 
     async def test_decode_structure(self) -> None:
-        try:
-            import eccodes  # noqa: F401
-        except ImportError as _e:
+        if importlib.util.find_spec("eccodes") is None:
             self.skipTest("eccodes not installed")
         try:
             payload = _make_grib_payload()

@@ -320,7 +320,7 @@ async def test_rejects_non_tool_call() -> None:
             _config=KnotConfig(id="pte", validate_io=False),
         )
     bad_batch = ToolCallBatch([])
-    bad_batch._data = ("not-a-call",)  # type: ignore[assignment]
+    bad_batch._data = ("not-a-call",)  # pyright: ignore[reportAttributeAccessIssue]  # private payload swapped to bad value: process must reject
     with pytest.raises(TypeError):
         await executor.process(
             tool_calls=bad_batch,
@@ -338,7 +338,7 @@ async def test_rejects_bare_sequence_of_calls() -> None:
         )
     with pytest.raises(TypeError):
         await executor.process(
-            tool_calls=[],  # type: ignore[arg-type]
+            tool_calls=[],  # pyright: ignore[reportArgumentType]  # plain list instead of ToolCallBatch: exercises the TypeError guard
             toolset=Toolset(),
             max_concurrency=8,
         )
@@ -377,7 +377,7 @@ async def test_rejects_non_toolset() -> None:
     with pytest.raises(TypeError):
         await executor.process(
             tool_calls=ToolCallBatch([]),
-            toolset=["not-a-toolset"],  # type: ignore[arg-type]
+            toolset=["not-a-toolset"],  # pyright: ignore[reportArgumentType]  # list instead of Toolset: exercises the toolset type guard
             max_concurrency=8,
         )
 

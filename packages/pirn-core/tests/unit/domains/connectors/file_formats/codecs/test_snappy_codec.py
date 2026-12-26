@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import snappy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("snappy not installed") from _e
+if importlib.util.find_spec("snappy") is None:
+    raise unittest.SkipTest("snappy not installed")
 
 from pirn.connectors.file_formats.codecs.snappy_codec import SnappyCodec
 from tests.unit.domains.connectors.file_formats.codecs._codec_round_trip import (

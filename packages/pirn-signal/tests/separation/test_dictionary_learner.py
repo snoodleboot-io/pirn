@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import sklearn  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("sklearn not installed") from _e
+if importlib.util.find_spec("sklearn") is None:
+    raise unittest.SkipTest("sklearn not installed")
 
-try:
-    import scipy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("scipy not installed") from _e
+if importlib.util.find_spec("scipy") is None:
+    raise unittest.SkipTest("scipy not installed")
 
 import pytest
 from pirn.core.knot_config import KnotConfig

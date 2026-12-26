@@ -79,7 +79,7 @@ class TestEpisodicMemoryPipelineProcess(unittest.IsolatedAsyncioTestCase):
         store = RecordingMemoryStore()
         k = _make_knot(store)
         with self.assertRaises(TypeError):
-            await k.process(messages=ConversationPayload(), session_id="s1", store="bad")  # type: ignore[arg-type]
+            await k.process(messages=ConversationPayload(), session_id="s1", store="bad")  # pyright: ignore[reportArgumentType]  # string instead of store: exercises the store type check
 
     async def test_rejects_empty_session_id(self) -> None:
         store = RecordingMemoryStore()

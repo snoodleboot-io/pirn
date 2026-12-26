@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import hl7  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("hl7 not installed") from _e
+if importlib.util.find_spec("hl7") is None:
+    raise unittest.SkipTest("hl7 not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -136,7 +135,7 @@ class TestHl7v2FormatErrors(unittest.IsolatedAsyncioTestCase):
         async def _iter():
             yield b"NOT|A|VALID|HL7|MESSAGE\r"
 
-        with self.assertRaises(Exception):  # noqa: B017
+        with self.assertRaises(ValueError):
             async for _ in await fmt.read(_iter()):
                 pass
 

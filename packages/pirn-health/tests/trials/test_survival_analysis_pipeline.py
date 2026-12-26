@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 import unittest
 
-try:
-    import sklearn  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("sklearn not installed") from _e
+if importlib.util.find_spec("sklearn") is None:
+    raise unittest.SkipTest("sklearn not installed")
 
 from typing import Any
 from unittest.mock import patch

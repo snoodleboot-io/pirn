@@ -19,9 +19,9 @@
 # live under and invoke the tool once per package with THAT package's own config —
 # running ruff from the repo root without doing this once reformatted 560 files
 # across every package, including pirn-core. `check_conventions.py` and
-# `check_no_caps_constants.py` scan whole package trees rather than individual
-# files, so they run over all seven unconditionally whenever a matching file
-# changed (`pass_filenames: false`) — both are pure-AST and fast. The
+# `check_no_caps_constants.py` scan whole trees rather than individual files
+# (packages, examples and scripts — the same trees as CI), so they run over all of
+# them unconditionally whenever a matching file changed (`pass_filenames: false`) — both are pure-AST and fast. The
 # no-import-forwarding hook uses a layout-independent pattern and always ran.
 #
 # Shared-tree note (PIR-873): every hook above matches `^packages/…` only, so a commit
@@ -67,29 +67,21 @@ repos:
 
       - id: check-conventions
         name: house-convention AST gate
-        entry: >
-          python scripts/check_conventions.py
-          packages/pirn-core/pirn packages/pirn-agents/pirn_agents
-          packages/pirn-data/pirn_data packages/pirn-health/pirn_health
-          packages/pirn-ml/pirn_ml packages/pirn-oilgas/pirn_oilgas
-          packages/pirn-signal/pirn_signal
+        # Same trees as CI (PIR-872): package source and tests, examples, tooling.
+        entry: python scripts/check_conventions.py packages examples scripts
         language: system
         types: [python]
         pass_filenames: false
-        files: ^packages/[^/]+/pirn
+        files: ^(packages|examples|scripts)/
 
       - id: no-caps-constants
         name: no UPPER_SNAKE constants
-        entry: >
-          python scripts/check_no_caps_constants.py
-          packages/pirn-core/pirn packages/pirn-agents/pirn_agents
-          packages/pirn-data/pirn_data packages/pirn-health/pirn_health
-          packages/pirn-ml/pirn_ml packages/pirn-oilgas/pirn_oilgas
-          packages/pirn-signal/pirn_signal
+        # Same trees as CI; the script skips tests/ and conftest.py by design.
+        entry: python scripts/check_no_caps_constants.py packages examples scripts
         language: system
         types: [python]
         pass_filenames: false
-        files: ^packages/[^/]+/pirn
+        files: ^(packages|examples|scripts)/
 
       - id: no-import-forwarding
         name: no import forwarding in __init__.py

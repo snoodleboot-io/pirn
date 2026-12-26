@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import pysam  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pysam not installed") from _e
+if importlib.util.find_spec("pysam") is None:
+    raise unittest.SkipTest("pysam not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -76,7 +75,7 @@ class TestSamFormatConstruction(unittest.TestCase):
 
     def test_invalid_header_type(self) -> None:
         with self.assertRaises(TypeError):
-            SamFormat(header_lines="not-a-sequence")  # type: ignore[arg-type]
+            SamFormat(header_lines="not-a-sequence")
 
     def test_empty_header_line_rejected(self) -> None:
         with self.assertRaises(ValueError):

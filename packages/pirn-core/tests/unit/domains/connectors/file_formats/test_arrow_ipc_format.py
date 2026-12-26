@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import pyarrow  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pyarrow not installed") from _e
+if importlib.util.find_spec("pyarrow") is None:
+    raise unittest.SkipTest("pyarrow not installed")
 
 from pirn.connectors.file_formats.arrow_ipc_format import ArrowIpcFormat
 from tests.unit.domains.connectors.file_formats._format_round_trip import (
@@ -26,7 +25,7 @@ class TestArrowIpcFormatConstruction(unittest.TestCase):
 
     def test_compression_must_be_str_or_none(self) -> None:
         with self.assertRaises(TypeError):
-            ArrowIpcFormat(compression=1)  # type: ignore[arg-type]
+            ArrowIpcFormat(compression=1)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
     def test_unsupported_compression_rejected(self) -> None:
         with self.assertRaises(ValueError):

@@ -61,7 +61,7 @@ class TestConstruction(unittest.TestCase):
                     split=split,
                     model=model,
                     report=report,
-                    lineage="not-a-store",  # type: ignore[arg-type]
+                    lineage="not-a-store",  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the lineage store type guard
                     _config=KnotConfig(id="bad"),
                 )
 

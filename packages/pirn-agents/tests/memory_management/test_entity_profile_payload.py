@@ -22,7 +22,7 @@ def _profile(**overrides: object) -> EntityProfile:
         "session_ids": ("s1",),
     }
     kwargs.update(overrides)
-    return EntityProfile(**kwargs)  # type: ignore[arg-type]
+    return EntityProfile(**kwargs)  # pyright: ignore[reportArgumentType]  # kwargs carry deliberately wrong overrides: exercises validation
 
 
 class TestEntityProfilePayload:

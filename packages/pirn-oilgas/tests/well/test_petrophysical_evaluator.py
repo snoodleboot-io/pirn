@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import lasio  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("lasio not installed") from _e
+if importlib.util.find_spec("lasio") is None:
+    raise unittest.SkipTest("lasio not installed")
 
 from unittest.mock import patch
 
@@ -33,7 +32,7 @@ def _fake_decode(body: bytes, well_id: str, curves: tuple, depth_unit: str) -> L
 class TestConstruction(unittest.TestCase):
     def test_requires_payload_kwarg(self) -> None:
         with self.assertRaisesRegex(TypeError, "payload"):
-            PetrophysicalEvaluator(_config=KnotConfig(id="pe"))  # type: ignore[call-arg]
+            PetrophysicalEvaluator(_config=KnotConfig(id="pe"))  # pyright: ignore[reportCallIssue]  # wrong type on purpose: exercises the _config type guard
 
 
 class TestProcess(unittest.IsolatedAsyncioTestCase):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
@@ -138,9 +139,7 @@ class TestOpenTelemetryEmitterEvents(unittest.IsolatedAsyncioTestCase):
         span.set_attribute.assert_any_call("agents.payload", "[1,2]")
 
     async def test_err_outcome_sets_error_status(self) -> None:
-        try:
-            from opentelemetry.trace import Status, StatusCode  # noqa: F401
-        except ModuleNotFoundError:
+        if importlib.util.find_spec("opentelemetry") is None:
             self.skipTest("opentelemetry not installed")
         span = _make_span()
         tracer = MagicMock()

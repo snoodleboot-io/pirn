@@ -171,7 +171,7 @@ def test_a_non_string_identity_is_a_type_error() -> None:
 
     # Act / Assert
     with pytest.raises(TypeError, match="must be a str"):
-        resource.declare_identity(3)  # type: ignore[arg-type]  # the guard under test
+        resource.declare_identity(3)  # pyright: ignore[reportArgumentType]  # the guard under test
 
 
 @pytest.mark.parametrize(

@@ -6,16 +6,13 @@ TIFF supports multiple pages. With a lossless compression (the default
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import tifffile  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("tifffile not installed") from _e
-try:
-    import numpy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("numpy not installed") from _e
+if importlib.util.find_spec("tifffile") is None:
+    raise unittest.SkipTest("tifffile not installed")
+if importlib.util.find_spec("numpy") is None:
+    raise unittest.SkipTest("numpy not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -57,7 +54,7 @@ class TestTiffFormatConstruction(unittest.TestCase):
 
     def test_non_string_compression_rejected(self) -> None:
         with self.assertRaises(ValueError):
-            TiffFormat(compression=0)  # type: ignore[arg-type]
+            TiffFormat(compression=0)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
 
 class TestTiffFormatBasics(unittest.TestCase):

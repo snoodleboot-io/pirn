@@ -96,7 +96,7 @@ class TestBidsDatasetFormatConstruction(unittest.TestCase):
 
     def test_rejects_a_non_bool_validate(self) -> None:
         with self.assertRaisesRegex(TypeError, "validate must be bool"):
-            BidsDatasetFormat(validate="yes")  # type: ignore[arg-type]
+            BidsDatasetFormat(validate="yes")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
 
 # ---------------------------------------------------------------------------

@@ -69,8 +69,13 @@ class MemorySearchRetriever(Retriever):
             A list of up to top_k matching memory entries as Mapping objects.
 
         Raises:
+            TypeError: If store is not a MemoryStore.
             ValueError: If top_k is not a positive int.
         """
+        if not isinstance(store, MemoryStore):
+            raise TypeError(
+                f"MemorySearchRetriever: store must be a MemoryStore, got {type(store).__name__}"
+            )
         if not isinstance(top_k, int) or top_k <= 0:
             raise ValueError(f"MemorySearchRetriever: top_k must be a positive int, got {top_k!r}")
         start = time.perf_counter()

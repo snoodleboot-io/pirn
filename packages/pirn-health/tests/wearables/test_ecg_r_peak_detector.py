@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 import unittest
 
-try:
-    import scipy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("scipy not installed") from _e
+if importlib.util.find_spec("scipy") is None:
+    raise unittest.SkipTest("scipy not installed")
 
 from unittest.mock import patch
 
@@ -37,7 +36,7 @@ class TestConstruction(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "HealthSignalPayload"):
             await ECGRPeakDetector.process(
                 inst,
-                signal="x",  # type: ignore[arg-type]
+                signal="x",  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the signal type guard
                 method="pan_tompkins",
             )
 

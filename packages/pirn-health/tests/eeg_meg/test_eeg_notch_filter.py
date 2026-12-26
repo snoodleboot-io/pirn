@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 import unittest
 from unittest.mock import patch
 
-try:
-    import scipy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("scipy not installed") from _e
+if importlib.util.find_spec("scipy") is None:
+    raise unittest.SkipTest("scipy not installed")
 
 import numpy as np
 from pirn.core.knot_config import KnotConfig
@@ -31,7 +30,7 @@ _KNOT = EegNotchFilter(signal=_SIGNAL, notch_hz=60.0, _config=_CFG)
 class TestProcess(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_non_signal(self) -> None:
         with self.assertRaisesRegex(TypeError, "HealthSignalPayload"):
-            await _KNOT.process(signal="x", notch_hz=60.0)  # type: ignore[arg-type]
+            await _KNOT.process(signal="x", notch_hz=60.0)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the signal type guard
 
     async def test_rejects_non_positive(self) -> None:
         with self.assertRaisesRegex(ValueError, "positive"):

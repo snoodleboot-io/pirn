@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, ClassVar
+from types import ModuleType
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from pirn.viz._tapestry_graph import TapestryGraph
+
+if TYPE_CHECKING:
+    from pirn.tapestry import Tapestry
 
 
 class TapestryGraphScanner:
@@ -401,20 +406,13 @@ class TapestryGraphScanner:
 
             if not results:
                 for builder_name in cls._builder_names:
-                    fn = getattr(module, builder_name, None)
-                    if callable(fn):
-                        try:
-                            val = fn()
-                            if isinstance(val, Tapestry) and val.store.all():
-                                results.append(cls._tapestry_to_graph(val, path.stem, source))
-                                break
-                        except Exception:
-                            TapestryGraphScanner._logger.warning(
-                                "TapestryGraphScanner: calling builder %r in %r raised",
-                                builder_name,
-                                str(path),
-                                exc_info=True,
-                            )
+                    tapestry = cls._call_builder(getattr(module, builder_name, None), path)
+                    if tapestry is not None:
+                        results.append(cls._tapestry_to_graph(tapestry, path.stem, source))
+                        break
+
+            if not results:
+                results.extend(cls._class_builder_graphs(module, mod_name, path, source))
         except Exception:
             TapestryGraphScanner._logger.warning(
                 "TapestryGraphScanner: scanning python module %r raised; reporting no tapestries",
@@ -422,3 +420,52 @@ class TapestryGraphScanner:
                 exc_info=True,
             )
         return results
+
+    @classmethod
+    def _class_builder_graphs(
+        cls, module: ModuleType, module_name: str, path: Path, source: str
+    ) -> list[TapestryGraph]:
+        """Graphs from builders declared as static or class methods on the module's classes.
+
+        A runnable example package keeps its builder on a runner class
+        (``ComplexAnalyticsExample.build_tapestry``) rather than at module scope. The
+        graph is named after the package when the file sits in one with a
+        ``__main__.py`` (the name it is run by), otherwise after the file.
+        """
+        name = path.parent.name if (path.parent / "__main__.py").is_file() else path.stem
+        results: list[TapestryGraph] = []
+        namespace: dict[str, object] = vars(module)
+        for attr_name in sorted(namespace):
+            owner = namespace[attr_name]
+            if not isinstance(owner, type) or owner.__module__ != module_name:
+                continue
+            for builder_name in cls._builder_names:
+                declared = inspect.getattr_static(owner, builder_name, None)
+                if not isinstance(declared, staticmethod | classmethod):
+                    continue
+                tapestry = cls._call_builder(getattr(owner, builder_name), path)
+                if tapestry is not None:
+                    results.append(cls._tapestry_to_graph(tapestry, name, source))
+                    break
+        return results
+
+    @classmethod
+    def _call_builder(cls, builder: object, path: Path) -> Tapestry | None:
+        """Call a zero-argument tapestry builder; ``None`` unless it returns a non-empty tapestry."""
+        from pirn.tapestry import Tapestry
+
+        if not callable(builder):
+            return None
+        try:
+            tapestry = builder()
+        except Exception:
+            TapestryGraphScanner._logger.warning(
+                "TapestryGraphScanner: calling builder %r in %r raised",
+                getattr(builder, "__qualname__", builder),
+                str(path),
+                exc_info=True,
+            )
+            return None
+        if isinstance(tapestry, Tapestry) and tapestry.store.all():
+            return tapestry
+        return None

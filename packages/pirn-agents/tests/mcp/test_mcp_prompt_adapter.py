@@ -64,14 +64,14 @@ async def test_render_non_string_argument_raises_type_error() -> None:
     template = await _template()
 
     with pytest.raises(TypeError):
-        template.render({"name": 123})  # type: ignore[dict-item]
+        template.render({"name": 123})  # pyright: ignore[reportArgumentType]  # int inside arguments mapping: exercises the value type check
 
 
 async def test_render_non_mapping_raises_type_error() -> None:
     template = await _template()
 
     with pytest.raises(TypeError):
-        template.render("nope")  # type: ignore[arg-type]
+        template.render("nope")  # pyright: ignore[reportArgumentType]  # string instead of mapping arguments: exercises the type check
 
 
 async def test_build_template_unknown_prompt_raises() -> None:

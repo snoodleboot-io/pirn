@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 import unittest
 
-try:
-    import scipy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("scipy not installed") from _e
+if importlib.util.find_spec("scipy") is None:
+    raise unittest.SkipTest("scipy not installed")
 
 from unittest.mock import patch
 
@@ -35,7 +34,7 @@ class TestConstruction(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "HealthSignalPayload"):
             await SleepStager.process(
                 inst,
-                signal="x",  # type: ignore[arg-type]
+                signal="x",  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the signal type guard
                 epoch_length_sec=30.0,
             )
 
@@ -45,7 +44,7 @@ class TestConstruction(unittest.IsolatedAsyncioTestCase):
             await SleepStager.process(
                 inst,
                 signal=_SLEEP_SIGNAL,
-                epoch_length_sec="x",  # type: ignore[arg-type]
+                epoch_length_sec="x",  # pyright: ignore[reportArgumentType]  # string on purpose: exercises the numeric type check
             )
 
     async def test_rejects_non_positive(self) -> None:

@@ -28,7 +28,7 @@ class TestEmbeddingProviderInterface(unittest.IsolatedAsyncioTestCase):
 
     def test_clear_credentials_nullifies_config(self) -> None:
         provider = MLEmbeddingProvider()
-        provider._config = {"api_key": "secret"}  # type: ignore[assignment]
+        provider._config = {"api_key": "secret"}  # pyright: ignore[reportAttributeAccessIssue]  # setting private config to test credential clearing
         provider._clear_credentials()
         self.assertIsNone(provider._config)
 

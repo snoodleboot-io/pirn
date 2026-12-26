@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import scipy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("scipy not installed") from _e
+if importlib.util.find_spec("scipy") is None:
+    raise unittest.SkipTest("scipy not installed")
 
 from typing import Any
 
@@ -23,7 +22,7 @@ _TRACE: dict[str, Any] = {"samples": [0.0, 1.0, -1.0, 0.5], "sample_interval_ms"
 class TestProcess(unittest.IsolatedAsyncioTestCase):
     def _make_knot(self) -> InstantaneousAttributeExtractor:
         return InstantaneousAttributeExtractor(
-            trace=None,  # type: ignore[arg-type]
+            trace=None,  # pyright: ignore[reportArgumentType]  # None on purpose: exercises the trace missing-input check
             attributes=("amplitude", "phase"),
             _config=KnotConfig(id="iae", validate_io=False),
         )

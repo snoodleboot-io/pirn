@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 import unittest
 from unittest.mock import patch
 
-try:
-    import sklearn  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("sklearn not installed") from _e
+if importlib.util.find_spec("sklearn") is None:
+    raise unittest.SkipTest("sklearn not installed")
 
 from typing import Any
 
@@ -63,7 +62,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_non_dict_eeg_data(self) -> None:
         knot_inst = _make_knot()
         with self.assertRaisesRegex(TypeError, "dict"):
-            await knot_inst.process(eeg_data="not-a-dict", n_components=5, algorithm="fastica")  # type: ignore[arg-type]
+            await knot_inst.process(eeg_data="not-a-dict", n_components=5, algorithm="fastica")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the mapping type check
 
     async def test_rejects_non_positive_n_components(self) -> None:
         knot_inst = _make_knot()

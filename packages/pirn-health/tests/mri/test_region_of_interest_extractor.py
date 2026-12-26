@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import nibabel  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("nibabel not installed") from _e
+if importlib.util.find_spec("nibabel") is None:
+    raise unittest.SkipTest("nibabel not installed")
 
 from collections.abc import Mapping
 from unittest.mock import MagicMock, patch
@@ -46,12 +45,12 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_non_sequence(self) -> None:
         knot = self._make_knot()
         with self.assertRaisesRegex(TypeError, "roi_labels"):
-            await knot.process(nifti_path="x", atlas_label_path="a", roi_labels=42)  # type: ignore[arg-type]
+            await knot.process(nifti_path="x", atlas_label_path="a", roi_labels=42)  # pyright: ignore[reportArgumentType]  # scalar where a sequence is required on purpose
 
     async def test_rejects_non_int_label(self) -> None:
         knot = self._make_knot()
         with self.assertRaisesRegex(TypeError, "int"):
-            await knot.process(nifti_path="x", atlas_label_path="a", roi_labels=["x"])  # type: ignore[list-item]
+            await knot.process(nifti_path="x", atlas_label_path="a", roi_labels=["x"])  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the type guard
 
     async def test_returns_mapping(self) -> None:
         knot = self._make_knot()

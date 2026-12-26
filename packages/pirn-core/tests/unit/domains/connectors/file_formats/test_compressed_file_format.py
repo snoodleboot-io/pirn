@@ -7,6 +7,7 @@ through compress → decompress without loss.
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
 from pirn.connectors.file_formats.compressed_file_format import (
@@ -21,7 +22,7 @@ from tests.unit.domains.connectors.file_formats._format_round_trip import (
 class TestCompressedFileFormatConstruction(unittest.TestCase):
     def test_inner_must_be_file_format(self) -> None:
         with self.assertRaises(TypeError):
-            CompressedFileFormat("not-a-format", codec="gzip")  # type: ignore[arg-type]
+            CompressedFileFormat("not-a-format", codec="gzip")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
     def test_invalid_codec_raises(self) -> None:
         with self.assertRaises(ValueError):
@@ -87,9 +88,7 @@ class TestCompressedFileFormatBzip2(unittest.IsolatedAsyncioTestCase):
 
 class TestCompressedFileFormatZstd(unittest.IsolatedAsyncioTestCase):
     async def test_round_trip_zstd(self) -> None:
-        try:
-            import zstandard  # noqa: F401
-        except ImportError as _e:
+        if importlib.util.find_spec("zstandard") is None:
             self.skipTest("zstandard not installed")
         fmt = CompressedFileFormat(JsonlFormat(), codec="zstd")
         records = [
@@ -101,9 +100,7 @@ class TestCompressedFileFormatZstd(unittest.IsolatedAsyncioTestCase):
 
 class TestCompressedFileFormatSnappy(unittest.IsolatedAsyncioTestCase):
     async def test_round_trip_snappy(self) -> None:
-        try:
-            import snappy  # noqa: F401
-        except ImportError as _e:
+        if importlib.util.find_spec("snappy") is None:
             self.skipTest("snappy not installed")
         fmt = CompressedFileFormat(JsonlFormat(), codec="snappy")
         records = [
@@ -116,9 +113,7 @@ class TestCompressedFileFormatSnappy(unittest.IsolatedAsyncioTestCase):
 
 class TestCompressedFileFormatLz4(unittest.IsolatedAsyncioTestCase):
     async def test_round_trip_lz4(self) -> None:
-        try:
-            import lz4  # noqa: F401
-        except ImportError as _e:
+        if importlib.util.find_spec("lz4") is None:
             self.skipTest("lz4 not installed")
         fmt = CompressedFileFormat(JsonlFormat(), codec="lz4")
         records = [

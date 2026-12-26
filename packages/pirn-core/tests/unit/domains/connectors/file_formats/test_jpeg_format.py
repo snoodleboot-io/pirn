@@ -7,12 +7,11 @@ the decoded payload has the expected data length.
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import PIL  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("PIL not installed") from _e
+if importlib.util.find_spec("PIL") is None:
+    raise unittest.SkipTest("PIL not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -56,7 +55,7 @@ class TestJpegFormatConstruction(unittest.TestCase):
 
     def test_quality_wrong_type(self) -> None:
         with self.assertRaises(TypeError):
-            JpegFormat(quality="high")  # type: ignore[arg-type]
+            JpegFormat(quality="high")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
 
 class TestJpegFormatBasics(unittest.TestCase):

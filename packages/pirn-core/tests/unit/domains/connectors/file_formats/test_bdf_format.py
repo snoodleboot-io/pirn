@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import tempfile
 import unittest
 from collections.abc import Mapping
@@ -11,10 +12,8 @@ from unittest.mock import patch
 
 import numpy as np
 
-try:
-    import pyedflib  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pyedflib not installed") from _e
+if importlib.util.find_spec("pyedflib") is None:
+    raise unittest.SkipTest("pyedflib not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -214,7 +213,7 @@ class TestBdfFormatErrors(unittest.IsolatedAsyncioTestCase):
         async def _iter():
             yield b"this is not a bdf file"
 
-        with self.assertRaises(Exception):  # noqa: B017
+        with self.assertRaises(OSError):
             async for _ in await fmt.read(_iter()):
                 pass
 

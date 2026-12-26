@@ -6,12 +6,11 @@ default) only preserves ``width``, ``height`` and ``mode``.
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import PIL  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("PIL not installed") from _e
+if importlib.util.find_spec("PIL") is None:
+    raise unittest.SkipTest("PIL not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -56,11 +55,11 @@ class TestWebpFormatConstruction(unittest.TestCase):
 
     def test_quality_wrong_type(self) -> None:
         with self.assertRaises(TypeError):
-            WebpFormat(quality="high")  # type: ignore[arg-type]
+            WebpFormat(quality="high")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
     def test_lossless_wrong_type(self) -> None:
         with self.assertRaises(TypeError):
-            WebpFormat(lossless="yes")  # type: ignore[arg-type]
+            WebpFormat(lossless="yes")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
 
 class TestWebpFormatBasics(unittest.TestCase):

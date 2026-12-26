@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from collections.abc import Mapping
 from typing import Any
 
 from pirn.connectors.databases.sqlite_config import SqliteConfig
@@ -20,8 +21,11 @@ _SOURCE_QUERY = "SELECT id, name FROM bronze_t ORDER BY id"
 _COLUMN_NAMES = ["id", "name"]
 _TARGET_TABLE = "silver_t"
 _CASTS: dict[str, type] = {"id": int}
-_FILTER = lambda row: bool(row.get("id"))  # noqa: E731
 _PRIMARY_KEYS = ["id"]
+
+
+def _keep_rows_with_id(row: Mapping[str, Any]) -> bool:
+    return bool(row.get("id"))
 
 
 async def _make_pools() -> tuple[SqlitePool, SqlitePool]:
@@ -44,7 +48,7 @@ def _make_knot(src: SqlitePool, tgt: SqlitePool) -> SilverCleanTransform:
         target_table=_TARGET_TABLE,
         column_names=_COLUMN_NAMES,
         casts=_CASTS,
-        filter_predicate=_FILTER,
+        filter_predicate=_keep_rows_with_id,
         primary_keys=_PRIMARY_KEYS,
         _config=KnotConfig(id="silver"),
     )
@@ -108,7 +112,7 @@ class TestWiring(unittest.IsolatedAsyncioTestCase):
                 target_table=_TARGET_TABLE,
                 column_names=_COLUMN_NAMES,
                 casts=_CASTS,
-                filter_predicate=_FILTER,
+                filter_predicate=_keep_rows_with_id,
                 primary_keys=_PRIMARY_KEYS,
                 _config=KnotConfig(id="silver"),
             )
@@ -132,7 +136,7 @@ class TestValidation(unittest.IsolatedAsyncioTestCase):
             "target_table": _TARGET_TABLE,
             "column_names": _COLUMN_NAMES,
             "casts": _CASTS,
-            "filter_predicate": _FILTER,
+            "filter_predicate": _keep_rows_with_id,
             "primary_keys": _PRIMARY_KEYS,
         }
         defaults.update(kwargs)
@@ -147,7 +151,7 @@ class TestValidation(unittest.IsolatedAsyncioTestCase):
             "target_table": _TARGET_TABLE,
             "column_names": _COLUMN_NAMES,
             "casts": _CASTS,
-            "filter_predicate": _FILTER,
+            "filter_predicate": _keep_rows_with_id,
             "primary_keys": _PRIMARY_KEYS,
         }
         args.update(overrides)

@@ -52,7 +52,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "system_prompt"):
             await k.process(
                 messages=ConversationPayload(),
-                system_prompt=42,  # type: ignore[arg-type]
+                system_prompt=42,  # pyright: ignore[reportArgumentType]  # int instead of string prompt: exercises the type check
             )
 
     async def test_rejects_empty_system_prompt(self) -> None:
@@ -64,6 +64,6 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         k = _make_knot()
         with self.assertRaises(TypeError):
             await k.process(
-                messages="not a sequence",  # type: ignore[arg-type]
+                messages="not a sequence",  # pyright: ignore[reportArgumentType]  # string instead of message sequence: exercises the type check
                 system_prompt=None,
             )

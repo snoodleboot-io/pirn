@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import pandas  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pandas not installed") from _e
+if importlib.util.find_spec("pandas") is None:
+    raise unittest.SkipTest("pandas not installed")
 
 from pirn.core.knot_config import KnotConfig
 from pirn.core.parameter import Parameter

@@ -152,11 +152,11 @@ class TestDelete:
 class TestConstruction:
     def test_rejects_non_run_history(self) -> None:
         with pytest.raises(TypeError):
-            KeyedLineageStore(history="bad", data_store=InMemoryDataStore())  # type: ignore[arg-type]
+            KeyedLineageStore(history="bad", data_store=InMemoryDataStore())  # pyright: ignore[reportArgumentType]  # string instead of history store: constructor must reject
 
     def test_rejects_non_data_store(self) -> None:
         with pytest.raises(TypeError):
-            KeyedLineageStore(history=InMemoryHistory(), data_store="bad")  # type: ignore[arg-type]
+            KeyedLineageStore(history=InMemoryHistory(), data_store="bad")  # pyright: ignore[reportArgumentType]  # string instead of data store: constructor must reject
 
 
 class _LosingDataStore(InMemoryDataStore):

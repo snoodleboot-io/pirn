@@ -48,7 +48,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(TypeError):
             await k.process(
                 key="alpha",
-                value="not a mapping",  # type: ignore[arg-type]
+                value="not a mapping",  # pyright: ignore[reportArgumentType]  # string instead of mapping value: exercises the value type check
                 store=store,
             )
 

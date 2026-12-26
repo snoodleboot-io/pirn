@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 from unittest.mock import patch
 
-try:
-    import nibabel  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("nibabel not installed") from _e
+if importlib.util.find_spec("nibabel") is None:
+    raise unittest.SkipTest("nibabel not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,

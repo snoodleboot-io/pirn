@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import scipy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("scipy not installed") from _e
+if importlib.util.find_spec("scipy") is None:
+    raise unittest.SkipTest("scipy not installed")
 
-try:
-    import PyEMD  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("PyEMD not installed") from _e
+if importlib.util.find_spec("PyEMD") is None:
+    raise unittest.SkipTest("PyEMD not installed")
 
 import numpy as np
 from pirn.core.knot_config import KnotConfig
@@ -47,17 +44,17 @@ class TestValidation(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_non_positive_ensemble_size(self) -> None:
         k = self._make_bare_knot()
         with self.assertRaises((TypeError, ValueError)):
-            await k.process(signal=None, ensemble_size=0, noise_amplitude=0.1, max_imf_count=4)  # type: ignore[arg-type]
+            await k.process(signal=None, ensemble_size=0, noise_amplitude=0.1, max_imf_count=4)  # pyright: ignore[reportArgumentType]  # zero value on purpose: exercises the positive-value check
 
     async def test_rejects_non_positive_noise_amplitude(self) -> None:
         k = self._make_bare_knot()
         with self.assertRaises((TypeError, ValueError)):
-            await k.process(signal=None, ensemble_size=10, noise_amplitude=0, max_imf_count=4)  # type: ignore[arg-type]
+            await k.process(signal=None, ensemble_size=10, noise_amplitude=0, max_imf_count=4)  # pyright: ignore[reportArgumentType]  # zero value on purpose: exercises the positive-value check
 
     async def test_rejects_non_positive_max_imf_count(self) -> None:
         k = self._make_bare_knot()
         with self.assertRaises((TypeError, ValueError)):
-            await k.process(signal=None, ensemble_size=10, noise_amplitude=0.1, max_imf_count=0)  # type: ignore[arg-type]
+            await k.process(signal=None, ensemble_size=10, noise_amplitude=0.1, max_imf_count=0)  # pyright: ignore[reportArgumentType]  # zero value on purpose: exercises the positive-value check
 
 
 class TestProcess(unittest.IsolatedAsyncioTestCase):

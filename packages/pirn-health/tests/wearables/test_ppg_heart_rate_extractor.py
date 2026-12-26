@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 import unittest
 
-try:
-    import scipy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("scipy not installed") from _e
+if importlib.util.find_spec("scipy") is None:
+    raise unittest.SkipTest("scipy not installed")
 
 import math
 from typing import Any
@@ -43,7 +42,7 @@ class TestConstruction(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "ppg_data"):
             await PPGHeartRateExtractor.process(
                 inst,
-                ppg_data="not-a-dict",  # type: ignore[arg-type]
+                ppg_data="not-a-dict",  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the mapping type check
                 sample_rate_hz=25.0,
                 window_sec=10.0,
             )

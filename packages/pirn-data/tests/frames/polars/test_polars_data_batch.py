@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import polars  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("polars not installed") from _e
+if importlib.util.find_spec("polars") is None:
+    raise unittest.SkipTest("polars not installed")
 from datetime import UTC
 
 import polars as pl
@@ -39,7 +38,7 @@ class TestPolarsDataBatch(unittest.TestCase):
     def test_dataclass_is_frozen(self) -> None:
         batch = PolarsDataBatch(frame=pl.DataFrame())
         try:
-            batch.frame = pl.DataFrame()  # type: ignore[misc]
+            batch.frame = pl.DataFrame()  # pyright: ignore[reportAttributeAccessIssue]  # frozen model: assignment must raise
         except Exception:
             return
         raise AssertionError("expected FrozenInstanceError")

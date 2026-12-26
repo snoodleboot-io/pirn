@@ -16,7 +16,7 @@ def _result(**overrides: object) -> EvalCaseResult:
         "detail": {"output": "x"},
     }
     kwargs.update(overrides)
-    return EvalCaseResult(**kwargs)  # type: ignore[arg-type]
+    return EvalCaseResult(**kwargs)  # pyright: ignore[reportArgumentType]  # kwargs carry deliberately wrong overrides: exercises validation
 
 
 class TestEvalCaseResult:

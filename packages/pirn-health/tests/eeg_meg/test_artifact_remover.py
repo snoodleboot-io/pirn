@@ -2,19 +2,16 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 import unittest
 from unittest.mock import patch
 
-try:
-    import scipy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("scipy not installed") from _e
+if importlib.util.find_spec("scipy") is None:
+    raise unittest.SkipTest("scipy not installed")
 
-try:
-    import sklearn  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("sklearn not installed") from _e
+if importlib.util.find_spec("sklearn") is None:
+    raise unittest.SkipTest("sklearn not installed")
 
 import numpy as np
 from pirn.core.knot_config import KnotConfig
@@ -44,11 +41,11 @@ _KNOT = ArtifactRemover(signal=_SIGNAL, n_components=2, method="infomax", _confi
 class TestProcess(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_non_signal(self) -> None:
         with self.assertRaisesRegex(TypeError, "HealthSignalPayload"):
-            await _KNOT.process(signal="x", n_components=10, method="infomax")  # type: ignore[arg-type]
+            await _KNOT.process(signal="x", n_components=10, method="infomax")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the signal type guard
 
     async def test_rejects_non_int_components(self) -> None:
         with self.assertRaisesRegex(TypeError, "n_components"):
-            await _KNOT.process(signal=_SIGNAL, n_components="x", method="infomax")  # type: ignore[arg-type]
+            await _KNOT.process(signal=_SIGNAL, n_components="x", method="infomax")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the type guard
 
     async def test_rejects_non_positive_components(self) -> None:
         with self.assertRaisesRegex(ValueError, "positive"):

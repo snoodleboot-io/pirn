@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 from typing import Any
 
-try:
-    import onnx  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("onnx not installed") from _e
+if importlib.util.find_spec("onnx") is None:
+    raise unittest.SkipTest("onnx not installed")
 
 import onnx as _onnx
 from onnx import TensorProto, helper
@@ -46,7 +45,7 @@ class TestOnnxFormatConstruction(unittest.TestCase):
 
     def test_non_bool_validate_rejected(self) -> None:
         with self.assertRaises(TypeError):
-            OnnxFormat(validate="yes")  # type: ignore[arg-type]
+            OnnxFormat(validate="yes")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
 
 class TestOnnxFormatBasics(unittest.TestCase):

@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import sklearn  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("sklearn not installed") from _e
+if importlib.util.find_spec("sklearn") is None:
+    raise unittest.SkipTest("sklearn not installed")
 
-try:
-    import scipy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("scipy not installed") from _e
+if importlib.util.find_spec("scipy") is None:
+    raise unittest.SkipTest("scipy not installed")
 
 import pytest
 from pirn.core.knot_config import KnotConfig
@@ -46,7 +43,7 @@ class TestPCADecomposer(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_non_bool_whiten(self) -> None:
         knot = self._make()
         with pytest.raises(TypeError, match="whiten"):
-            await knot.process(_SIGNAL, component_count=2, whiten="yes")  # type: ignore[arg-type]
+            await knot.process(_SIGNAL, component_count=2, whiten="yes")  # pyright: ignore[reportArgumentType]  # string on purpose: exercises the bool type check
 
     async def test_emits_source_frame(self) -> None:
         knot = self._make()

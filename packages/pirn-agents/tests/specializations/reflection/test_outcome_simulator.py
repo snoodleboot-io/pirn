@@ -71,7 +71,7 @@ class TestOutcomeSimulatorProcess(unittest.IsolatedAsyncioTestCase):
             with Tapestry():
                 OutcomeSimulator(
                     action="action",
-                    llm=0,  # type: ignore[arg-type]
+                    llm=0,  # pyright: ignore[reportArgumentType]  # int instead of LLM provider: constructor must reject it
                     _config=KnotConfig(id="sim"),
                 )
 

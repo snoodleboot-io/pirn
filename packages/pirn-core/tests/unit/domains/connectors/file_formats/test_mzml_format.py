@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 from unittest.mock import patch
 
-try:
-    import pyteomics  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pyteomics not installed") from _e
+if importlib.util.find_spec("pyteomics") is None:
+    raise unittest.SkipTest("pyteomics not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -171,7 +170,9 @@ class TestMzmlFormatErrors(unittest.IsolatedAsyncioTestCase):
         async def _iter():
             yield b"<not valid mzml"
 
-        with self.assertRaises(Exception):  # noqa: B017
+        from lxml.etree import XMLSyntaxError
+
+        with self.assertRaises(XMLSyntaxError):
             async for _ in await fmt.read(_iter()):
                 pass
 

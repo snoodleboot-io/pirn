@@ -293,7 +293,7 @@ pipeline = BinaryClassificationPipeline(
 )
 ```
 
-For dynamic registry sweeps (e.g. evaluating N models in sequence without knowing N upfront), use `Tapestry.current_store()` inside `process()` to register successor knots at runtime and pass `extensible=True` to `t.run()`. See `examples/domain_formats/ml_evaluation_loop.py`.
+For dynamic registry sweeps (e.g. evaluating N models in sequence without knowing N upfront), use `Tapestry.current_store()` inside `process()` to register successor knots at runtime and pass `extensible=True` to `t.run()`. See `examples/domain_formats/ml_evaluation_loop/`.
 
 ---
 
@@ -369,7 +369,7 @@ To persist the fitted estimator itself, use a format connector (`JoblibFormat`, 
 | Full train-to-deploy pipeline | `specializations/production/FullTrainDeployPipeline` |
 | A/B test pipeline | `specializations/production/ABTestPipeline` |
 | Drift monitoring | `specializations/production/DriftMonitor` |
-| Dynamic multi-model evaluation | `Tapestry.current_store()` + `extensible=True` (see `ml_evaluation_loop.py`) |
+| Dynamic multi-model evaluation | `Tapestry.current_store()` + `extensible=True` (see `examples/domain_formats/ml_evaluation_loop/`) |
 | k-fold (plain) | `specializations/experiments/KFoldCrossValidator` |
 | k-fold (time series) | `specializations/experiments/TimeSeriesCrossValidator` |
 | k-fold (grouped) | `specializations/experiments/GroupKFoldCrossValidator` |

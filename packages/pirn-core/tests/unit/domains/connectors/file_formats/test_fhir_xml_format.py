@@ -2,22 +2,17 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 import unittest
 import unittest.mock
 
-try:
-    import fhir  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("fhir not installed") from _e
-try:
-    import lxml  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("lxml not installed") from _e
-try:
-    import defusedxml  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("defusedxml not installed") from _e
+if importlib.util.find_spec("fhir") is None:
+    raise unittest.SkipTest("fhir not installed")
+if importlib.util.find_spec("lxml") is None:
+    raise unittest.SkipTest("lxml not installed")
+if importlib.util.find_spec("defusedxml") is None:
+    raise unittest.SkipTest("defusedxml not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -185,7 +180,9 @@ class TestFhirXmlFormatErrors(unittest.IsolatedAsyncioTestCase):
         async def _iter():
             yield b"not xml <<<<"
 
-        with self.assertRaises(Exception):  # noqa: B017
+        from xml.etree.ElementTree import ParseError
+
+        with self.assertRaises(ParseError):
             async for _ in await fmt.read(_iter()):
                 pass
 

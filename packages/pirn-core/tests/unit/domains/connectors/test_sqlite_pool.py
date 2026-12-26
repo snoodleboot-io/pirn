@@ -10,16 +10,15 @@ Covers:
 
 from __future__ import annotations
 
+import importlib.util
 import sqlite3
 import unittest
 from typing import Any
 
 import pytest
 
-try:
-    import aiosqlite  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("aiosqlite not installed") from _e
+if importlib.util.find_spec("aiosqlite") is None:
+    raise unittest.SkipTest("aiosqlite not installed")
 
 from pirn.connectors.database_connection_pool import DatabaseConnectionPool
 from pirn.connectors.databases.sqlite_config import SqliteConfig

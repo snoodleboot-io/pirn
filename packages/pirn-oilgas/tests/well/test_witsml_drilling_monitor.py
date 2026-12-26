@@ -43,7 +43,7 @@ class TestConstruction(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "alert_thresholds"):
             await k.process(
                 witsml_data={"log_data": []},
-                alert_thresholds="not_a_dict",  # type: ignore[arg-type]
+                alert_thresholds="not_a_dict",  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the alert_thresholds type guard
                 well_uid="WELL-001",
             )
 

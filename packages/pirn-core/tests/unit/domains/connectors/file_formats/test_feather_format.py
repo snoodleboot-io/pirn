@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import pyarrow
-except ImportError as _e:
-    raise unittest.SkipTest("pyarrow not installed") from _e
-try:
-    import pyarrow.feather  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pyarrow.feather not installed") from _e
+if importlib.util.find_spec("pyarrow") is None:
+    raise unittest.SkipTest("pyarrow not installed")
+if importlib.util.find_spec("pyarrow.feather") is None:
+    raise unittest.SkipTest("pyarrow.feather not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -39,7 +36,7 @@ class TestFeatherFormatConstruction(unittest.TestCase):
 
     def test_invalid_compression_type(self) -> None:
         with self.assertRaises(TypeError):
-            FeatherFormat(compression=42)  # type: ignore[arg-type]
+            FeatherFormat(compression=42)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
 
 class TestFeatherFormatBasics(unittest.TestCase):

@@ -8,16 +8,13 @@ byte equality.
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import pypdf  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pypdf not installed") from _e
-try:
-    import reportlab  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("reportlab not installed") from _e
+if importlib.util.find_spec("pypdf") is None:
+    raise unittest.SkipTest("pypdf not installed")
+if importlib.util.find_spec("reportlab") is None:
+    raise unittest.SkipTest("reportlab not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -43,7 +40,7 @@ class TestPdfFormatConstruction(unittest.TestCase):
 
     def test_non_bool_extract_layout(self) -> None:
         with self.assertRaises(TypeError):
-            PdfFormat(extract_layout="yes")  # type: ignore[arg-type]
+            PdfFormat(extract_layout="yes")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
 
 class TestPdfFormatBasics(unittest.TestCase):

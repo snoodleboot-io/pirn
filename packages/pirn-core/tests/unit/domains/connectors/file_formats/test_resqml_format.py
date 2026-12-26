@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 import unittest
 import unittest.mock
 
-try:
-    import defusedxml  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("defusedxml not installed") from _e
-try:
-    import lxml  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("lxml not installed") from _e
+if importlib.util.find_spec("defusedxml") is None:
+    raise unittest.SkipTest("defusedxml not installed")
+if importlib.util.find_spec("lxml") is None:
+    raise unittest.SkipTest("lxml not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -108,7 +105,9 @@ class TestResqmlFormatErrors(unittest.IsolatedAsyncioTestCase):
         async def _bad_iter():
             yield b"<broken xml >>>"
 
-        with self.assertRaises(Exception):  # noqa: B017
+        from xml.etree.ElementTree import ParseError
+
+        with self.assertRaises(ParseError):
             record_iter = await fmt.read(_bad_iter())
             async for _ in record_iter:
                 pass

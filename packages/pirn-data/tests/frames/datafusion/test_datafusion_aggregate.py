@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import datafusion  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("datafusion not installed") from _e
+if importlib.util.find_spec("datafusion") is None:
+    raise unittest.SkipTest("datafusion not installed")
 
 import datafusion as df
 import datafusion.functions as dff
@@ -131,10 +130,10 @@ class TestValidation(unittest.IsolatedAsyncioTestCase):
             )
 
     async def test_rejects_non_expression_value(self) -> None:
-        k = self._make_knot(by=("a",), aggs={"total": "SUM(x)"})  # type: ignore[arg-type]
+        k = self._make_knot(by=("a",), aggs={"total": "SUM(x)"})
         with self.assertRaisesRegex(TypeError, "datafusion.Expr"):
             await k.process(
                 batch=_make_empty_batch(),
                 by=("a",),
-                aggs={"total": "SUM(x)"},  # type: ignore[arg-type]
+                aggs={"total": "SUM(x)"},
             )

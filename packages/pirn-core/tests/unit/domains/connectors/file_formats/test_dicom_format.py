@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import io
 import unittest
 from collections.abc import Mapping
 from typing import Any
 from unittest.mock import patch
 
-try:
-    import pydicom  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pydicom not installed") from _e
+if importlib.util.find_spec("pydicom") is None:
+    raise unittest.SkipTest("pydicom not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -259,7 +258,9 @@ class TestDicomDecodeErrors(unittest.IsolatedAsyncioTestCase):
         async def _iter():
             yield b"this is not a dicom file at all"
 
-        with self.assertRaises(Exception):  # noqa: B017
+        from pydicom.errors import InvalidDicomError
+
+        with self.assertRaises(InvalidDicomError):
             async for _ in await fmt.read(_iter()):
                 pass
 

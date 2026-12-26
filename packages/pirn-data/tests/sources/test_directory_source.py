@@ -76,7 +76,7 @@ class TestValidation(unittest.IsolatedAsyncioTestCase):
         ds = self._make_ds()
         with self.assertRaisesRegex(TypeError, "ObjectStore"):
             await ds.process(
-                store=object(),  # type: ignore[arg-type]
+                store=object(),  # pyright: ignore[reportArgumentType]  # stand-in object on purpose: exercises the store type guard
                 format=self._make_format(),
                 prefix="data/",
             )
@@ -86,7 +86,7 @@ class TestValidation(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "FileFormat"):
             await ds.process(
                 store=self._make_store(),
-                format=object(),  # type: ignore[arg-type]
+                format=object(),  # pyright: ignore[reportArgumentType]  # stand-in object on purpose: exercises the format type guard
                 prefix="data/",
             )
 
@@ -96,7 +96,7 @@ class TestValidation(unittest.IsolatedAsyncioTestCase):
             await ds.process(
                 store=self._make_store(),
                 format=self._make_format(),
-                prefix=None,  # type: ignore[arg-type]
+                prefix=None,  # pyright: ignore[reportArgumentType]  # None on purpose: exercises the prefix missing-input check
             )
 
     async def test_rejects_invalid_schema(self) -> None:
@@ -106,7 +106,7 @@ class TestValidation(unittest.IsolatedAsyncioTestCase):
                 store=self._make_store(),
                 format=self._make_format(),
                 prefix="",
-                schema=object(),  # type: ignore[arg-type]
+                schema=object(),  # pyright: ignore[reportArgumentType]  # stand-in object on purpose: exercises the schema type guard
             )
 
 

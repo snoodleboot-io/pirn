@@ -46,7 +46,7 @@ class TestConstruction(unittest.TestCase):
             split = emit_split(_config=KnotConfig(id="split"))
             with self.assertRaises(TypeError):
                 CalibrationFitter(
-                    model="bad",  # type: ignore[arg-type]
+                    model="bad",  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the model type guard
                     split=split,
                     _config=KnotConfig(id="bad"),
                 )

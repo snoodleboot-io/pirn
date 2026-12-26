@@ -62,7 +62,7 @@ class TestLLMChatCallProcess(unittest.IsolatedAsyncioTestCase):
         with Tapestry():
             with self.assertRaises(TypeError):
                 LLMChatCall(
-                    prompt=42,  # type: ignore[arg-type]
+                    prompt=42,  # pyright: ignore[reportArgumentType]  # int instead of string prompt: exercises the type check
                     llm=llm,
                     _config=KnotConfig(id="lcc"),
                 )

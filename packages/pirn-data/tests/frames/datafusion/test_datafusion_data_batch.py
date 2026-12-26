@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import datafusion  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("datafusion not installed") from _e
+if importlib.util.find_spec("datafusion") is None:
+    raise unittest.SkipTest("datafusion not installed")
 from datetime import UTC
 
 import datafusion as df
@@ -45,7 +44,7 @@ class TestDatafusionDataBatch(unittest.TestCase):
         frame = ctx.from_pylist([{"x": 1}])
         batch = DatafusionDataBatch(frame=frame, context=ctx)
         try:
-            batch.frame = frame  # type: ignore[misc]
+            batch.frame = frame  # pyright: ignore[reportAttributeAccessIssue]  # frozen model: assignment must raise
         except Exception:
             return
         raise AssertionError("expected FrozenInstanceError")

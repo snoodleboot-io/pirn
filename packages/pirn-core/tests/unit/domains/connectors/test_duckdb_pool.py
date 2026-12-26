@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
 
-try:
-    import duckdb  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("duckdb not installed") from _e
+if importlib.util.find_spec("duckdb") is None:
+    raise unittest.SkipTest("duckdb not installed")
 
 from pirn.connectors.database_connection_pool import DatabaseConnectionPool
 from pirn.connectors.databases.duckdb_config import DuckdbConfig
@@ -104,6 +103,8 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
         rows = await ro_pool.fetch_all("SELECT x FROM t")
         assert rows == [(1,)]
         # Writes are rejected by DuckDB.
-        with self.assertRaises(Exception):  # noqa: B017
+        import duckdb
+
+        with self.assertRaises(duckdb.InvalidInputException):
             await ro_pool.execute("INSERT INTO t VALUES (?)", (2,))
         await ro_pool.close()

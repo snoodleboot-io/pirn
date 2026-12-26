@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import pyarrow  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pyarrow not installed") from _e
+if importlib.util.find_spec("pyarrow") is None:
+    raise unittest.SkipTest("pyarrow not installed")
 from datetime import UTC
 
 import pyarrow as pa
@@ -39,7 +38,7 @@ class TestPyarrowDataBatch(unittest.TestCase):
     def test_dataclass_is_frozen(self) -> None:
         batch = PyarrowDataBatch(table=pa.table({}))
         try:
-            batch.table = pa.table({})  # type: ignore[misc]
+            batch.table = pa.table({})  # pyright: ignore[reportAttributeAccessIssue]  # frozen model: assignment must raise
         except Exception:
             return
         raise AssertionError("expected FrozenInstanceError")

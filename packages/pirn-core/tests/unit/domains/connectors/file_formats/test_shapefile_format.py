@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import shapefile  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("shapefile not installed") from _e
+if importlib.util.find_spec("shapefile") is None:
+    raise unittest.SkipTest("shapefile not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,

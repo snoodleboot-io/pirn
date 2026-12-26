@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import ebooklib  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("ebooklib not installed") from _e
+if importlib.util.find_spec("ebooklib") is None:
+    raise unittest.SkipTest("ebooklib not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -45,7 +44,7 @@ class TestEpubFormatConstruction(unittest.TestCase):
 
     def test_non_string_title_rejected(self) -> None:
         with self.assertRaises(ValueError):
-            EpubFormat(title=1)  # type: ignore[arg-type]
+            EpubFormat(title=1)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
 
 class TestEpubFormatProperties(unittest.TestCase):

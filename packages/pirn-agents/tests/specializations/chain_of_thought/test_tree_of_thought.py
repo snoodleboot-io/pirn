@@ -69,7 +69,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "LLMProvider"):
             await k.process(
                 prompt="q",
-                llm="bad",  # type: ignore[arg-type]
+                llm="bad",  # pyright: ignore[reportArgumentType]  # string instead of LLM provider: constructor must reject
                 k_candidates=2,
                 beam_width=1,
                 depth=1,

@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import scipy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("scipy not installed") from _e
+if importlib.util.find_spec("scipy") is None:
+    raise unittest.SkipTest("scipy not installed")
 
 try:
     import pywt
@@ -46,12 +45,12 @@ class TestValidation(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_empty_wavelet(self) -> None:
         k = self._make_bare_knot()
         with self.assertRaises((TypeError, ValueError)):
-            await k.process(wavelet_frame=None, wavelet="", level=4)  # type: ignore[arg-type]
+            await k.process(wavelet_frame=None, wavelet="", level=4)  # pyright: ignore[reportArgumentType]  # empty wavelet name on purpose: exercises the non-empty check
 
     async def test_rejects_non_positive_level(self) -> None:
         k = self._make_bare_knot()
         with self.assertRaises((TypeError, ValueError)):
-            await k.process(wavelet_frame=None, wavelet="db4", level=0)  # type: ignore[arg-type]
+            await k.process(wavelet_frame=None, wavelet="db4", level=0)  # pyright: ignore[reportArgumentType]  # zero value on purpose: exercises the positive-value check
 
 
 class TestProcess(unittest.IsolatedAsyncioTestCase):

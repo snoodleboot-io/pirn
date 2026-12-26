@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import scipy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("scipy not installed") from _e
+if importlib.util.find_spec("scipy") is None:
+    raise unittest.SkipTest("scipy not installed")
 
 import numpy as np
 from pirn.core.knot_config import KnotConfig
@@ -25,7 +24,7 @@ _SERIES = ScadaPayload(
 class TestProcess(unittest.IsolatedAsyncioTestCase):
     def _make_knot(self) -> TypeCurveFitter:
         return TypeCurveFitter(
-            rate_series=None,  # type: ignore[arg-type]
+            rate_series=None,  # pyright: ignore[reportArgumentType]  # None on purpose: exercises the rate_series missing-input check
             _config=KnotConfig(id="tc", validate_io=False),
         )
 
@@ -50,7 +49,7 @@ class TestTypeCurveFitIsReal(unittest.IsolatedAsyncioTestCase):
 
     def _knot(self) -> TypeCurveFitter:
         return TypeCurveFitter(
-            rate_series=None,  # type: ignore[arg-type]
+            rate_series=None,  # pyright: ignore[reportArgumentType]  # None on purpose: exercises the rate_series missing-input check
             _config=KnotConfig(id="tc", validate_io=False),
         )
 

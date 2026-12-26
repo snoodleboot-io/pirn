@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import netCDF4  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("netCDF4 not installed") from _e
+if importlib.util.find_spec("netCDF4") is None:
+    raise unittest.SkipTest("netCDF4 not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -170,7 +169,7 @@ class TestNetcdf4FormatErrors(unittest.IsolatedAsyncioTestCase):
         async def _bad_iter():
             yield b"not a netcdf4 file"
 
-        with self.assertRaises(Exception):  # noqa: B017
+        with self.assertRaises(OSError):
             record_iter = await fmt.read(_bad_iter())
             async for _ in record_iter:
                 pass

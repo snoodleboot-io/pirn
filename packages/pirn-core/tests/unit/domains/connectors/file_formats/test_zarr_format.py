@@ -2,20 +2,17 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import tempfile
 import unittest
 
 import pytest
 
-try:
-    import zarr  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("zarr not installed") from _e
-try:
-    import numpy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("numpy not installed") from _e
+if importlib.util.find_spec("zarr") is None:
+    raise unittest.SkipTest("zarr not installed")
+if importlib.util.find_spec("numpy") is None:
+    raise unittest.SkipTest("numpy not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -52,11 +49,11 @@ class TestZarrFormatConstruction(unittest.TestCase):
 
     def test_non_string_dataset_path_rejected(self) -> None:
         with self.assertRaises(ValueError):
-            ZarrFormat(dataset_path=42)  # type: ignore[arg-type]
+            ZarrFormat(dataset_path=42)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
     def test_invalid_chunks_type(self) -> None:
         with self.assertRaises(TypeError):
-            ZarrFormat(chunks=[10])  # type: ignore[arg-type]
+            ZarrFormat(chunks=[10])  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
     def test_negative_chunk_rejected(self) -> None:
         with self.assertRaises(ValueError):
@@ -64,11 +61,11 @@ class TestZarrFormatConstruction(unittest.TestCase):
 
     def test_non_int_chunk_rejected(self) -> None:
         with self.assertRaises(ValueError):
-            ZarrFormat(chunks=(1.5,))  # type: ignore[arg-type]
+            ZarrFormat(chunks=(1.5,))  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
     def test_invalid_field_names_type(self) -> None:
         with self.assertRaises(TypeError):
-            ZarrFormat(field_names="ab")  # type: ignore[arg-type]
+            ZarrFormat(field_names="ab")
 
     def test_empty_field_name_rejected(self) -> None:
         with self.assertRaises(ValueError):
@@ -153,6 +150,6 @@ class TestZarrFormatSecureTempFiles(unittest.IsolatedAsyncioTestCase):
         # decode of invalid bytes raises *something* (never silently succeeds) and
         # leaks no temp files — narrowing the type breaks across zarr releases
         # (PIR-761).
-        with self.assertRaises(Exception):  # noqa: B017 - type is zarr-version-dependent, see comment
+        with self.assertRaises(Exception):  # noqa: B017 — raised type depends on the zarr major version
             await FormatRoundTrip.decode(fmt, b"not a valid zarr zip payload")
         assert self._temp_zarr_files() == before, "failed decode leaked a temp file"

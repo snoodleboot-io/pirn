@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 from typing import Any
 
-try:
-    import fastavro  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("fastavro not installed") from _e
+if importlib.util.find_spec("fastavro") is None:
+    raise unittest.SkipTest("fastavro not installed")
 
 from pirn.connectors.file_formats.avro_format import (
     AvroFormat,
@@ -46,7 +45,7 @@ class TestAvroFormatConstruction(unittest.TestCase):
 
     def test_invalid_schema_type(self) -> None:
         with self.assertRaises(TypeError):
-            AvroFormat(schema="not-a-dict")  # type: ignore[arg-type]
+            AvroFormat(schema="not-a-dict")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
 
 class TestAvroFormatBasics(unittest.TestCase):

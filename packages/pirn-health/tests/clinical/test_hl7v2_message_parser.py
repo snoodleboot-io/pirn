@@ -36,7 +36,7 @@ def _knot() -> HL7v2MessageParser:
 class TestProcess(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_non_string(self) -> None:
         with self.assertRaisesRegex(TypeError, "message"):
-            await _knot().process(message=42, salt=_SALT)  # type: ignore[arg-type]
+            await _knot().process(message=42, salt=_SALT)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the string type check
 
     async def test_rejects_empty(self) -> None:
         with self.assertRaisesRegex(ValueError, "non-empty"):
