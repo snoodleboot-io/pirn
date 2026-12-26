@@ -1,12 +1,13 @@
 """``BAMSortIndexer`` — sort and index a BAM file by coordinate or read name.
 
-Algorithm:
-    1. Receive a bam_path string, sort_by string, and threads int.
-    2. Validate types and that sort_by is one of coordinate/name and threads > 0.
-    3. Sort the BAM using samtools sort with the specified ordering and thread count.
-    4. Index the sorted BAM (coordinate sort only).
-    5. Return the sorted BAM path and index path.
+Not implemented yet. It will sort the BAM in the requested order with
+``samtools sort`` and index coordinate-sorted output with ``samtools
+index``, returning the paths of the files actually written. ``process()``
+validates its inputs and then raises ``NotImplementedError``; no synthetic
+result is produced.
 
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - samtools sort: https://www.htslib.org/doc/samtools-sort.html
@@ -22,7 +23,7 @@ from pirn.core.knot_config import KnotConfig
 
 
 class BAMSortIndexer(Knot):
-    """Sort and index a BAM file by coordinate or read name."""
+    """Sort and index a BAM file by coordinate or read name. Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -56,12 +57,12 @@ class BAMSortIndexer(Knot):
             threads: Positive integer number of threads for sorting.
 
         Returns:
-            Dict with ``sorted_bam_path``, ``index_path`` (None for name sort),
-            and ``sort_by``.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             TypeError: If bam_path is not a non-empty string.
             ValueError: If sort_by is invalid or threads is non-positive.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         if not isinstance(sort_by, str) or sort_by not in {"coordinate", "name"}:
             raise ValueError("BAMSortIndexer: sort_by must be one of ['coordinate', 'name']")
@@ -69,11 +70,8 @@ class BAMSortIndexer(Knot):
             raise ValueError("BAMSortIndexer: threads must be > 0")
         if not isinstance(bam_path, str) or not bam_path:
             raise TypeError("BAMSortIndexer: bam_path must be a non-empty string")
-        suffix = ".sorted.bam"
-        sorted_path = bam_path.removesuffix(".bam") + suffix
-        index_path = (sorted_path + ".bai") if sort_by == "coordinate" else None
-        return {
-            "sorted_bam_path": sorted_path,
-            "index_path": index_path,
-            "sort_by": sort_by,
-        }
+        raise NotImplementedError(
+            "BAMSortIndexer: real implementation needs 'samtools sort' and 'samtools index' "
+            "(htslib) run on the BAM, returning the files written; no synthetic result is "
+            "produced"
+        )

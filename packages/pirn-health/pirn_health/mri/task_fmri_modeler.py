@@ -1,18 +1,12 @@
 """``TaskFMRIModeler`` — first-level GLM modeling of task-based fMRI data.
 
-Algorithm:
-    1. Receive bold_data dict, events list, tr_sec float, hrf_model, and high_pass_hz strings.
-    2. Validate hrf_model is one of spm/glover/fir, tr_sec and high_pass_hz are positive.
-    3. Validate bold_data is a dict and events is a list.
-    4. Build a design matrix from the HRF-convolved trial regressors.
-    5. Fit a GLM and compute per-condition contrast maps.
+Not implemented yet. It will fit a first-level GLM (HRF model, high-pass
+filter) to the BOLD data and return per-condition contrast maps.
+``process()`` validates its inputs and then raises ``NotImplementedError``;
+no synthetic result is produced.
 
-Math:
-    HRF-convolved regressor for condition $c$:
-
-    $$x_c(t) = \\sum_{k} \\delta(t - t_k) * h(t)$$
-
-    where $\\delta(t - t_k)$ is the trial onset and $h(t)$ is the canonical HRF.
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - Friston et al. (1994) Statistical parametric maps in functional imaging.
@@ -28,7 +22,7 @@ from pirn.core.knot_config import KnotConfig
 
 
 class TaskFMRIModeler(Knot):
-    """First-level GLM modeling of task-based fMRI data."""
+    """First-level GLM modeling of task-based fMRI data. Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -70,11 +64,12 @@ class TaskFMRIModeler(Knot):
             high_pass_hz: Positive high-pass filter cutoff in Hz.
 
         Returns:
-            Dict with ``contrast_maps``, ``r_squared``, ``n_volumes``, and ``conditions``.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             TypeError: If bold_data is not a dict or events is not a list.
             ValueError: If hrf_model is invalid or tr_sec/high_pass_hz are not positive.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         if not isinstance(bold_data, dict):
             raise TypeError("TaskFMRIModeler: bold_data must be a dict")
@@ -95,13 +90,7 @@ class TaskFMRIModeler(Knot):
                     f"TaskFMRIModeler: events[{event_index}] missing required field 'trial_type'; "
                     f"got: {list(event)}"
                 )
-        conditions = list({event["trial_type"] for event in events})
-        if "n_volumes" not in bold_data:
-            raise ValueError("TaskFMRIModeler: required field 'n_volumes' missing from bold_data")
-        n_volumes: int = bold_data["n_volumes"]
-        return {
-            "contrast_maps": {cond: [] for cond in conditions},
-            "r_squared": 0.0,
-            "n_volumes": n_volumes,
-            "conditions": conditions,
-        }
+        raise NotImplementedError(
+            "TaskFMRIModeler: real implementation needs a first-level GLM on the BOLD data (for "
+            "example nilearn FirstLevelModel); no synthetic result is produced"
+        )

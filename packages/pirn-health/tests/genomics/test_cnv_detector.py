@@ -30,7 +30,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "non-empty"):
             await knot.process(bam_path="in.bam", reference_path="ref", sample_id="")
 
-    async def test_returns_tuple(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(bam_path="in.bam", reference_path="ref.fa", sample_id="S1")
-        assert isinstance(out, tuple)
+        with self.assertRaisesRegex(NotImplementedError, "CNVDetector"):
+            await knot.process(bam_path="in.bam", reference_path="ref.fa", sample_id="S1")

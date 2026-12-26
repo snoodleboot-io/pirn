@@ -64,3 +64,30 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 unit_conversions={},
                 target_unit="mg/dL",
             )
+
+
+class TestUnitConversion(unittest.IsolatedAsyncioTestCase):
+    async def test_applies_mapped_multiplier(self) -> None:
+        out = await _KNOT.process(
+            rows=[{"value": 100.0, "unit": "mg/dL"}],
+            unit_conversions={("mg/dL", "mmol/L"): 0.0555},
+            target_unit="mmol/L",
+        )
+        assert out[0]["unit"] == "mmol/L"
+        assert out[0]["value"] == 100.0 * 0.0555
+
+    async def test_row_already_in_target_unit_is_unchanged(self) -> None:
+        out = await _KNOT.process(
+            rows=[{"value": 5.5, "unit": "mmol/L"}],
+            unit_conversions={},
+            target_unit="mmol/L",
+        )
+        assert out[0] == {"value": 5.5, "unit": "mmol/L"}
+
+    async def test_unknown_unit_pair_raises_instead_of_relabelling(self) -> None:
+        with self.assertRaisesRegex(ValueError, "no conversion from 'mg/dL' to 'mmol/L'"):
+            await _KNOT.process(
+                rows=[{"value": 100.0, "unit": "mg/dL"}],
+                unit_conversions={("g/L", "mmol/L"): 1.0},
+                target_unit="mmol/L",
+            )

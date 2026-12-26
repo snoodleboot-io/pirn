@@ -73,3 +73,14 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         assert '<ItemDef OID="IT.ADSL.USUBJID"' in out
         assert '<ItemDef OID="IT.ADSL.AGE"' in out
         assert out.endswith("</ItemGroupDef>")
+
+
+class TestEscaping(unittest.IsolatedAsyncioTestCase):
+    async def test_attribute_values_are_xml_escaped(self) -> None:
+        knot = _make_knot()
+        out = await knot.process(
+            dataset_name='AD"SL',
+            variables={"A<B&C": {"type": "text", "length": 8}},
+        )
+        assert '"AD"SL"' not in out
+        assert "A&lt;B&amp;C" in out

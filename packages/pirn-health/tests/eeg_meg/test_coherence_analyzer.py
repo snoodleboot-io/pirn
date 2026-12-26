@@ -73,3 +73,32 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                     band_low_hz=8.0,
                     band_high_hz=13.0,
                 )
+
+
+class TestChannelAndBandErrors(unittest.IsolatedAsyncioTestCase):
+    async def test_rejects_unparseable_channel_name(self) -> None:
+        with self.assertRaisesRegex(ValueError, "ch<index>"):
+            await _KNOT.process(
+                signal=_SIGNAL,
+                channel_pairs=[("Fz", "ch1")],
+                band_low_hz=8.0,
+                band_high_hz=13.0,
+            )
+
+    async def test_rejects_out_of_range_channel(self) -> None:
+        with self.assertRaisesRegex(ValueError, "out of range"):
+            await _KNOT.process(
+                signal=_SIGNAL,
+                channel_pairs=[("ch0", "ch7")],
+                band_low_hz=8.0,
+                band_high_hz=13.0,
+            )
+
+    async def test_rejects_band_with_no_frequency_bins(self) -> None:
+        with self.assertRaisesRegex(ValueError, "no frequency bins"):
+            await _KNOT.process(
+                signal=_SIGNAL,
+                channel_pairs=[("ch0", "ch1")],
+                band_low_hz=100.5,
+                band_high_hz=100.6,
+            )

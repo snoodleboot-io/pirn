@@ -27,11 +27,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "eddy_correct"):
             await knot.process(dwi_data={}, bvec_file={}, bval_file={}, eddy_correct="yes")  # pyright: ignore[reportArgumentType]  # string on purpose: exercises the bool type check
 
-    async def test_returns_dict(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         knot = _make_knot()
-        out = await knot.process(dwi_data={}, bvec_file={}, bval_file={})
-        assert isinstance(out, dict)
-        assert "preprocessed_dwi_path" in out
-        assert "n_directions" in out
-        assert "b_values" in out
-        assert "motion_outliers" in out
+        with self.assertRaisesRegex(NotImplementedError, "DTIPreprocessor"):
+            await knot.process(dwi_data={}, bvec_file={}, bval_file={})

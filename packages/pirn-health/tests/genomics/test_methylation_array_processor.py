@@ -41,11 +41,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "idat_data"):
             await knot.process(idat_data="not_a_dict", array_type="epic", normalization="ssnoob")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the mapping type check
 
-    async def test_returns_dict(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         knot = _make_knot()
-        out = await knot.process(idat_data=_IDAT, array_type="epic", normalization="ssnoob")
-        assert isinstance(out, dict)
-        assert "sample_id" in out
-        assert "beta_values" in out
-        assert "m_values" in out
-        assert "detection_p_values" in out
+        with self.assertRaisesRegex(NotImplementedError, "MethylationArrayProcessor"):
+            await knot.process(idat_data=_IDAT, array_type="epic", normalization="ssnoob")

@@ -1,32 +1,26 @@
 """``LesionSegmenter`` — lesion-segmentation model inference.
 
-Production version uses an nnU-Net / MONAI deep model. This stub
-returns the requested segmentation output path.
+Runs the ``nnUNet_predict`` CLI with ``nifti_path`` as ``-i``,
+``output_segmentation_path`` as ``-o`` and ``model_name`` as ``-m``, passed
+through unchanged, and returns ``output_segmentation_path``. Requires the
+nnU-Net ``nnUNet_predict`` executable on ``PATH``; a non-zero exit status
+raises ``RuntimeError``.
 
 Algorithm:
     1. Receive nifti_path, model_name, and output_segmentation_path strings.
     2. Validate all are non-empty strings.
-    3. Load the trained segmentation model by model_name.
-    4. Run inference over the NIfTI volume in sliding-window patches.
-    5. Return the path to the binary lesion mask output.
-
+    3. Run nnUNet_predict with those paths and model name.
+    4. Return output_segmentation_path.
 
 References:
     - Isensee et al. (2021) nnU-Net: a self-configuring method for deep learning-based biomedical image segmentation.
     - MONAI: https://monai.io/
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 import asyncio
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -34,8 +28,6 @@ from pirn.core.knot_config import KnotConfig
 
 class LesionSegmenter(Knot):
     """Segment lesions from a preprocessed MRI."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,

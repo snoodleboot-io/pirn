@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import unittest
-from collections.abc import Mapping
 
 from pirn.core.knot_config import KnotConfig
 
@@ -46,8 +45,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "positive"):
             await knot.process(count_matrix_path="x", cell_ids=[], resolution=0.0)
 
-    async def test_returns_per_cell_mapping(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(count_matrix_path="x", cell_ids=["c1", "c2"], resolution=0.5)
-        assert isinstance(out, Mapping)
-        assert set(out.keys()) == {"c1", "c2"}
+        with self.assertRaisesRegex(NotImplementedError, "SingleCellClusterer"):
+            await knot.process(count_matrix_path="x", cell_ids=["c1", "c2"], resolution=0.5)

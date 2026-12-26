@@ -75,3 +75,27 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         assert "connectivity_matrix" in out
         assert out["n_rois"] == 2
         assert out["measure"] == "correlation"
+
+
+class TestUnimplementedOptions(unittest.IsolatedAsyncioTestCase):
+    async def test_tangent_measure_raises_not_implemented(self) -> None:
+        knot = _make_knot()
+        with self.assertRaisesRegex(NotImplementedError, "tangent"):
+            await knot.process(
+                bold_timeseries=_TS_DATA,
+                atlas="schaefer200",
+                connectivity_measure="tangent",
+                confound_strategy="none",
+            )
+
+    async def test_confound_regression_raises_not_implemented(self) -> None:
+        knot = _make_knot()
+        for strategy in ("simple", "full"):
+            with self.subTest(strategy=strategy):
+                with self.assertRaisesRegex(NotImplementedError, "confound_strategy"):
+                    await knot.process(
+                        bold_timeseries=_TS_DATA,
+                        atlas="schaefer200",
+                        connectivity_measure="correlation",
+                        confound_strategy=strategy,
+                    )

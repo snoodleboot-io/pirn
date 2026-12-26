@@ -1,10 +1,12 @@
-"""``ImageRegistrar`` — rigid / affine / nonlinear image registration.
+"""``ImageRegistrar`` — rigid / affine image registration.
 
-Uses SimpleITK for robust image registration without antspyx.
+Uses SimpleITK (Mattes mutual information, gradient descent). Only ``rigid``
+and ``affine`` are implemented; ``syn`` raises ``NotImplementedError``.
 
 Algorithm:
     1. Receive moving_path, fixed_path, transform, and output_registered_path strings.
-    2. Validate paths are non-empty and transform is one of rigid/affine/syn.
+    2. Validate paths are non-empty and transform is one of rigid/affine/syn
+       (syn raises NotImplementedError).
     3. Compute an optimal transform mapping the moving image to the fixed image.
     4. Apply the composite transform and write to output_registered_path.
     5. Return the output registered image path.
@@ -68,6 +70,7 @@ class ImageRegistrar(Knot):
 
         Raises:
             ValueError: If any path is empty or transform is invalid.
+            NotImplementedError: If transform is ``syn``.
         """
         for label, value in (
             ("moving_path", moving_path),
@@ -78,6 +81,12 @@ class ImageRegistrar(Knot):
                 raise ValueError(f"ImageRegistrar: {label} must be a non-empty string")
         if transform not in ("rigid", "affine", "syn"):
             raise ValueError("ImageRegistrar: transform must be one of rigid/affine/syn")
+        if transform == "syn":
+            raise NotImplementedError(
+                "ImageRegistrar: transform 'syn' is not implemented (real implementation needs "
+                "ANTs SyN diffeomorphic registration); rigid and affine are available and no "
+                "other transform is substituted"
+            )
         await asyncio.to_thread(
             self._register, moving_path, fixed_path, transform, output_registered_path
         )
@@ -103,28 +112,15 @@ class ImageRegistrar(Knot):
         registration.SmoothingSigmasAreSpecifiedInPhysicalUnitsOn()
         registration.SetInterpolator(sitk.sitkLinear)
 
-        if transform == "syn":
-            initial_tx = sitk.CenteredTransformInitializer(
-                fixed,
-                moving,
-                sitk.Euler3DTransform(),
-                sitk.CenteredTransformInitializerFilter.GEOMETRY,
-            )
-            registration.SetInitialTransform(
-                sitk.BSplineTransformInitializer(
-                    fixed, transformDomainMeshSize=[8] * fixed.GetDimension()
-                )
-            )
-        else:
-            tx_cls = (
-                sitk.Euler3DTransform()
-                if transform == "rigid"
-                else sitk.AffineTransform(fixed.GetDimension())
-            )
-            initial_tx = sitk.CenteredTransformInitializer(
-                fixed, moving, tx_cls, sitk.CenteredTransformInitializerFilter.GEOMETRY
-            )
-            registration.SetInitialTransform(initial_tx, inPlace=False)
+        tx_cls = (
+            sitk.Euler3DTransform()
+            if transform == "rigid"
+            else sitk.AffineTransform(fixed.GetDimension())
+        )
+        initial_tx = sitk.CenteredTransformInitializer(
+            fixed, moving, tx_cls, sitk.CenteredTransformInitializerFilter.GEOMETRY
+        )
+        registration.SetInitialTransform(initial_tx, inPlace=False)
 
         final_tx = registration.Execute(fixed, moving)
         resampled = sitk.Resample(

@@ -30,14 +30,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "threads"):
             await knot.process(bam_path="in.bam", sort_by="coordinate", threads=0)
 
-    async def test_coordinate_sort_returns_index_path(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         knot = _make_knot()
-        out = await knot.process(bam_path="in.bam", sort_by="coordinate", threads=4)
-        assert isinstance(out, dict)
-        assert out["sort_by"] == "coordinate"
-        assert out["index_path"] is not None
-
-    async def test_name_sort_has_no_index(self) -> None:
-        knot = _make_knot()
-        out = await knot.process(bam_path="in.bam", sort_by="name", threads=4)
-        assert out["index_path"] is None
+        with self.assertRaisesRegex(NotImplementedError, "BAMSortIndexer"):
+            await knot.process(bam_path="in.bam", sort_by="coordinate", threads=4)

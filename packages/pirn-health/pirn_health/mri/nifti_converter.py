@@ -12,7 +12,8 @@ Algorithm:
     1. Receive payload DICOMPayload and output_nifti_path string.
     2. Validate payload is a DICOMPayload and output_nifti_path is non-empty.
     3. Write ``payload.data`` to a temporary directory via ``save_as``.
-    4. Run dcm2niix against that temporary directory to produce the NIfTI file.
+    4. Run dcm2niix against that temporary directory, naming its output after output_nifti_path,
+       and check that the file exists.
     5. Remove the temporary directory and return the output NIfTI path.
 
 References:
@@ -69,17 +70,35 @@ class NIfTIConverter(Knot):
 
         Raises:
             TypeError: If payload is not a DICOMPayload.
-            ValueError: If output_nifti_path is empty.
+            ValueError: If output_nifti_path is empty or does not end in .nii / .nii.gz.
+            RuntimeError: If dcm2niix fails or does not write output_nifti_path.
         """
         if not isinstance(payload, DICOMPayload):
             raise TypeError("NIfTIConverter: payload must be a DICOMPayload")
         if not isinstance(output_nifti_path, str) or not output_nifti_path:
             raise ValueError("NIfTIConverter: output_nifti_path must be non-empty string")
+        if output_nifti_path.endswith(".nii.gz"):
+            stem, compress = output_nifti_path.removesuffix(".nii.gz"), "y"
+        elif output_nifti_path.endswith(".nii"):
+            stem, compress = output_nifti_path.removesuffix(".nii"), "n"
+        else:
+            raise ValueError("NIfTIConverter: output_nifti_path must end in .nii or .nii.gz")
         output_dir = os.path.dirname(output_nifti_path) or "."
         with tempfile.TemporaryDirectory(prefix="nifti_converter_") as staging_dir:
             await asyncio.to_thread(self._stage_dataset, payload.data, staging_dir)
-            cmd = ["dcm2niix", "-o", output_dir, staging_dir]
+            cmd = [
+                "dcm2niix",
+                "-z",
+                compress,
+                "-f",
+                os.path.basename(stem),
+                "-o",
+                output_dir,
+                staging_dir,
+            ]
             await self._run_subprocess(cmd)
+        if not await asyncio.to_thread(os.path.isfile, output_nifti_path):
+            raise RuntimeError(f"NIfTIConverter: dcm2niix did not write {output_nifti_path!r}")
         return output_nifti_path
 
     @staticmethod

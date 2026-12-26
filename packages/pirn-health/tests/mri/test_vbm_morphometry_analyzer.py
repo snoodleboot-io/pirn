@@ -35,12 +35,9 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 normalized_image=_IMAGE, tissue_type="gray_matter", smoothing_fwhm_mm=0.0
             )
 
-    async def test_returns_dict(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         knot = _make_knot()
-        out = await knot.process(
-            normalized_image=_IMAGE, tissue_type="gray_matter", smoothing_fwhm_mm=8.0
-        )
-        assert isinstance(out, dict)
-        assert out["tissue_type"] == "gray_matter"
-        assert "tissue_volume_ml" in out
-        assert "smoothed_map_path" in out
+        with self.assertRaisesRegex(NotImplementedError, "VBMMorphometryAnalyzer"):
+            await knot.process(
+                normalized_image=_IMAGE, tissue_type="gray_matter", smoothing_fwhm_mm=8.0
+            )

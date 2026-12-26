@@ -112,3 +112,29 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                     event_col="event",
                     group_col="group",
                 )
+
+
+class TestCovariates(unittest.IsolatedAsyncioTestCase):
+    async def test_missing_covariate_raises_instead_of_defaulting_to_zero(self) -> None:
+        knot = _make_knot()
+        with self.assertRaisesRegex(ValueError, "missing covariate 'age'"):
+            await knot.process(
+                survival_data=_SURVIVAL_DATA,
+                time_col="time",
+                event_col="event",
+                covariates=("age",),
+            )
+
+    async def test_cox_hazard_ratio_for_a_covariate(self) -> None:
+        data = [
+            {"time": 5, "event": 1, "x": 1.0},
+            {"time": 8, "event": 1, "x": 1.0},
+            {"time": 12, "event": 1, "x": 0.0},
+            {"time": 20, "event": 0, "x": 0.0},
+            {"time": 6, "event": 1, "x": 1.0},
+            {"time": 25, "event": 1, "x": 0.0},
+        ]
+        out = await _make_knot().process(
+            survival_data=data, time_col="time", event_col="event", covariates=("x",)
+        )
+        assert out["cox_hazard_ratios"]["x"] > 1.0

@@ -65,4 +65,12 @@ class TestOptionalDependency(unittest.TestCase):
     def test_raises_without_scipy(self) -> None:
         with patch.dict(sys.modules, {"scipy.signal": None}):
             with self.assertRaisesRegex(ImportError, r"pirn-health\[health\]"):
-                StepCounter._count_steps(np.zeros((2, 64)), 256.0)
+                StepCounter._count_steps(np.zeros((2, 64)), 256.0, 0.5)
+
+
+class TestThreshold(unittest.TestCase):
+    def test_threshold_sets_peak_height_in_standard_deviations(self) -> None:
+        seconds = np.arange(0, 10, 0.01)
+        magnitude = np.sin(2 * np.pi * 1.5 * seconds)  # 1.5 Hz: 15 peaks in 10 s at 100 Hz
+        assert StepCounter._count_steps(magnitude, 100.0, 0.0) == 15
+        assert StepCounter._count_steps(magnitude, 100.0, 5.0) == 0

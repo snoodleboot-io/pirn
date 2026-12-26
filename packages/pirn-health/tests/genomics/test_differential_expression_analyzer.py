@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib.util
 import sys
 import unittest
-from collections.abc import Mapping
 from unittest.mock import patch
 
 import numpy as np
@@ -48,16 +47,25 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "string"):
             await knot.process(case_counts={}, control_counts={}, gene_ids=[1])  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the string type check
 
-    async def test_returns_per_gene_mapping(self) -> None:
+    @unittest.skipUnless(importlib.util.find_spec("scipy"), "scipy not installed")
+    async def test_rejects_group_with_fewer_than_two_samples(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(
-            case_counts={"S1": {"G1": 1.0}},
-            control_counts={"S2": {"G1": 1.0}},
-            gene_ids=["G1"],
-        )
-        assert isinstance(out, Mapping)
-        assert "G1" in out
-        assert "log2fc" in out["G1"]
+        with self.assertRaisesRegex(ValueError, "at least two samples"):
+            await knot.process(
+                case_counts={"S1": {"G1": 1.0}},
+                control_counts={"S2": {"G1": 1.0}, "S3": {"G1": 2.0}},
+                gene_ids=["G1"],
+            )
+
+    @unittest.skipUnless(importlib.util.find_spec("scipy"), "scipy not installed")
+    async def test_rejects_gene_absent_from_a_group(self) -> None:
+        knot = self._make_knot()
+        with self.assertRaisesRegex(ValueError, "at least two samples"):
+            await knot.process(
+                case_counts={"S1": {"G1": 1.0}, "S2": {"G1": 2.0}},
+                control_counts={"S3": {"G2": 1.0}, "S4": {"G2": 2.0}},
+                gene_ids=["G1"],
+            )
 
     @unittest.skipUnless(importlib.util.find_spec("scipy"), "scipy not installed")
     async def test_welch_pvalue_and_bh_adjustment(self) -> None:

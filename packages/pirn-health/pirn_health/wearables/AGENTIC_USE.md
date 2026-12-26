@@ -68,6 +68,7 @@ hrv_metrics = result.outputs["hrv"]
 ## Constraints and gotchas
 
 - `SleepStager` requires at least 6 hours of continuous actigraphy data at ≥10 Hz sampling rate. Shorter windows or lower sampling rates raise `ValueError`.
+- `ECGRPeakDetector` implements `method='pan_tompkins'` only (`neurokit` and `elgendi` raise `NotImplementedError`). `SpirometryAnalyzer` and `HeartRateVariabilityAnalyzer` raise `ValueError` on an empty or too-short input and no longer return zeros or a fixed `predicted_fvc_pct`; `StepCounter` uses `threshold` as the number of standard deviations above the mean magnitude.
 - `ECGRPeakDetector` uses the Pan-Tompkins algorithm tuned for 250–1000 Hz sampling rates. At lower sampling rates (e.g., 64 Hz smartwatch ECG), peak detection accuracy degrades; consider resampling before processing.
 - `GlucoseMonitorProcessor` handles gaps in CGM data (sensor dropouts, calibration windows) by linear interpolation up to a configurable maximum gap length. Gaps exceeding the threshold are left as `NaN` in the output array.
 - `AccelerometerActivityClassifier` and `SleepStager` load bundled ML model weights on first instantiation, not at import time. The first `process()` call may be slow (100–500 ms) on cold start.

@@ -585,39 +585,32 @@ PHI stripping happens at the connector layer (format decoders), before bytes rea
 
 ---
 
-## Reference stubs
+## Knots that are not implemented yet
 
-Some knots in this domain are documented stand-ins for a full vendor-grade
-implementation — their module docstring says so explicitly ("Production
-version uses `X`; this stub does `Y`"). They are registered as ordinary
-production knots (so pipelines can be wired and tested end-to-end before the
-real implementation lands) and each carries `_is_stub: ClassVar[bool] = True`
-plus a `Note:` docstring block, so the gap is visible at the class rather
-than buried in prose. `tests/test_reference_stubs.py` walks the package and
-pins the count; treat any change to it as a signal that a stub was
-implemented for real (drop the marker) or a new one was added (extend this
-list).
+A knot whose real algorithm has not been written yet validates its inputs
+and then raises `NotImplementedError` naming what the real implementation
+needs. It never returns a fabricated result, and there is no switch that
+turns one on. Callers can still build and wire such a knot; the error
+surfaces when it runs, and composite knots fail with the leaf's error.
 
-| Domain | Knot |
+| Domain | Knots that raise `NotImplementedError` |
 |---|---|
-| `pirn_health.genomics` (18) | `BCFtoolsCaller`, `Bowtie2Aligner`, `BWAAligner`, `CNVDetector`, `DifferentialExpressionAnalyzer`, `ExpressionQuantifier`, `GATKCaller`, `GenomicsQCCheck`, `GVCFCombiner`, `MultiOmicsIntegrator`, `PathwayEnricher`, `SingleCellClusterer`, `SnpEffAnnotator`, `STARAligner`, `StructuralVariantDetector`, `VCFFilter`, `VCFMerger`, `VEPAnnotator` |
-| `pirn_health.mri` (7) | `AtlasAligner`, `BiasFieldCorrector`, `CorticalThicknessEstimator`, `IntensityNormalizer`, `LesionSegmenter`, `RadiomicsExtractor`, `VolumetricAnalyzer` |
-| `pirn_health.trials` (7) | `ADaMDatasetBuilder`, `ClinicalEventAggregator`, `DefineXMLGenerator`, `EstimandAlignedAnalyzer`, `MedDRANormalizer`, `SDTMDomainValidator`, `TreatmentEmergentClassifier` |
-| `pirn_health.clinical` (6) | `HL7v2MessageParser`, `LabResultNormalizer`, `LOINCMapper`, `OMOPCDMMapper`, `ReadmissionRiskScorer`, `ClinicalNLPExtractor` |
-| `pirn_health.pathology` (1) | `PathologyFeatureExtractor` |
+| `pirn_health.genomics` (14) | `BAMSortIndexer`, `Bowtie2Aligner`, `BulkATACSeqProcessor`, `BWAAligner`, `CNVDetector`, `ExpressionQuantifier`, `GeneSetEnrichmentRunner`, `MethylationArrayProcessor`, `PathwayEnricher`, `PharmacogenomicScorer`, `SingleCellClusterer`, `SnpEffAnnotator`, `STARAligner`, `StructuralVariantDetector` |
+| `pirn_health.mri` (11) | `AtlasAligner`, `BIDSConverter`, `BrainAgeEstimator`, `CorticalThicknessEstimator`, `DTIPreprocessor`, `RadiomicsExtractor`, `SpatialNormalizer`, `TaskFMRIModeler`, `VBMMorphometryAnalyzer`, `VolumetricAnalyzer`, `WhiteMatterAnalyzer` |
+| `pirn_health.eeg_meg` (3) | `ArtifactRemover`, `EEGMontageApplier`, `SourceLocalizer` |
+| `pirn_health.pathology` (4) | `CellDetector`, `CellSegmenter`, `MitosisCounter`, `TumorMicrobiotaClassifier` |
+| `pirn_health.clinical` (2) | `OMOPCDMMapper`, `ReadmissionRiskScorer` |
 
-Total: 39. `ClinicalNLPExtractor` is included even though its primary path
-calls a live `HealthLLMProvider` for real extraction — its own docstring
-documents an empty-mapping stub fallback on a malformed LLM response, so it
-is flagged rather than silently excluded.
-
-Some knots whose module docstring also mentions a "Production version" for
-context (e.g. `AtlasAligner`, `BiasFieldCorrector`, `IntensityNormalizer`,
-`LesionSegmenter` above) already shell out to the real external tool or
-library when it is installed; they are still marked `_is_stub` because their
-own docstring explicitly claims stub status; if a follow-up confirms the
-implementation is complete, remove the marker and Note: block instead of
-leaving it stale.
+Some knots implement only part of their option space and raise
+`NotImplementedError` for the rest instead of running a different
+algorithm: `IntensityNormalizer` (`zscore` only), `ImageRegistrar` (`rigid`
+and `affine`), `FunctionalConnectivityExtractor` (`correlation` and
+`partial_correlation`, no confound regression), `ConnectivityAnalyzer`
+(`plv`), `TimeFrequencyDecomposer` (`morlet`), `PowerSpectrumEstimator`
+(`welch`), `ECGRPeakDetector` (`pan_tompkins`), `PathologyStainNormalizer`
+(`macenko` and `reinhard`) and `EstimandAlignedAnalyzer`
+(`treatment-policy` and `composite-strategy`). `MRIQualityController`
+raises when no voxel data is supplied.
 
 ---
 

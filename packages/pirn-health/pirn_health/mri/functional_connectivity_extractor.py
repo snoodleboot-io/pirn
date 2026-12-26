@@ -2,8 +2,8 @@
 
 Algorithm:
     1. Receive bold_timeseries dict, atlas, connectivity_measure, confound_strategy strings.
-    2. Validate atlas is non-empty, connectivity_measure is one of correlation/partial_correlation/tangent.
-    3. Validate confound_strategy is one of none/simple/full.
+    2. Validate atlas is non-empty, connectivity_measure is one of correlation/partial_correlation/tangent (tangent is not implemented).
+    3. Validate confound_strategy is one of none/simple/full (only none is implemented).
     4. Validate bold_timeseries is a dict.
     5. Compute pairwise connectivity between ROI timeseries and return the matrix.
 
@@ -77,6 +77,8 @@ class FunctionalConnectivityExtractor(Knot):
         Raises:
             TypeError: If bold_timeseries is not a dict.
             ValueError: If atlas is empty or measure/strategy are invalid.
+            NotImplementedError: If connectivity_measure is ``tangent`` or confound_strategy
+                is not ``none``.
         """
         if not isinstance(bold_timeseries, dict):
             raise TypeError("FunctionalConnectivityExtractor: bold_timeseries must be a dict")
@@ -97,6 +99,20 @@ class FunctionalConnectivityExtractor(Knot):
             raise ValueError(
                 f"FunctionalConnectivityExtractor: confound_strategy must be one of "
                 f"{sorted(self._valid_strategies)}"
+            )
+        if connectivity_measure == "tangent":
+            raise NotImplementedError(
+                "FunctionalConnectivityExtractor: measure 'tangent' is not implemented (real "
+                "implementation needs tangent-space connectivity, for example nilearn "
+                "ConnectivityMeasure); correlation and partial_correlation are available and no "
+                "other measure is substituted"
+            )
+        if confound_strategy != "none":
+            raise NotImplementedError(
+                f"FunctionalConnectivityExtractor: confound_strategy {confound_strategy!r} is not "
+                "implemented (real implementation needs confound regression, for example nilearn "
+                "signal.clean); only 'none' is available and the confounds are never silently "
+                "left in"
             )
         roi_timeseries: dict[str, list[float]] = bold_timeseries.get("roi_timeseries", {})
         matrix, roi_labels = await asyncio.to_thread(

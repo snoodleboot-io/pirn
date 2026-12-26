@@ -53,12 +53,12 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "term_to_pt values"):
             await knot.process(records=_RECORDS, term_to_pt={"headache": ""})
 
-    async def test_maps_known_terms_and_falls_back_for_unknown(self) -> None:
+    async def test_maps_known_terms_and_marks_unknown_unmapped(self) -> None:
         knot = _make_knot()
         out = await knot.process(records=_RECORDS, term_to_pt=_TERM_TO_PT)
         assert isinstance(out, tuple)
         assert len(out) == 2
         assert out[0]["meddra_pt"] == "Headache"
-        assert out[1]["meddra_pt"] == "unknown-term"
+        assert out[1]["meddra_pt"] is None
         assert out[0]["subject_id"] == "S-1"
         assert out[1]["subject_id"] == "S-2"

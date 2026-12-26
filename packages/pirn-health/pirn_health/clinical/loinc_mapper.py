@@ -1,8 +1,8 @@
 """``LOINCMapper`` — translate lab-test names to LOINC codes via static map.
 
-Production deployments would call the LOINC search API or look up the
-loaded LOINC table; this stub takes a caller-injected mapping so tests
-are deterministic.
+Translates lab-test names to LOINC codes by looking each name up in a
+caller-supplied mapping. A name absent from the mapping yields the empty
+string. It does not call the LOINC search API or read the LOINC table.
 
 Algorithm:
     1. Receive a sequence of lab test name strings and a mapping.
@@ -10,23 +10,15 @@ Algorithm:
     3. For each name, look up in the mapping (default empty string when unmapped).
     4. Return the LOINC code strings as a tuple.
 
-
 References:
     - LOINC: https://loinc.org/
     - LOINC API: https://loinc.org/fhir/
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -34,8 +26,6 @@ from pirn.core.knot_config import KnotConfig
 
 class LOINCMapper(Knot):
     """Translate a sequence of lab-test names to LOINC code strings."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,

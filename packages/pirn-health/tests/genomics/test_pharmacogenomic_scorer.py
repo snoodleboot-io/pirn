@@ -31,16 +31,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "gene_panel"):
             await knot.process(variants=_VARIANTS, gene_panel=(), guideline="cpic")
 
-    async def test_returns_dict(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         knot = _make_knot()
-        out = await knot.process(variants=_VARIANTS, gene_panel=("CYP2D6",), guideline="cpic")
-        assert isinstance(out, dict)
-        assert "phenotype_calls" in out
-        assert "drug_recommendations" in out
-        assert "n_actionable" in out
-
-    async def test_phenotype_calls_keyed_by_gene(self) -> None:
-        knot = _make_knot()
-        panel = ("CYP2D6", "TPMT")
-        out = await knot.process(variants=[], gene_panel=panel, guideline="dpwg")
-        assert set(out["phenotype_calls"].keys()) == set(panel)
+        with self.assertRaisesRegex(NotImplementedError, "PharmacogenomicScorer"):
+            await knot.process(variants=_VARIANTS, gene_panel=("CYP2D6",), guideline="cpic")

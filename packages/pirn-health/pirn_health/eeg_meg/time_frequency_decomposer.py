@@ -1,8 +1,9 @@
-"""``TimeFrequencyDecomposer`` — Morlet / Multitaper time-frequency analysis.
+"""``TimeFrequencyDecomposer`` — Morlet time-frequency analysis.
 
 Algorithm:
     1. Receive a HealthSignalPayload, frequencies_hz sequence, and method string.
-    2. Validate types and that all frequencies are positive and method is valid.
+    2. Validate types and that all frequencies are positive and method is valid;
+       only morlet is implemented (multitaper and stockwell raise NotImplementedError).
     3. For each frequency, compute mean power via scipy.signal.cwt with Morlet wavelets.
     4. Return a mapping of frequency to mean instantaneous power.
 
@@ -71,6 +72,7 @@ class TimeFrequencyDecomposer(Knot):
         Raises:
             TypeError: If signal is not HealthSignalPayload or frequencies_hz is not list/tuple.
             ValueError: If any frequency is non-positive or method is invalid.
+            NotImplementedError: If method is ``multitaper`` or ``stockwell``.
         """
         if not isinstance(signal, HealthSignalPayload):
             raise TypeError("TimeFrequencyDecomposer: signal must be a HealthSignalPayload")
@@ -84,6 +86,12 @@ class TimeFrequencyDecomposer(Knot):
                 "TimeFrequencyDecomposer: method must be one of morlet/multitaper/stockwell"
             )
 
+        if method != "morlet":
+            raise NotImplementedError(
+                f"TimeFrequencyDecomposer: method {method!r} is not implemented (only 'morlet' is; "
+                "real implementation needs multitaper / Stockwell transforms); no other method's "
+                "result is substituted"
+            )
         fs = signal.metadata.sample_rate_hz
         return await asyncio.to_thread(self._compute_tf, signal.data, frequencies_hz, fs)
 

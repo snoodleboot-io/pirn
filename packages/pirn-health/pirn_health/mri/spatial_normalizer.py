@@ -1,12 +1,12 @@
 """``SpatialNormalizer`` — register subject MRI to a standard atlas space.
 
-Algorithm:
-    1. Receive image dict, template, registration_type, and degrees_of_freedom.
-    2. Validate template is one of MNI152/MNI152_2mm/Talairach.
-    3. Validate registration_type is one of linear/nonlinear.
-    4. Validate degrees_of_freedom is one of 6/9/12.
-    5. Compute the registration transform and return the warped image metadata.
+Not implemented yet. It will register the image to the standard template
+(linear or non-linear) and write the warped image and warp field.
+``process()`` validates its inputs and then raises ``NotImplementedError``;
+no synthetic result is produced.
 
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - MNI152: https://www.mcgill.ca/bic/software/tools-data-analysis/anatomical-mri/atlases/mni-152-lin
@@ -15,7 +15,6 @@ References:
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 from pirn.core.knot import Knot
@@ -23,7 +22,7 @@ from pirn.core.knot_config import KnotConfig
 
 
 class SpatialNormalizer(Knot):
-    """Register subject MRI to a standard atlas space (MNI152, Talairach)."""
+    """Register subject MRI to a standard atlas space (MNI152, Talairach). Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -61,11 +60,12 @@ class SpatialNormalizer(Knot):
             degrees_of_freedom: One of 6, 9, 12.
 
         Returns:
-            Dict with ``warped_image_path``, ``warp_field_path``, ``template``, and ``final_cost``.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             TypeError: If image is not a dict.
             ValueError: If template, registration_type, or degrees_of_freedom are invalid.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         if not isinstance(image, dict):
             raise TypeError("SpatialNormalizer: image must be a dict")
@@ -88,33 +88,8 @@ class SpatialNormalizer(Knot):
             raise ValueError(
                 f"SpatialNormalizer: degrees_of_freedom must be one of {sorted(valid_dof)}"
             )
-        nifti_path: str = image.get("nifti_path", "image.nii.gz")
-        base = nifti_path.removesuffix(".nii.gz")
-        warped_path = f"{base}_warped_{template}.nii.gz"
-        cmd = [
-            "flirt",
-            "-in",
-            nifti_path,
-            "-ref",
-            "MNI152_T1_2mm_brain.nii.gz",
-            "-out",
-            warped_path,
-        ]
-        await self._run_subprocess(cmd)
-        return {
-            "warped_image_path": warped_path,
-            "warp_field_path": f"{base}_warp_{template}.nii.gz",
-            "template": template,
-            "final_cost": 0.0,
-        }
-
-    @staticmethod
-    async def _run_subprocess(cmd: list[str]) -> None:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+        raise NotImplementedError(
+            "SpatialNormalizer: real implementation needs FSL FLIRT/FNIRT or ANTs registration to "
+            "the named template, writing the warped image and warp field; no synthetic result is "
+            "produced"
         )
-        _, stderr = await proc.communicate()
-        if proc.returncode != 0:
-            raise RuntimeError(f"{cmd[0]} failed: {stderr.decode()}")

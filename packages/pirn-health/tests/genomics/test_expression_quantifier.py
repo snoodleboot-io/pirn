@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import unittest
-from collections.abc import Mapping
 
 from pirn.core.knot_config import KnotConfig
 
@@ -36,7 +35,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "non-empty"):
             await knot.process(bam_path="in.bam", annotation_path="g.gtf", sample_id="")
 
-    async def test_returns_mapping(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(bam_path="in.bam", annotation_path="g.gtf", sample_id="S1")
-        assert isinstance(out, Mapping)
+        with self.assertRaisesRegex(NotImplementedError, "ExpressionQuantifier"):
+            await knot.process(bam_path="in.bam", annotation_path="g.gtf", sample_id="S1")

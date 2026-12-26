@@ -1,41 +1,28 @@
 """``Bowtie2Aligner`` — Bowtie2 read aligner.
 
-Production version invokes ``bowtie2`` via subprocess with sanitised
-argv. This stub validates inputs and returns a placeholder BAM path.
+Not implemented yet. It will align the reads with ``bowtie2`` and write a
+sorted BAM (``samtools view``/``sort``) to ``output_bam_path``.
+``process()`` validates its inputs and then raises ``NotImplementedError``;
+no synthetic result is produced.
 
-Algorithm:
-    1. Receive fastq_path, index_prefix, and output_bam_path strings.
-    2. Validate that all paths are non-empty strings.
-    3. Run bowtie2 to align FASTQ reads to the reference index.
-    4. Convert SAM output to BAM and write to output_bam_path.
-    5. Return the output BAM path.
-
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - Bowtie2: https://bowtie-bio.sourceforge.net/bowtie2/manual.shtml
     - Langmead & Salzberg (2012) Fast gapped-read alignment with Bowtie 2.
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
-import asyncio
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 
 class Bowtie2Aligner(Knot):
-    """Align reads with Bowtie2 and emit a BAM path."""
-
-    _is_stub: ClassVar[bool] = True
+    """Align reads with Bowtie2 and emit a BAM path. Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -69,11 +56,12 @@ class Bowtie2Aligner(Knot):
             output_bam_path: Non-empty path for the output BAM file.
 
         Returns:
-            The output BAM path.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             TypeError: If any path is not a string.
             ValueError: If any path is empty.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         for label, value in (
             ("fastq_path", fastq_path),
@@ -84,25 +72,8 @@ class Bowtie2Aligner(Knot):
                 raise TypeError(f"Bowtie2Aligner: {label} must be a string")
             if not value:
                 raise ValueError(f"Bowtie2Aligner: {label} must be non-empty")
-        cmd = [
-            "bowtie2",
-            "-x",
-            index_prefix,
-            "-U",
-            fastq_path,
-            "-S",
-            "/dev/stdout",
-        ]
-        await self._run_subprocess(cmd)
-        return output_bam_path
-
-    @staticmethod
-    async def _run_subprocess(cmd: list[str]) -> None:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+        raise NotImplementedError(
+            "Bowtie2Aligner: real implementation needs 'bowtie2' piped through 'samtools' to "
+            "write the BAM at output_bam_path (the SAM stream is currently discarded); no "
+            "synthetic result is produced"
         )
-        _, stderr = await proc.communicate()
-        if proc.returncode != 0:
-            raise RuntimeError(f"{cmd[0]} failed: {stderr.decode()}")

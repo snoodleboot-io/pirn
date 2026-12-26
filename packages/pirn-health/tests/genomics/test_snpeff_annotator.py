@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import unittest
-from unittest.mock import AsyncMock, MagicMock, patch
 
 from pirn.core.knot_config import KnotConfig
 
@@ -31,13 +30,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "non-empty"):
             await knot.process(vcf_path="", genome_db="GRCh38", output_vcf_path="out")
 
-    async def test_returns_annotated_path(self) -> None:
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
         knot = self._make_knot()
-        mock_proc = MagicMock()
-        mock_proc.returncode = 0
-        mock_proc.communicate = AsyncMock(return_value=(b"", b""))
-        with patch("asyncio.create_subprocess_exec", AsyncMock(return_value=mock_proc)):
-            out = await knot.process(
-                vcf_path="in.vcf", genome_db="GRCh38", output_vcf_path="out.vcf"
-            )
-        assert out == "out.vcf"
+        with self.assertRaisesRegex(NotImplementedError, "SnpEffAnnotator"):
+            await knot.process(vcf_path="in.vcf", genome_db="GRCh38", output_vcf_path="out.vcf")

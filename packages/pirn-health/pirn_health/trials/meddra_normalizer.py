@@ -1,37 +1,25 @@
 """``MedDRANormalizer`` — map verbatim adverse-event terms to MedDRA PTs.
 
-Production version queries a licensed MedDRA dictionary to look up
-preferred terms (and walks the SOC/HLGT/HLT/PT/LLT hierarchy). This
-stub uses a caller-injected ``verbatim -> preferred_term`` mapping and
-falls back to the verbatim string when an entry is absent.
+Maps each record's first observation code (the verbatim adverse-event term)
+to a MedDRA preferred term using a caller-supplied ``verbatim ->
+preferred_term`` mapping. A term absent from the mapping gets ``meddra_pt``
+of ``None``; the verbatim string is never passed off as a preferred term. It
+does not query a MedDRA dictionary or walk the SOC/HLGT/HLT/PT/LLT
+hierarchy.
 
 Algorithm:
     1. Validate term_to_pt mapping.
     2. For each record, look up the first observation code in the term map.
-    3. Return annotated rows with the resolved meddra_pt field.
-
-Math:
-    Lookup function:
-
-    $$\\text{pt}(v) = \\begin{cases} M[v] & v \\in M \\\\ v & \\text{otherwise} \\end{cases}$$
-
-    where $M$ is the term-to-preferred-term mapping.
+    3. Return annotated rows with the resolved meddra_pt field (None when unmapped).
 
 References:
     - MedDRA MSSO. (2023). MedDRA Introductory Guide v26.0.
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -41,8 +29,6 @@ from pirn_health.types.clinical_trial_record import ClinicalTrialRecord
 
 class MedDRANormalizer(Knot):
     """Annotate trial records with MedDRA preferred-term lookups."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -68,7 +54,7 @@ class MedDRANormalizer(Knot):
 
         Returns:
             Tuple of dicts carrying trial_id, subject_id, visit_number,
-            observation_codes, observed_at, and the resolved meddra_pt term.
+            observation_codes, observed_at, and the resolved meddra_pt term (``None`` when the verbatim term is unmapped).
 
         Raises:
             TypeError: If term_to_pt is not a Mapping.
@@ -86,7 +72,7 @@ class MedDRANormalizer(Knot):
         annotated: list[Mapping[str, Any]] = []
         for record in records:
             verbatim = record.observation_codes[0] if record.observation_codes else ""
-            preferred = term_to_pt.get(verbatim, verbatim)
+            preferred = term_to_pt.get(verbatim)
             annotated.append(
                 {
                     "trial_id": record.trial_id,

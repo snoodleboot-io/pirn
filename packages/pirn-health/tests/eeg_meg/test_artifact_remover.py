@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
-import sys
 import unittest
-from unittest.mock import patch
 
 if importlib.util.find_spec("scipy") is None:
     raise unittest.SkipTest("scipy not installed")
@@ -55,12 +53,6 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "method"):
             await _KNOT.process(signal=_SIGNAL, n_components=10, method="bogus")
 
-    async def test_returns_signal_payload(self) -> None:
-        out = await _KNOT.process(signal=_SIGNAL, n_components=2, method="fastica")
-        assert isinstance(out, HealthSignalPayload)
-        np.testing.assert_allclose(out.data, _SIGNAL.data, atol=1e-8)
-
-    async def test_raises_install_hint_without_sdk(self) -> None:
-        with patch.dict(sys.modules, {"sklearn.decomposition": None}):
-            with self.assertRaisesRegex(ImportError, r"pirn-health\[health\]"):
-                await _KNOT.process(signal=_SIGNAL, n_components=2, method="fastica")
+    async def test_raises_not_implemented_for_valid_input(self) -> None:
+        with self.assertRaisesRegex(NotImplementedError, "ArtifactRemover"):
+            await _KNOT.process(signal=_SIGNAL, n_components=2, method="fastica")

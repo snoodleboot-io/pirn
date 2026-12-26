@@ -73,12 +73,19 @@ class PowerSpectrumEstimator(Knot):
         Raises:
             TypeError: If signal is not a HealthSignalPayload.
             ValueError: If method is not one of welch/multitaper.
+            NotImplementedError: If method is ``multitaper``.
         """
         if not isinstance(signal, HealthSignalPayload):
             raise TypeError("PowerSpectrumEstimator: signal must be a HealthSignalPayload")
         if method not in ("welch", "multitaper"):
             raise ValueError("PowerSpectrumEstimator: method must be one of welch/multitaper")
 
+        if method != "welch":
+            raise NotImplementedError(
+                f"PowerSpectrumEstimator: method {method!r} is not implemented (only 'welch' is; "
+                "real implementation needs a multitaper estimator); no other method's result is "
+                "substituted"
+            )
         fs = signal.metadata.sample_rate_hz
         return await asyncio.to_thread(self._compute_band_power, signal.data, fs)
 

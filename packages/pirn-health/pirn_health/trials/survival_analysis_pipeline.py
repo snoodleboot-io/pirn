@@ -89,7 +89,8 @@ class SurvivalAnalysisPipeline(Knot):
             (float or None), cox_hazard_ratios (dict), and n_events (int).
 
         Raises:
-            ValueError: If time_col or event_col is empty.
+            ValueError: If time_col or event_col is empty, or a record lacks a required column or covariate.
+            numpy.linalg.LinAlgError: If the Cox Newton step is singular; no hazard ratio is substituted.
         """
         if not isinstance(time_col, str) or not time_col:
             raise ValueError("SurvivalAnalysisPipeline: time_col must be a non-empty string")
@@ -188,10 +189,7 @@ class SurvivalAnalysisPipeline(Knot):
                     risk_set
                 ]
                 hess -= xwx - np.outer(weighted_covariates, weighted_covariates)
-            try:
-                beta -= np.linalg.solve(hess, grad)
-            except np.linalg.LinAlgError:
-                break
+            beta -= np.linalg.solve(hess, grad)
         return np.exp(beta)
 
     @staticmethod
@@ -232,17 +230,20 @@ class SurvivalAnalysisPipeline(Knot):
 
         cox_hazard_ratios: dict[str, float] = {}
         if covariates:
-            try:
-                covariate_matrix = np.array(
-                    [[float(r.get(col, 0)) for col in covariates] for r in survival_data]
-                )
-                hrs = SurvivalAnalysisPipeline._cox_hr(times, events, covariate_matrix)
-                cox_hazard_ratios = {
-                    col: float(hrs[covariate_index])
-                    for covariate_index, col in enumerate(covariates)
-                }
-            except Exception:
-                cox_hazard_ratios = {col: 1.0 for col in covariates}
+            for record_index, record in enumerate(survival_data):
+                for col in covariates:
+                    if col not in record:
+                        raise ValueError(
+                            f"SurvivalAnalysisPipeline: survival_data[{record_index}] missing "
+                            f"covariate '{col}'; got: {list(record)}"
+                        )
+            covariate_matrix = np.array(
+                [[float(r[col]) for col in covariates] for r in survival_data]
+            )
+            hrs = SurvivalAnalysisPipeline._cox_hr(times, events, covariate_matrix)
+            cox_hazard_ratios = {
+                col: float(hrs[covariate_index]) for covariate_index, col in enumerate(covariates)
+            }
 
         return {
             "median_survival_days": median,

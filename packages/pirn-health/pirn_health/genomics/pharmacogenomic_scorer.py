@@ -1,18 +1,12 @@
 """``PharmacogenomicScorer`` — score pharmacogenomic variants and predict drug metabolism phenotype.
 
-Algorithm:
-    1. Receive variants list, gene_panel tuple, and guideline string.
-    2. Validate guideline is one of cpic/dpwg and gene_panel is non-empty.
-    3. Look up star allele assignments for each gene in the panel.
-    4. Apply CPIC or DPWG activity scores to predict metabolizer phenotype.
-    5. Return phenotype calls and drug dosing recommendations per gene.
+Not implemented yet. It will assign star alleles per gene, apply CPIC or
+DPWG activity scores to predict metabolizer phenotypes and emit dosing
+recommendations. ``process()`` validates its inputs and then raises
+``NotImplementedError``; no synthetic result is produced.
 
-Math:
-    Activity score for CYP genes (CPIC model):
-
-    $$AS = \\sum_{i \\in \\{1,2\\}} v(a_i)$$
-
-    where $v(a_i)$ is the functional value (0, 0.5, or 1) of allele $a_i$.
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - CPIC: https://cpicpgx.org/
@@ -29,7 +23,7 @@ from pirn.core.knot_config import KnotConfig
 
 
 class PharmacogenomicScorer(Knot):
-    """Score pharmacogenomic variants and predict drug metabolism phenotype."""
+    """Score pharmacogenomic variants and predict drug metabolism phenotype. Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -63,17 +57,18 @@ class PharmacogenomicScorer(Knot):
             guideline: One of cpic or dpwg.
 
         Returns:
-            Dict with ``phenotype_calls``, ``drug_recommendations``, and ``n_actionable``.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             ValueError: If guideline is invalid or gene_panel is empty.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         if not isinstance(guideline, str) or guideline not in {"cpic", "dpwg"}:
             raise ValueError("PharmacogenomicScorer: guideline must be one of ['cpic', 'dpwg']")
         if not gene_panel:
             raise ValueError("PharmacogenomicScorer: gene_panel must be non-empty")
-        return {
-            "phenotype_calls": {gene: "normal_metabolizer" for gene in gene_panel},
-            "drug_recommendations": [],
-            "n_actionable": 0,
-        }
+        raise NotImplementedError(
+            "PharmacogenomicScorer: real implementation needs CPIC / DPWG allele-function and "
+            "phenotype tables (star-allele calling and activity scores); no synthetic result is "
+            "produced"
+        )

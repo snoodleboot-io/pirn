@@ -68,3 +68,12 @@ class TestOptionalDependency(unittest.TestCase):
         with patch.dict(sys.modules, {"scipy.signal": None}):
             with self.assertRaisesRegex(ImportError, r"pirn-health\[health\]"):
                 ECGRPeakDetector._pan_tompkins(np.zeros(64), 360.0)
+
+
+class TestUnimplementedMethods(unittest.IsolatedAsyncioTestCase):
+    async def test_other_detectors_raise_not_implemented(self) -> None:
+        inst = object.__new__(ECGRPeakDetector)
+        for method in ("neurokit", "elgendi"):
+            with self.subTest(method=method):
+                with self.assertRaisesRegex(NotImplementedError, "ECGRPeakDetector"):
+                    await ECGRPeakDetector.process(inst, signal=_ECG_SIGNAL, method=method)

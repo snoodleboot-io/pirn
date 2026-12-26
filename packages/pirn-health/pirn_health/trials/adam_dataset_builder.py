@@ -1,10 +1,9 @@
 """``ADaMDatasetBuilder`` — build CDISC ADaM-style derived datasets.
 
-Production version emits ADaM (Analysis Data Model) datasets such as
-``ADSL``, ``ADAE``, or ``ADTTE`` from raw SDTM records using vendor
-derivation libraries. This stub applies a caller-supplied
-``derived_column -> source_field`` mapping and pipes through the
-trial-id and subject-id keys.
+Builds ADaM-style rows from clinical trial records by copying the
+caller-named ``derivations`` source fields into the derived columns,
+alongside ``trial_id`` and ``subject_id``. It applies no CDISC derivation
+rules and does not validate the result against the ADaM IG.
 
 Algorithm:
     1. Validate target_dataset and derivations mapping.
@@ -18,19 +17,12 @@ Math:
 
 References:
     - CDISC. (2021). Analysis Data Model (ADaM) Implementation Guide v1.3.
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -40,8 +32,6 @@ from pirn_health.types.clinical_trial_record import ClinicalTrialRecord
 
 class ADaMDatasetBuilder(Knot):
     """Project trial records into an ADaM-style row tuple."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,

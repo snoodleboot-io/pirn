@@ -8,7 +8,7 @@ Clinical knots are stateless transforms over `ClinicalRecord` (`pirn_health.type
 
 `ClinicalRecord` may carry raw identifiers until `PHIRedactor` (or a knot that hashes at construction time, such as `FhirPatientAssembler` and `HL7v2MessageParser`, both of which take the linkage `salt` as an input) runs; its audit dict never includes `patient_id` or `encounter_id`. `Hl7v2Format` at the connector layer redacts PID name, date of birth, and address fields on decode.
 
-Several knots are marked `_is_stub = True` (`HL7v2MessageParser`, `OMOPCDMMapper`, `ClinicalNLPExtractor`, `LOINCMapper`, `LabResultNormalizer`, `ReadmissionRiskScorer`): wired and testable end-to-end, not production-quality.
+`OMOPCDMMapper` and `ReadmissionRiskScorer` are not implemented yet: they validate their inputs and then raise `NotImplementedError` (the real versions need OMOP vocabulary lookups and a trained readmission model). They never return a made-up concept id or risk score. `LabResultNormalizer` raises `ValueError` for a unit pair missing from `unit_conversions`, and `ClinicalNLPExtractor` raises `ValueError` when the provider reply is not a JSON object, rather than returning an unconverted value or an empty result.
 
 ## Source map
 
@@ -26,11 +26,11 @@ pirn_health/clinical/
 ├── lab_result_normalizer.py              LabResultNormalizer              — converts lab values to a target unit via a conversion map
 ├── loinc_mapper.py                       LOINCMapper                      — maps lab test names to LOINC codes via a supplied map
 ├── medication_reconciliation_pipeline.py MedicationReconciliationPipeline — SubTapestry: RxNorm normalise then dedup
-├── omop_cdm_mapper.py                    OMOPCDMMapper                    — maps a ClinicalRecord to OMOP CDM rows
+├── omop_cdm_mapper.py                    OMOPCDMMapper                    — maps a ClinicalRecord to OMOP CDM rows **(not implemented: raises `NotImplementedError`)**
 ├── patient_cohort_builder.py             PatientCohortBuilder             — SubTapestry chaining eligibility filter stages
 ├── phi_hasher.py                         PhiHasher                        — salted SHA-256 identifier hashing shared by PHIRedactor and FhirPatientAssembler
 ├── phi_redactor.py                       PHIRedactor                      — replaces patient/encounter ids with salted hash tokens
-├── readmission_risk_scorer.py            ReadmissionRiskScorer            — per-patient readmission risk score
+├── readmission_risk_scorer.py            ReadmissionRiskScorer            — per-patient readmission risk score **(not implemented: raises `NotImplementedError`)**
 ├── rx_cui_deduplicator.py                RxCuiDeduplicator                — order-preserving RxCUI dedup stage of MedicationReconciliationPipeline
 ├── rxnorm_normalizer.py                  RxNormNormalizer                 — maps drug names to RxCUIs via a supplied map
 ├── snomed_ct_normalizer.py               SnomedCTNormalizer               — maps ICD codes to SNOMED CT via a supplied map
@@ -83,7 +83,7 @@ omop_rows = result.outputs["omop"]
 
 **Treating the static-map normalisers as terminology services** — `RxNormNormalizer`, `SnomedCTNormalizer`, and `LOINCMapper` only translate what is in the `mapping` you pass. They do not expand hierarchies or resolve synonyms; load and pass a maintained map.
 
-**Using `ReadmissionRiskScorer` as a clinical decision support tool** — it is a stub heuristic (score from observation-code count), not a validated model. Use it only to exercise pipeline wiring.
+**Wiring `ReadmissionRiskScorer` or `OMOPCDMMapper` into a live pipeline** — both raise `NotImplementedError` today. Wire them to test the graph shape only; do not expect a score or an OMOP row until the real implementations land.
 
 ## Constraints and gotchas
 

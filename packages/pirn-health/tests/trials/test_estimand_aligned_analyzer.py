@@ -76,32 +76,16 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         )
         assert len(out) == 2
 
-    async def test_while_on_treatment_excludes_intercurrent(self) -> None:
-        knot = _make_knot(strategy="while-on-treatment")
-        out = await knot.process(
-            records=_RECORDS,
-            strategy="while-on-treatment",
-            intercurrent_event_codes=("DISCONT",),
-        )
-        assert len(out) == 1
-        assert out[0].observation_codes == ("AE001",)
-
-    async def test_hypothetical_filters_intercurrent(self) -> None:
-        knot = _make_knot(strategy="hypothetical")
-        out = await knot.process(
-            records=_RECORDS,
-            strategy="hypothetical",
-            intercurrent_event_codes=("DISCONT",),
-        )
-        assert len(out) == 1
-
-    async def test_principal_stratum_returns_input_unchanged(self) -> None:
-        knot = _make_knot(strategy="principal-stratum")
-        out = await knot.process(
-            records=_RECORDS,
-            strategy="principal-stratum",
-        )
-        assert len(out) == 2
+    async def test_unimplemented_strategies_raise_not_implemented(self) -> None:
+        for strategy in ("while-on-treatment", "hypothetical", "principal-stratum"):
+            with self.subTest(strategy=strategy):
+                knot = _make_knot(strategy=strategy)
+                with self.assertRaisesRegex(NotImplementedError, "EstimandAlignedAnalyzer"):
+                    await knot.process(
+                        records=_RECORDS,
+                        strategy=strategy,
+                        intercurrent_event_codes=("DISCONT",),
+                    )
 
     async def test_composite_strategy_returns_input_unchanged(self) -> None:
         knot = _make_knot(strategy="composite-strategy")

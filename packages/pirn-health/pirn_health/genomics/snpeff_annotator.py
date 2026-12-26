@@ -1,41 +1,27 @@
 """``SnpEffAnnotator`` — SnpEff variant-effect annotator.
 
-Production version invokes ``snpEff`` via subprocess; this stub
-validates inputs and returns an annotated VCF path.
+Not implemented yet. It will annotate the VCF with ``snpEff ann`` and write
+the annotated VCF to ``output_vcf_path``. ``process()`` validates its inputs
+and then raises ``NotImplementedError``; no synthetic result is produced.
 
-Algorithm:
-    1. Receive vcf_path, genome_db, and output_vcf_path strings.
-    2. Validate that all are non-empty strings.
-    3. Run snpEff ann using the configured genome database.
-    4. Write annotated records to output_vcf_path.
-    5. Return the output VCF path.
-
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - Cingolani et al. (2012) A program for annotating and predicting the effects of single nucleotide polymorphisms (SnpEff).
     - SnpEff: https://pcingola.github.io/SnpEff/
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
-import asyncio
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 
 class SnpEffAnnotator(Knot):
-    """Annotate a VCF with SnpEff and return the annotated VCF path."""
-
-    _is_stub: ClassVar[bool] = True
+    """Annotate a VCF with SnpEff and return the annotated VCF path. Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -69,11 +55,12 @@ class SnpEffAnnotator(Knot):
             output_vcf_path: Non-empty path for the annotated output VCF file.
 
         Returns:
-            Path string for the SnpEff-annotated VCF output file.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             TypeError: If any argument is not a string.
             ValueError: If any argument is empty.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         for label, value in (
             ("vcf_path", vcf_path),
@@ -84,17 +71,8 @@ class SnpEffAnnotator(Knot):
                 raise TypeError(f"SnpEffAnnotator: {label} must be a string")
             if not value:
                 raise ValueError(f"SnpEffAnnotator: {label} must be non-empty")
-        cmd = ["java", "-jar", "snpEff.jar", "ann", genome_db, vcf_path]
-        await self._run_subprocess(cmd)
-        return output_vcf_path
-
-    @staticmethod
-    async def _run_subprocess(cmd: list[str]) -> None:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+        raise NotImplementedError(
+            "SnpEffAnnotator: real implementation needs 'snpEff ann' run on the VCF with its "
+            "output written to output_vcf_path (the output is currently discarded); no synthetic "
+            "result is produced"
         )
-        _, stderr = await proc.communicate()
-        if proc.returncode != 0:
-            raise RuntimeError(f"{cmd[0]} failed: {stderr.decode()}")

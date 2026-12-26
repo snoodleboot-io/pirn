@@ -6,33 +6,35 @@ Each knot wraps a single bioinformatics tool or algorithm stage. Knots consume a
 
 The `GenomicsQCCheck` knot acts as a quality checkpoint. It raises `GenomicsQCError` on quality failures so the tapestry fails loudly rather than propagating low-quality data silently. All other knots are unconditional transforms — quality decisions belong in the check, not scattered across stages.
 
+These knots are not implemented yet: they validate their inputs and then raise `NotImplementedError`, and write no file and return no result: `BAMSortIndexer`, `Bowtie2Aligner`, `BWAAligner`, `BulkATACSeqProcessor`, `CNVDetector`, `ExpressionQuantifier`, `GeneSetEnrichmentRunner`, `MethylationArrayProcessor`, `PathwayEnricher`, `PharmacogenomicScorer`, `SingleCellClusterer`, `SnpEffAnnotator`, `STARAligner`, `StructuralVariantDetector`. The pipelines in the quick reference that include them raise `NotImplementedError` at that step. `FastqQualityController` now raises when the FASTQ cannot be read or holds no bases, and `DifferentialExpressionAnalyzer` raises `ValueError` for a gene with fewer than two samples per group. `MultiOmicsIntegrator` only merges the layers' features under `rna_` / `dna_` / `epi_` prefixes; it does no factor analysis.
+
 ## Source map
 
 ```
 pirn_health/genomics/
 ├── adapter_trimmer.py              AdapterTrimmer                  — trims adapter sequences from raw reads
-├── bam_sort_indexer.py             BAMSortIndexer                  — coordinate-sorts and indexes BAM files
+├── bam_sort_indexer.py             BAMSortIndexer                  — coordinate-sorts and indexes BAM files **(not implemented: raises `NotImplementedError`)**
 ├── bcftools_caller.py              BCFtoolsCaller                  — variant calling via bcftools mpileup/call
-├── bowtie2_aligner.py              Bowtie2Aligner                  — short-read alignment with Bowtie2
-├── bulk_atac_seq_processor.py      BulkATACSeqProcessor            — bulk ATAC-seq peak calling and QC
-├── bwa_aligner.py                  BWAAligner                      — short-read alignment with BWA-MEM
-├── cnv_detector.py                 CNVDetector                     — copy number variant detection
+├── bowtie2_aligner.py              Bowtie2Aligner                  — short-read alignment with Bowtie2 **(not implemented: raises `NotImplementedError`)**
+├── bulk_atac_seq_processor.py      BulkATACSeqProcessor            — bulk ATAC-seq peak calling and QC **(not implemented: raises `NotImplementedError`)**
+├── bwa_aligner.py                  BWAAligner                      — short-read alignment with BWA-MEM **(not implemented: raises `NotImplementedError`)**
+├── cnv_detector.py                 CNVDetector                     — copy number variant detection **(not implemented: raises `NotImplementedError`)**
 ├── differential_expression_analyzer.py  DifferentialExpressionAnalyzer  — DESeq2/edgeR DE analysis
-├── expression_quantifier.py        ExpressionQuantifier            — transcript-level quantification (RSEM/Salmon)
+├── expression_quantifier.py        ExpressionQuantifier            — transcript-level quantification (RSEM/Salmon) **(not implemented: raises `NotImplementedError`)**
 ├── fastq_quality_controller.py     FastqQualityController          — per-base quality metrics via FastQC
 ├── gatk_caller.py                  GATKCaller                      — variant calling via GATK HaplotypeCaller
-├── gene_set_enrichment_runner.py   GeneSetEnrichmentRunner         — GSEA/fgsea enrichment analysis
+├── gene_set_enrichment_runner.py   GeneSetEnrichmentRunner         — GSEA/fgsea enrichment analysis **(not implemented: raises `NotImplementedError`)**
 ├── genomics_qc_error.py            GenomicsQCError                 — typed error for QC gate failures
 ├── genomics_qc_check.py            GenomicsQCCheck                 — quality check; raises GenomicsQCError on failure
 ├── gvcf_combiner.py                GVCFCombiner                    — merges per-sample gVCFs for joint genotyping
-├── methylation_array_processor.py  MethylationArrayProcessor       — Illumina EPIC/450K array normalisation
+├── methylation_array_processor.py  MethylationArrayProcessor       — Illumina EPIC/450K array normalisation **(not implemented: raises `NotImplementedError`)**
 ├── multi_omics_integrator.py       MultiOmicsIntegrator            — integrates expression, methylation, and variant data
-├── pathway_enricher.py             PathwayEnricher                 — pathway over-representation analysis
-├── pharmacogenomic_scorer.py       PharmacogenomicScorer           — CPIC-based drug-gene interaction scoring
-├── single_cell_clusterer.py        SingleCellClusterer             — Leiden/Louvain clustering on AnnData
-├── snpeff_annotator.py             SnpEffAnnotator                 — functional annotation via SnpEff
-├── star_aligner.py                 STARAligner                     — splice-aware RNA-seq alignment with STAR
-├── structural_variant_detector.py  StructuralVariantDetector       — SV detection via Manta/DELLY
+├── pathway_enricher.py             PathwayEnricher                 — pathway over-representation analysis **(not implemented: raises `NotImplementedError`)**
+├── pharmacogenomic_scorer.py       PharmacogenomicScorer           — CPIC-based drug-gene interaction scoring **(not implemented: raises `NotImplementedError`)**
+├── single_cell_clusterer.py        SingleCellClusterer             — Leiden/Louvain clustering on AnnData **(not implemented: raises `NotImplementedError`)**
+├── snpeff_annotator.py             SnpEffAnnotator                 — functional annotation via SnpEff **(not implemented: raises `NotImplementedError`)**
+├── star_aligner.py                 STARAligner                     — splice-aware RNA-seq alignment with STAR **(not implemented: raises `NotImplementedError`)**
+├── structural_variant_detector.py  StructuralVariantDetector       — SV detection via Manta/DELLY **(not implemented: raises `NotImplementedError`)**
 ├── vcf_filter.py                   VCFFilter                       — hard and soft variant filtering
 ├── vcf_merger.py                   VCFMerger                       — merges per-sample VCFs into a multi-sample VCF
 └── vep_annotator.py                VEPAnnotator                    — functional annotation via Ensembl VEP
@@ -106,7 +108,7 @@ vcf_bytes = result.outputs["gatk"]
 - `GATKCaller` spawns a JVM subprocess. Ensure `JAVA_HOME` is set and at least 4 GB of heap is available (`-Xmx4g` is the default; override via `KnotConfig.extra`).
 - `SingleCellClusterer` loads a full `AnnData` object into memory. For large atlases (>500k cells) ensure the worker has sufficient RAM before wiring this knot.
 - `GenomicsQCCheck` raises `GenomicsQCError` — catch it at the tapestry call site if downstream steps should proceed on partial data rather than halt.
-- `MultiOmicsIntegrator` expects all omics layers to be pre-aligned to the same sample identifiers. Mismatched sample IDs cause a `ValueError` at process time, not at wiring time.
+- `MultiOmicsIntegrator` takes the union of sample identifiers across the layers; a sample missing from a layer simply has no features from it.
 - Install: `pip install pirn[genomics]`
 
 ## Quick reference

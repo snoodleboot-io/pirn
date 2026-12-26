@@ -1,10 +1,9 @@
 """``SDTMDomainValidator`` — validate SDTM domain conformance.
 
-Production version cross-checks records against the CDISC SDTM IG
-(Standard Data Tabulation Model Implementation Guide) for the chosen
-domain (e.g., ``AE``, ``DM``, ``EX``). This stub asserts that every
-required field on every record is populated and returns a single
-boolean verdict.
+Checks that every field named in ``required_fields`` is populated (not
+``None``, empty or zero) on every record and returns a single boolean
+verdict. ``domain`` is only validated as non-empty: the check does not apply
+the SDTM IG rules for that domain.
 
 Algorithm:
     1. Validate domain and required_fields.
@@ -20,19 +19,12 @@ Math:
 
 References:
     - CDISC. (2022). Study Data Tabulation Model Implementation Guide v3.4.
-
-Note:
-    ``_is_stub`` is ``True`` on this knot: it is a functional placeholder
-    for the production implementation described above, not a complete
-    algorithm. It is registered so pipelines can be wired and tested
-    end-to-end before the real implementation lands; do not treat its
-    output as production-quality.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
@@ -42,8 +34,6 @@ from pirn_health.types.clinical_trial_record import ClinicalTrialRecord
 
 class SDTMDomainValidator(Knot):
     """Validate SDTM-domain field completeness across trial records."""
-
-    _is_stub: ClassVar[bool] = True
 
     def __init__(
         self,

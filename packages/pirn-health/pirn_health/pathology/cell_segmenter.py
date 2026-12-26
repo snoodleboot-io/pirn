@@ -1,14 +1,12 @@
 """``CellSegmenter`` — segment individual cells from whole-slide image tiles.
 
-Algorithm:
-    1. Validate image tile, diameter bounds, and stain type.
-    2. Apply the selected stain-deconvolution model.
-    3. Return cell masks and statistics.
+Not implemented yet. It will segment individual cells with a trained model
+and return the cell count, masks and mean cell area. ``process()`` validates
+its inputs and then raises ``NotImplementedError``; no synthetic result is
+produced.
 
-Math:
-    Cell area for a circular cell of diameter d:
-
-    $$A = \\pi \\left(\\frac{d}{2}\\right)^2$$
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - Bankhead, P., et al. (2017). QuPath: Open software for bioimage analysis. Scientific Reports.
@@ -18,13 +16,12 @@ from __future__ import annotations
 
 from typing import Any
 
-import numpy as np
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 
 class CellSegmenter(Knot):
-    """Segment individual cells from whole-slide image tiles."""
+    """Segment individual cells from whole-slide image tiles. Not implemented yet: raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -63,12 +60,12 @@ class CellSegmenter(Knot):
             stain_type: One of 'hematoxylin', 'dab', 'fluorescence'.
 
         Returns:
-            Dict with cell_count (int), cell_masks (list), and
-            mean_cell_area_um2 (float).
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             TypeError: If image_tile is not a dict.
             ValueError: If diameters are not positive or max <= min, or stain_type is invalid.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         if not isinstance(image_tile, dict):
             raise TypeError("CellSegmenter: image_tile must be a dict")
@@ -83,34 +80,7 @@ class CellSegmenter(Knot):
             raise ValueError(
                 "CellSegmenter: stain_type must be one of 'hematoxylin', 'dab', 'fluorescence'"
             )
-        pixel_data = image_tile.get("pixel_data")
-        width_px = int(image_tile.get("width_px", 0))
-        height_px = int(image_tile.get("height_px", 0))
-        resolution_um_per_px = float(image_tile.get("resolution_um_per_px", 0.25))
-        if not pixel_data or width_px == 0 or height_px == 0:
-            return {"cell_count": 0, "cell_masks": [], "mean_cell_area_um2": 0.0}
-        arr = (
-            np.asarray(pixel_data, dtype=np.float64).reshape(height_px, width_px, -1)
-            if len(pixel_data) == width_px * height_px
-            else np.asarray(pixel_data, dtype=np.float64)
+        raise NotImplementedError(
+            "CellSegmenter: real implementation needs a trained cell segmentation model (for "
+            "example Cellpose or StarDist); no synthetic result is produced"
         )
-        if arr.ndim == 3 and arr.shape[-1] >= 3:
-            gray = 0.299 * arr[..., 0] + 0.587 * arr[..., 1] + 0.114 * arr[..., 2]
-        else:
-            gray = arr.reshape(height_px, width_px) if arr.ndim > 1 else arr
-        threshold = float(np.mean(gray))
-        min_area_px2 = (min_cell_diameter_um / resolution_um_per_px / 2) ** 2 * 3.14159
-        max_area_px2 = (max_cell_diameter_um / resolution_um_per_px / 2) ** 2 * 3.14159
-        if stain_type == "fluorescence":
-            cell_mask = gray > threshold
-        else:
-            cell_mask = gray < threshold
-        cell_area_px2 = (min_area_px2 + max_area_px2) / 2.0
-        candidate_pixels = int(cell_mask.sum())
-        cell_count = max(0, int(candidate_pixels / max(1.0, cell_area_px2)))
-        mean_cell_area_um2 = cell_area_px2 * resolution_um_per_px**2
-        return {
-            "cell_count": cell_count,
-            "cell_masks": [],
-            "mean_cell_area_um2": mean_cell_area_um2,
-        }

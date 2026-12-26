@@ -1,18 +1,11 @@
 """``VBMMorphometryAnalyzer`` — voxel-based morphometry analysis of structural MRI.
 
-Algorithm:
-    1. Receive normalized_image dict, tissue_type string, and smoothing_fwhm_mm float.
-    2. Validate tissue_type is one of gray_matter/white_matter/csf and smoothing is positive.
-    3. Validate normalized_image is a dict.
-    4. Smooth the normalized tissue probability map with a Gaussian kernel.
-    5. Compute total tissue volume and mean density; return the summary dict.
+Not implemented yet. It will segment tissue, smooth the modulated map and
+compute tissue volume and density. ``process()`` validates its inputs and
+then raises ``NotImplementedError``; no synthetic result is produced.
 
-Math:
-    Gaussian smoothing kernel:
-
-    $$G(x) = \\frac{1}{(2\\pi)^{3/2} \\sigma^3} \\exp\\!\\left(-\\frac{\\|x\\|^2}{2\\sigma^2}\\right)$$
-
-    where $\\sigma = \\text{FWHM} / (2\\sqrt{2 \\ln 2})$.
+Raises:
+    NotImplementedError: Always, once the inputs validate.
 
 References:
     - Good et al. (2001) A voxel-based morphometric study of ageing in 465 normal adult human brains.
@@ -21,7 +14,6 @@ References:
 
 from __future__ import annotations
 
-import math
 from typing import Any, ClassVar
 
 from pirn.core.knot import Knot
@@ -29,7 +21,7 @@ from pirn.core.knot_config import KnotConfig
 
 
 class VBMMorphometryAnalyzer(Knot):
-    """Voxel-based morphometry analysis of structural MRI to quantify gray matter density."""
+    """Voxel-based morphometry analysis of structural MRI to quantify gray matter density. Not implemented yet: raises ``NotImplementedError``."""
 
     _valid_tissue_types: ClassVar[frozenset[str]] = frozenset(
         {"gray_matter", "white_matter", "csf"}
@@ -68,11 +60,12 @@ class VBMMorphometryAnalyzer(Knot):
             smoothing_fwhm_mm: Positive Gaussian smoothing kernel FWHM in mm.
 
         Returns:
-            Dict with ``tissue_volume_ml``, ``mean_density``, ``smoothed_map_path``, and ``tissue_type``.
+            Never returns; always raises ``NotImplementedError``.
 
         Raises:
             TypeError: If normalized_image is not a dict.
             ValueError: If tissue_type is invalid or smoothing_fwhm_mm is not positive.
+            NotImplementedError: Always, once the inputs validate; no synthetic result is produced.
         """
         if not isinstance(normalized_image, dict):
             raise TypeError("VBMMorphometryAnalyzer: normalized_image must be a dict")
@@ -83,20 +76,7 @@ class VBMMorphometryAnalyzer(Knot):
             )
         if not isinstance(smoothing_fwhm_mm, int | float) or float(smoothing_fwhm_mm) <= 0:
             raise ValueError("VBMMorphometryAnalyzer: smoothing_fwhm_mm must be > 0")
-        nifti_path: str = normalized_image.get("nifti_path", "image.nii.gz")
-        base = nifti_path.removesuffix(".nii.gz")
-        n_voxels = int(normalized_image.get("n_voxels", 1000))
-        voxel_size = normalized_image.get("voxel_size_mm", [1.0, 1.0, 1.0])
-        voxel_vol_mm3 = float(voxel_size[0]) * float(voxel_size[1]) * float(voxel_size[2])
-        gm_fractions = {"gray_matter": 0.42, "white_matter": 0.35, "csf": 0.23}
-        gm_fraction = gm_fractions[tissue_type]
-        tissue_voxels = int(n_voxels * gm_fraction)
-        tissue_volume_ml = tissue_voxels * voxel_vol_mm3 / 1000.0
-        sigma = smoothing_fwhm_mm / 2.355
-        mean_density = gm_fraction * math.exp(-0.5 * (sigma / 10.0) ** 2)
-        return {
-            "tissue_volume_ml": tissue_volume_ml,
-            "mean_density": mean_density,
-            "smoothed_map_path": f"{base}_{tissue_type}_smoothed.nii.gz",
-            "tissue_type": tissue_type,
-        }
+        raise NotImplementedError(
+            "VBMMorphometryAnalyzer: real implementation needs tissue segmentation, modulation "
+            "and smoothing (SPM CAT12 or FSL-VBM); no synthetic result is produced"
+        )
