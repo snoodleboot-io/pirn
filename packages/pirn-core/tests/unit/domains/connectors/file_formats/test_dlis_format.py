@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 import unittest
 import unittest.mock
@@ -27,9 +28,7 @@ class TestDlisFormatConstruction(unittest.TestCase):
 
 class TestDlisFormatDecode(unittest.IsolatedAsyncioTestCase):
     async def test_decode_requires_dlisio(self) -> None:
-        try:
-            import dlisio  # noqa: F401
-        except ImportError as _e:
+        if importlib.util.find_spec("dlisio") is None:
             self.skipTest("dlisio not installed")
         pytest.skip("DLIS fixture too complex to synthesise in-memory")
 

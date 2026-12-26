@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
 from pirn.core.knot_config import KnotConfig
@@ -23,18 +24,18 @@ class TestValidation(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_non_positive_mode_count(self) -> None:
         k = self._make_bare_knot()
         with self.assertRaises((TypeError, ValueError)):
-            await k.process(signal=None, mode_count=0, bandwidth_constraint=1.0)  # type: ignore[arg-type]
+            await k.process(signal=None, mode_count=0, bandwidth_constraint=1.0)  # pyright: ignore[reportArgumentType]  # zero value on purpose: exercises the positive-value check
 
     async def test_rejects_non_positive_bandwidth(self) -> None:
         k = self._make_bare_knot()
         with self.assertRaises((TypeError, ValueError)):
-            await k.process(signal=None, mode_count=4, bandwidth_constraint=0)  # type: ignore[arg-type]
+            await k.process(signal=None, mode_count=4, bandwidth_constraint=0)  # pyright: ignore[reportArgumentType]  # zero value on purpose: exercises the positive-value check
 
     async def test_rejects_unknown_backend(self) -> None:
         k = self._make_bare_knot()
         with self.assertRaisesRegex(ValueError, "backend must be one of"):
             await k.process(
-                signal=None,  # type: ignore[arg-type]
+                signal=None,  # pyright: ignore[reportArgumentType]  # unknown backend on purpose: exercises the allowed-values check
                 mode_count=4,
                 bandwidth_constraint=1.0,
                 backend="scipy",
@@ -62,9 +63,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
     async def test_default_backend_is_vmdpy(self) -> None:
         k = self._bare_knot()
         payload = make_signal_payload()
-        try:
-            import vmdpy  # noqa: F401
-        except ImportError:
+        if importlib.util.find_spec("vmdpy") is None:
             with self.assertRaisesRegex(ImportError, r"'vmdpy' is required.*pirn-signal\[signal\]"):
                 await k.process(signal=payload, mode_count=4, bandwidth_constraint=1.0)
             return
@@ -73,12 +72,8 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         assert out.metadata.scale_count == 4
 
     async def test_vmdpy_backend_raises_import_error_when_missing(self) -> None:
-        try:
-            import vmdpy  # noqa: F401
-
+        if importlib.util.find_spec("vmdpy") is not None:
             self.skipTest("vmdpy is installed; cannot test the missing-dependency path")
-        except ImportError:
-            pass
         k = self._bare_knot()
         payload = make_signal_payload()
         with self.assertRaisesRegex(ImportError, r"'vmdpy' is required.*pirn-signal\[signal\]"):

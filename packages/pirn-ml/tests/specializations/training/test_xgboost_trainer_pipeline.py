@@ -62,7 +62,7 @@ class TestXGBoostTrainerPipelineValidation(unittest.IsolatedAsyncioTestCase):
             await k.process(
                 split=_split(),
                 lineage=_StubLineage(),
-                store="bad",  # type: ignore[arg-type]
+                store="bad",  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the store type guard
                 metrics=["accuracy"],
             )
 
@@ -71,7 +71,7 @@ class TestXGBoostTrainerPipelineValidation(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises((TypeError, ValueError)):
             await k.process(
                 split=_split(),
-                lineage="bad",  # type: ignore[arg-type]
+                lineage="bad",  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the lineage store type guard
                 store=_StubStore(),
                 metrics=["accuracy"],
             )

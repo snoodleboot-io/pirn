@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import pyarrow  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pyarrow not installed") from _e
+if importlib.util.find_spec("pyarrow") is None:
+    raise unittest.SkipTest("pyarrow not installed")
 
 import pyarrow as pa
 from pirn.core.knot_config import KnotConfig
@@ -128,7 +127,7 @@ class TestValidation(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_string_keys(self) -> None:
         k = self._make_knot(keys="id")
         with self.assertRaisesRegex(TypeError, "sequence"):
-            await k.process(batch=_empty_batch(), keys="id")  # type: ignore[arg-type]
+            await k.process(batch=_empty_batch(), keys="id")
 
     async def test_rejects_empty_keys(self) -> None:
         k = self._make_knot(keys=())

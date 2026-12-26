@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import pandas  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pandas not installed") from _e
+if importlib.util.find_spec("pandas") is None:
+    raise unittest.SkipTest("pandas not installed")
 from datetime import UTC
 
 import pandas as pd
@@ -39,7 +38,7 @@ class TestPandasDataBatch(unittest.TestCase):
     def test_dataclass_is_frozen(self) -> None:
         batch = PandasDataBatch(frame=pd.DataFrame())
         try:
-            batch.frame = pd.DataFrame()  # type: ignore[misc]
+            batch.frame = pd.DataFrame()  # pyright: ignore[reportAttributeAccessIssue]  # frozen model: assignment must raise
         except Exception:
             return
         raise AssertionError("expected FrozenInstanceError")

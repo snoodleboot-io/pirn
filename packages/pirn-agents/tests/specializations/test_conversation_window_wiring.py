@@ -451,7 +451,7 @@ class TestABareSequenceIsRejected(unittest.TestCase):
         # Act / Assert
         with Tapestry(), self.assertRaisesRegex(TypeError, "ConversationPayload"):
             ConversationMemoryPruner(
-                messages=messages,  # type: ignore[arg-type]
+                messages=messages,  # pyright: ignore[reportArgumentType]  # bare list instead of ConversationPayload: pruner must reject
                 token_budget=10,
                 _config=KnotConfig(id="prune"),
             )

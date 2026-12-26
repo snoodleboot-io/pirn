@@ -408,7 +408,7 @@ class TestOutcomes(unittest.IsolatedAsyncioTestCase):
             with Tapestry():
                 ToolInvocation(
                     tool=Echo,
-                    call="not a call",  # type: ignore[arg-type]
+                    call="not a call",  # pyright: ignore[reportArgumentType]  # string instead of tool call: exercises the call type check
                     _config=KnotConfig(id="inv"),
                 )
 

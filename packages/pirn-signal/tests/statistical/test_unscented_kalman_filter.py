@@ -47,7 +47,7 @@ class TestConstruction(unittest.IsolatedAsyncioTestCase):
             object.__setattr__(k, "_config", KnotConfig(id="ukf"))
         signal = make_signal_payload()
         with self.assertRaises((TypeError, ValueError)):
-            await k.process(signal=signal, state_dim=2, beta="bad")  # type: ignore[arg-type]
+            await k.process(signal=signal, state_dim=2, beta="bad")  # pyright: ignore[reportArgumentType]  # string on purpose: exercises the numeric type check
 
 
 class TestProcess(unittest.IsolatedAsyncioTestCase):

@@ -10,6 +10,7 @@ offset state leaking between runs.
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import os
 import uuid
@@ -31,9 +32,7 @@ def _bootstrap() -> str:
     url = os.environ.get("PIRN_TEST_KAFKA_URL")
     if not url:
         pytest.skip("PIRN_TEST_KAFKA_URL not set")
-    try:
-        import aiokafka  # noqa: F401
-    except ImportError:
+    if importlib.util.find_spec("aiokafka") is None:
         pytest.skip("aiokafka not installed")
     return url
 

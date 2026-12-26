@@ -13,8 +13,11 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "examples" / "llm_agent"))
-from agent_loop import SESSION_COMPLETE_ID, SessionContext, build_tapestry, make_session  # noqa: I001
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+
+from examples.llm_agent.agent_loop.agent_loop_example import AgentLoopExample
+from examples.llm_agent.agent_loop.session_context import SessionContext
+from examples.llm_agent.agent_loop.session_finalizer import SessionFinalizer
 
 from pirn.backends.sqlite.sqlite_history import SQLiteHistory
 
@@ -25,11 +28,11 @@ DB = Path(__file__).resolve().parents[4] / "examples" / "pirn.db"
 async def test_run_session_to_db(seed: int) -> None:
     history = SQLiteHistory(path=str(DB))
     try:
-        ctx = make_session(run_seed=seed)
-        t = build_tapestry(initial_ctx=ctx, history=history)
+        ctx = AgentLoopExample.make_session(run_seed=seed)
+        t = AgentLoopExample.build_tapestry(initial_ctx=ctx, history=history)
         r = await t.run(extensible=True)
         assert r.succeeded, f"seed={seed}: {r.exceptions}"
-        final: SessionContext = r.outputs[SESSION_COMPLETE_ID]
+        final: SessionContext = r.outputs[SessionFinalizer.node_id()]
         assert final.done
         assert len(final.responses) > 0
     finally:

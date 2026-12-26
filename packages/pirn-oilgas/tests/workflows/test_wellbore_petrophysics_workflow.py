@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import lasio  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("lasio not installed") from _e
+if importlib.util.find_spec("lasio") is None:
+    raise unittest.SkipTest("lasio not installed")
 
 from unittest.mock import patch
 
@@ -50,7 +49,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         knot = self._make_knot()
         with self.assertRaisesRegex(TypeError, "body must be bytes"):
             await knot.process(
-                body="not-bytes",  # type: ignore[arg-type]
+                body="not-bytes",  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the body type guard
                 well_id="W",
                 curves=("GR", "RHOB", "NPHI", "RT"),
                 required_curves=("GR",),

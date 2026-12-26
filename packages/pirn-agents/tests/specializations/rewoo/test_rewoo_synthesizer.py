@@ -91,7 +91,7 @@ class TestReWooSynthesizerProcess(unittest.IsolatedAsyncioTestCase):
             knot = ReWooSynthesizer.__new__(ReWooSynthesizer)
             object.__setattr__(knot, "_config", KnotConfig(id="synth"))
         bad_plan = ToolCallBatch(())
-        bad_plan._data = ("bad",)  # type: ignore[assignment]
+        bad_plan._data = ("bad",)  # pyright: ignore[reportAttributeAccessIssue]  # private payload swapped to bad value: process must reject
         with self.assertRaises(TypeError):
             await knot.process(goal="g", plan=bad_plan, results=_results(), llm=llm)
 
@@ -101,7 +101,7 @@ class TestReWooSynthesizerProcess(unittest.IsolatedAsyncioTestCase):
             knot = ReWooSynthesizer.__new__(ReWooSynthesizer)
             object.__setattr__(knot, "_config", KnotConfig(id="synth"))
         with self.assertRaises(TypeError):
-            await knot.process(goal="g", plan=tuple(_plan().data), results=_results(), llm=llm)  # type: ignore[arg-type]
+            await knot.process(goal="g", plan=tuple(_plan().data), results=_results(), llm=llm)  # pyright: ignore[reportArgumentType]  # tuple instead of plan object: exercises the plan type check
 
     async def test_rejects_bare_tuple_results(self) -> None:
         llm = StubLLMProvider(["x"])
@@ -109,4 +109,4 @@ class TestReWooSynthesizerProcess(unittest.IsolatedAsyncioTestCase):
             knot = ReWooSynthesizer.__new__(ReWooSynthesizer)
             object.__setattr__(knot, "_config", KnotConfig(id="synth"))
         with self.assertRaises(TypeError):
-            await knot.process(goal="g", plan=_plan(), results=_results().data, llm=llm)  # type: ignore[arg-type]
+            await knot.process(goal="g", plan=_plan(), results=_results().data, llm=llm)  # pyright: ignore[reportArgumentType]  # raw data instead of results object: exercises the type check

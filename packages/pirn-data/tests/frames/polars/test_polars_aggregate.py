@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import polars  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("polars not installed") from _e
+if importlib.util.find_spec("polars") is None:
+    raise unittest.SkipTest("polars not installed")
 
 import polars as pl
 import pytest

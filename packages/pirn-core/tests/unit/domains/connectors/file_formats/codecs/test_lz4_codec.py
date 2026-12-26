@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import lz4  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("lz4 not installed") from _e
+if importlib.util.find_spec("lz4") is None:
+    raise unittest.SkipTest("lz4 not installed")
 
 from pirn.connectors.file_formats.codecs.lz4_codec import Lz4Codec
 from tests.unit.domains.connectors.file_formats.codecs._codec_round_trip import (

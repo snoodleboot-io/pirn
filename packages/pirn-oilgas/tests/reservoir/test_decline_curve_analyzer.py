@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import scipy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("scipy not installed") from _e
+if importlib.util.find_spec("scipy") is None:
+    raise unittest.SkipTest("scipy not installed")
 
 import numpy as np
 from pirn.core.knot_config import KnotConfig
@@ -25,7 +24,7 @@ _SERIES = ScadaPayload(
 class TestProcess(unittest.IsolatedAsyncioTestCase):
     def _make_knot(self, method: str = "hyperbolic") -> DeclineCurveAnalyzer:
         return DeclineCurveAnalyzer(
-            rate_series=None,  # type: ignore[arg-type]
+            rate_series=None,  # pyright: ignore[reportArgumentType]  # None on purpose: exercises the rate_series missing-input check
             method=method,
             _config=KnotConfig(id="dca", validate_io=False),
         )
@@ -58,7 +57,7 @@ class TestHyperbolicFitIsReal(unittest.IsolatedAsyncioTestCase):
 
     def _knot(self) -> DeclineCurveAnalyzer:
         return DeclineCurveAnalyzer(
-            rate_series=None,  # type: ignore[arg-type]
+            rate_series=None,  # pyright: ignore[reportArgumentType]  # None on purpose: exercises the rate_series missing-input check
             method="hyperbolic",
             _config=KnotConfig(id="dca", validate_io=False),
         )

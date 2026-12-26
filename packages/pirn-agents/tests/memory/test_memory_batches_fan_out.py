@@ -174,7 +174,7 @@ class TestSemanticFactWriterFansOut:
 
         # Act / Assert — validation stays in the outer ``process()``.
         with pytest.raises(TypeError):
-            await writer.process(facts=["ok", 42], store=store)  # type: ignore[list-item]
+            await writer.process(facts=["ok", 42], store=store)  # pyright: ignore[reportArgumentType]  # int inside facts list: exercises the element type check
         assert store.stored == []
 
 

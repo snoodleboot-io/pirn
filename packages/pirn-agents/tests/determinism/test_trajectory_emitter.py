@@ -110,7 +110,7 @@ class TestTrajectoryEmitter:
 
     def test_rejects_non_clock(self) -> None:
         try:
-            TrajectoryEmitter(clock="not a clock")  # type: ignore[arg-type]
+            TrajectoryEmitter(clock="not a clock")  # pyright: ignore[reportArgumentType]  # string instead of clock: constructor must reject
         except TypeError:
             pass
         else:

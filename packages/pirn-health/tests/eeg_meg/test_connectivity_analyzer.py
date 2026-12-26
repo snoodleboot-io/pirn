@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 import unittest
 from unittest.mock import patch
 
-try:
-    import scipy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("scipy not installed") from _e
+if importlib.util.find_spec("scipy") is None:
+    raise unittest.SkipTest("scipy not installed")
 
 from collections.abc import Mapping
 
@@ -35,11 +34,11 @@ _KNOT = ConnectivityAnalyzer(signal=_SIGNAL, channel_names=[], method="plv", _co
 class TestProcess(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_non_signal(self) -> None:
         with self.assertRaisesRegex(TypeError, "HealthSignalPayload"):
-            await _KNOT.process(signal="x", channel_names=[], method="plv")  # type: ignore[arg-type]
+            await _KNOT.process(signal="x", channel_names=[], method="plv")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the signal type guard
 
     async def test_rejects_non_sequence(self) -> None:
         with self.assertRaisesRegex(TypeError, "channel_names"):
-            await _KNOT.process(signal=_SIGNAL, channel_names=42, method="plv")  # type: ignore[arg-type]
+            await _KNOT.process(signal=_SIGNAL, channel_names=42, method="plv")  # pyright: ignore[reportArgumentType]  # scalar where a sequence is required on purpose
 
     async def test_rejects_invalid_method(self) -> None:
         with self.assertRaisesRegex(ValueError, "method"):

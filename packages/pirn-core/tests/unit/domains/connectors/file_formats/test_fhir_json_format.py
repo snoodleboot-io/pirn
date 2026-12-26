@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import sys
 import unittest
 import unittest.mock
 
-try:
-    import fhir  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("fhir not installed") from _e
+if importlib.util.find_spec("fhir") is None:
+    raise unittest.SkipTest("fhir not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -193,7 +192,9 @@ class TestFhirJsonFormatErrors(unittest.IsolatedAsyncioTestCase):
         async def _iter():
             yield b"not json at all {{{{"
 
-        with self.assertRaises(Exception):  # noqa: B017
+        import json
+
+        with self.assertRaises(json.JSONDecodeError):
             async for _ in await fmt.read(_iter()):
                 pass
 

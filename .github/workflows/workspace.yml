@@ -574,23 +574,19 @@ jobs:
         # fails for the wrong reason. Same pins as the lint job, for the same
         # determinism: an unpinned linter reddens unrelated pull requests.
         run: python -m pip install --no-cache-dir $(python3 scripts/workspace_packages.py ci-requirements lint)
-      - name: House-convention AST gate (PIR-856)
-        # Source-only (packages/*/pirn*/**/*.py; tests/ excluded). No baseline:
-        # any finding of any rule fails. Needs the linters installed above.
-        run: >
-          python scripts/check_conventions.py
-          packages/pirn-core/pirn packages/pirn-agents/pirn_agents
-          packages/pirn-data/pirn_data packages/pirn-health/pirn_health
-          packages/pirn-ml/pirn_ml packages/pirn-oilgas/pirn_oilgas
-          packages/pirn-signal/pirn_signal
+      - name: House-convention AST gate (PIR-856, PIR-872)
+        # Package source, package tests, the runnable examples and the CI tooling.
+        # Test code is held to the rules about meaning (suppressions, deprecation,
+        # aliases, knot design) and exempt from the six structural layout rules; see
+        # the "Test code" section of the script's docstring. Until PIR-872 this step
+        # passed package source only, so 1,488 unreasoned suppressions in tests and
+        # 177 findings in examples/ never failed a build. No baseline: any finding
+        # of any rule fails. Needs the linters installed above.
+        run: python scripts/check_conventions.py packages examples scripts
       - name: No UPPER_SNAKE constants (PIR-856)
-        # Same package source trees as above; any finding fails.
-        run: >
-          python scripts/check_no_caps_constants.py
-          packages/pirn-core/pirn packages/pirn-agents/pirn_agents
-          packages/pirn-data/pirn_data packages/pirn-health/pirn_health
-          packages/pirn-ml/pirn_ml packages/pirn-oilgas/pirn_oilgas
-          packages/pirn-signal/pirn_signal
+        # Package source, examples and tooling; the script skips tests/ and
+        # conftest.py by design. Any finding fails.
+        run: python scripts/check_no_caps_constants.py packages examples scripts
       - name: Install pytest (base image ships python + uv only)
         # Floor matches every package's own pytest requirement.
         run: uv pip install --system 'pytest>=9.1.0'

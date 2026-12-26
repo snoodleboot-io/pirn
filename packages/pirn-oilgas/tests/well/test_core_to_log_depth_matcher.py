@@ -22,8 +22,8 @@ _LOG: list[dict[str, Any]] = [
 class TestProcess(unittest.IsolatedAsyncioTestCase):
     def _make_knot(self) -> CoreToLogDepthMatcher:
         return CoreToLogDepthMatcher(
-            core_data=None,  # type: ignore[arg-type]
-            log_data=None,  # type: ignore[arg-type]
+            core_data=None,  # pyright: ignore[reportArgumentType]  # None on purpose: exercises the core_data missing-input check
+            log_data=None,  # pyright: ignore[reportArgumentType]  # None on purpose: exercises the log_data missing-input check
             max_shift_ft=5.0,
             _config=KnotConfig(id="cdm", validate_io=False),
         )

@@ -121,9 +121,9 @@ def test_the_package_ships_no_dispatcher_outside_the_contract() -> None:
 @pytest.mark.parametrize(
     "dispatcher",
     [
-        pytest.param(RayDispatcher(ray_module=_FakeRayModule()), id="ray"),  # type: ignore[arg-type]
+        pytest.param(RayDispatcher(ray_module=_FakeRayModule()), id="ray"),  # pyright: ignore[reportArgumentType]  # fake stands in for the real client
         pytest.param(DaskDispatcher(client=_FakeAsyncDaskClient()), id="dask"),
-        pytest.param(CeleryDispatcher(app=_FakeCeleryApp()), id="celery"),  # type: ignore[arg-type]
+        pytest.param(CeleryDispatcher(app=_FakeCeleryApp()), id="celery"),  # pyright: ignore[reportArgumentType]  # fake stands in for the real client
     ],
 )
 def test_a_distributed_dispatcher_is_a_dispatcher_instance(dispatcher: Dispatcher) -> None:
@@ -161,7 +161,7 @@ async def test_thread_dispatcher_capacity_is_its_declared_max_workers() -> None:
     try:
         assert dispatcher.max_workers == 5
         assert dispatcher.capacity == 5
-        assert dispatcher._executor._max_workers == 5  # type: ignore[attr-defined]
+        assert dispatcher._executor._max_workers == 5
     finally:
         await dispatcher.shutdown()
 
@@ -171,7 +171,7 @@ async def test_thread_dispatcher_default_matches_thread_pool_executor_default() 
     # interpreter -- the implicit cap PIR-850 found.
     reference = ThreadPoolExecutor()
     try:
-        executor_default = reference._max_workers  # type: ignore[attr-defined]
+        executor_default = reference._max_workers
     finally:
         reference.shutdown()
 
@@ -183,7 +183,7 @@ async def test_thread_dispatcher_default_matches_thread_pool_executor_default() 
         assert ThreadDispatcher.default_max_workers() == executor_default
         assert dispatcher.max_workers == executor_default
         assert dispatcher.capacity == executor_default
-        assert dispatcher._executor._max_workers == executor_default  # type: ignore[attr-defined]
+        assert dispatcher._executor._max_workers == executor_default
     finally:
         await dispatcher.shutdown()
 
@@ -203,9 +203,9 @@ def test_thread_dispatcher_rejects_a_max_workers_below_one(bad: int) -> None:
 @pytest.mark.parametrize(
     "dispatcher",
     [
-        pytest.param(RayDispatcher(ray_module=_FakeRayModule()), id="ray"),  # type: ignore[arg-type]
+        pytest.param(RayDispatcher(ray_module=_FakeRayModule()), id="ray"),  # pyright: ignore[reportArgumentType]  # fake stands in for the real client
         pytest.param(DaskDispatcher(client=_FakeAsyncDaskClient()), id="dask"),
-        pytest.param(CeleryDispatcher(app=_FakeCeleryApp()), id="celery"),  # type: ignore[arg-type]
+        pytest.param(CeleryDispatcher(app=_FakeCeleryApp()), id="celery"),  # pyright: ignore[reportArgumentType]  # fake stands in for the real client
     ],
 )
 def test_a_distributed_dispatcher_declares_no_capacity(dispatcher: Dispatcher) -> None:
@@ -226,7 +226,7 @@ async def test_thread_dispatcher_shutdown_is_async_and_idempotent() -> None:
 
 async def test_ray_dispatcher_shutdown_is_a_no_op_before_any_dispatch() -> None:
     fake = _FakeRayModule()
-    dispatcher = RayDispatcher(ray_module=fake)  # type: ignore[arg-type]
+    dispatcher = RayDispatcher(ray_module=fake)  # pyright: ignore[reportArgumentType]  # fake stands in for the real client
     await dispatcher.shutdown()
     assert fake.shutdown_calls == 0
 
@@ -248,7 +248,7 @@ async def test_dask_dispatcher_closes_a_sync_client() -> None:
 
 async def test_celery_dispatcher_leaves_an_injected_app_open() -> None:
     # _FakeCeleryApp has no close(): touching it would raise.
-    await CeleryDispatcher(app=_FakeCeleryApp()).shutdown()  # type: ignore[arg-type]
+    await CeleryDispatcher(app=_FakeCeleryApp()).shutdown()  # pyright: ignore[reportArgumentType]  # fake stands in for the real client
 
 
 async def test_celery_dispatcher_closes_the_app_it_built() -> None:
@@ -256,7 +256,7 @@ async def test_celery_dispatcher_closes_the_app_it_built() -> None:
     dispatcher = CeleryDispatcher(broker_url="memory://")
     app = dispatcher._ensure_app()
     closed: list[bool] = []
-    app.close = lambda: closed.append(True)  # type: ignore[method-assign]
+    app.close = lambda: closed.append(True)
 
     await dispatcher.shutdown()
     await dispatcher.shutdown()

@@ -6,16 +6,13 @@ assert content survival rather than byte equality.
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import bs4  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("bs4 not installed") from _e
-try:
-    import lxml  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("lxml not installed") from _e
+if importlib.util.find_spec("bs4") is None:
+    raise unittest.SkipTest("bs4 not installed")
+if importlib.util.find_spec("lxml") is None:
+    raise unittest.SkipTest("lxml not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -37,7 +34,7 @@ class TestHtmlFormatConstruction(unittest.TestCase):
 
     def test_non_bool_extract_tables(self) -> None:
         with self.assertRaises(TypeError):
-            HtmlFormat(extract_tables="yes")  # type: ignore[arg-type]
+            HtmlFormat(extract_tables="yes")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
 
 class TestHtmlFormatBasics(unittest.TestCase):

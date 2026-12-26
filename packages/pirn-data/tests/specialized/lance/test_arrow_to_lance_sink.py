@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import pyarrow  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pyarrow not installed") from _e
+if importlib.util.find_spec("pyarrow") is None:
+    raise unittest.SkipTest("pyarrow not installed")
 
-try:
-    from lance.dataset import write_dataset as _lance_write_dataset  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("lance not installed") from _e
+# The parent check comes first: find_spec of a dotted name raises when the parent is absent.
+if importlib.util.find_spec("lance") is None or importlib.util.find_spec("lance.dataset") is None:
+    raise unittest.SkipTest("lance not installed")
 
 import tempfile
 from pathlib import Path

@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import segyio  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("segyio not installed") from _e
-try:
-    import numpy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("numpy not installed") from _e
+if importlib.util.find_spec("segyio") is None:
+    raise unittest.SkipTest("segyio not installed")
+if importlib.util.find_spec("numpy") is None:
+    raise unittest.SkipTest("numpy not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,

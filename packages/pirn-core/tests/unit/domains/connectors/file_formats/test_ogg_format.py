@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import soundfile  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("soundfile not installed") from _e
-try:
-    import numpy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("numpy not installed") from _e
+if importlib.util.find_spec("soundfile") is None:
+    raise unittest.SkipTest("soundfile not installed")
+if importlib.util.find_spec("numpy") is None:
+    raise unittest.SkipTest("numpy not installed")
 
 import numpy as np
 
@@ -76,7 +73,7 @@ class TestOggFormatErrors(unittest.IsolatedAsyncioTestCase):
 
         async def _no_records():
             return
-            yield  # pragma: no cover
+            yield  # pragma: no cover — unreachable; makes this an async generator
 
         with self.assertRaisesRegex(ValueError, "empty"):
             chunk_iter = await fmt.write(_no_records())

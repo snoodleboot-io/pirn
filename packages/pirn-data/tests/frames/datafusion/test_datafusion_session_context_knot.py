@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import datafusion  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("datafusion not installed") from _e
+if importlib.util.find_spec("datafusion") is None:
+    raise unittest.SkipTest("datafusion not installed")
 
 from pirn.core.knot_config import KnotConfig
 

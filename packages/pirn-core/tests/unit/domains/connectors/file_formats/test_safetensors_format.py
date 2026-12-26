@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 from typing import Any
 
-try:
-    import safetensors  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("safetensors not installed") from _e
-try:
-    import numpy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("numpy not installed") from _e
+if importlib.util.find_spec("safetensors") is None:
+    raise unittest.SkipTest("safetensors not installed")
+if importlib.util.find_spec("numpy") is None:
+    raise unittest.SkipTest("numpy not installed")
 
 import numpy as np
 
@@ -38,7 +35,7 @@ class TestSafetensorsFormatConstruction(unittest.TestCase):
 
     def test_non_bool_include_data_rejected(self) -> None:
         with self.assertRaises(TypeError):
-            SafetensorsFormat(include_data="yes")  # type: ignore[arg-type]
+            SafetensorsFormat(include_data="yes")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
 
 class TestSafetensorsFormatBasics(unittest.TestCase):

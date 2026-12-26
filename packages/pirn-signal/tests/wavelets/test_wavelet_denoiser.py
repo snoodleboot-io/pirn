@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import scipy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("scipy not installed") from _e
+if importlib.util.find_spec("scipy") is None:
+    raise unittest.SkipTest("scipy not installed")
 
-try:
-    import pywt  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pywt not installed") from _e
+if importlib.util.find_spec("pywt") is None:
+    raise unittest.SkipTest("pywt not installed")
 
 import numpy as np
 from pirn.core.knot_config import KnotConfig
@@ -34,17 +31,17 @@ class TestValidation(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_empty_wavelet(self) -> None:
         k = self._make_bare_knot()
         with self.assertRaises((TypeError, ValueError)):
-            await k.process(signal=None, wavelet="", level=3, threshold_mode="soft")  # type: ignore[arg-type]
+            await k.process(signal=None, wavelet="", level=3, threshold_mode="soft")  # pyright: ignore[reportArgumentType]  # empty wavelet name on purpose: exercises the non-empty check
 
     async def test_rejects_non_positive_level(self) -> None:
         k = self._make_bare_knot()
         with self.assertRaises((TypeError, ValueError)):
-            await k.process(signal=None, wavelet="db4", level=0, threshold_mode="soft")  # type: ignore[arg-type]
+            await k.process(signal=None, wavelet="db4", level=0, threshold_mode="soft")  # pyright: ignore[reportArgumentType]  # zero value on purpose: exercises the positive-value check
 
     async def test_rejects_invalid_threshold_mode(self) -> None:
         k = self._make_bare_knot()
         with self.assertRaises((TypeError, ValueError)):
-            await k.process(signal=None, wavelet="db4", level=3, threshold_mode="garrote")  # type: ignore[arg-type]
+            await k.process(signal=None, wavelet="db4", level=3, threshold_mode="garrote")  # pyright: ignore[reportArgumentType]  # unknown threshold mode on purpose: exercises the allowed-values check
 
 
 class TestProcess(unittest.IsolatedAsyncioTestCase):

@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import pyarrow  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pyarrow not installed") from _e
+if importlib.util.find_spec("pyarrow") is None:
+    raise unittest.SkipTest("pyarrow not installed")
 
-try:
-    from lance.dataset import LanceDataset as _LanceDataset  # noqa: F401
-    from lance.dataset import write_dataset as _lance_write_dataset  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("lance not installed") from _e
+# The parent check comes first: find_spec of a dotted name raises when the parent is absent.
+if importlib.util.find_spec("lance") is None or importlib.util.find_spec("lance.dataset") is None:
+    raise unittest.SkipTest("lance not installed")
 
 import tempfile
 from pathlib import Path
@@ -43,7 +40,7 @@ class TestLanceSourceProcess(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_non_string_path(self) -> None:
         src = LanceSource(path="placeholder", _config=KnotConfig(id="src"))
         with self.assertRaisesRegex(ValueError, "non-empty"):
-            await src.process(path=123)  # type: ignore[arg-type]
+            await src.process(path=123)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the path type guard
 
     async def test_reads_lance_dataset_from_disk(self) -> None:
         tmp_dir = tempfile.TemporaryDirectory()

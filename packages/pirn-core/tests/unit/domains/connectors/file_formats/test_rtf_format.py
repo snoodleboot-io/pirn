@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import striprtf  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("striprtf not installed") from _e
+if importlib.util.find_spec("striprtf") is None:
+    raise unittest.SkipTest("striprtf not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -25,7 +24,7 @@ class TestRtfFormatConstruction(unittest.TestCase):
 
     def test_encoding_must_be_str(self) -> None:
         with self.assertRaises(TypeError):
-            RtfFormat(encoding=1)  # type: ignore[arg-type]
+            RtfFormat(encoding=1)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
     def test_encoding_must_be_nonempty(self) -> None:
         with self.assertRaises(ValueError):

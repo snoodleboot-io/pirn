@@ -79,7 +79,7 @@ class TestFrozen(unittest.TestCase):
     def test_frozen_disallows_mutation(self) -> None:
         r = RawEEG()
         try:
-            r.subject_id = "X"  # type: ignore[misc]
+            r.subject_id = "X"  # pyright: ignore[reportAttributeAccessIssue]  # frozen model: assignment must raise
         except Exception:
             return
         raise AssertionError("RawEEG must be frozen")

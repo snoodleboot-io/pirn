@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 import unittest
 from unittest.mock import patch
 
-try:
-    import scipy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("scipy not installed") from _e
+if importlib.util.find_spec("scipy") is None:
+    raise unittest.SkipTest("scipy not installed")
 
 from collections.abc import Mapping
 
@@ -35,19 +34,19 @@ _KNOT = CoherenceAnalyzer(
 class TestProcess(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_non_signal(self) -> None:
         with self.assertRaisesRegex(TypeError, "HealthSignalPayload"):
-            await _KNOT.process(signal="x", channel_pairs=[], band_low_hz=1.0, band_high_hz=10.0)  # type: ignore[arg-type]
+            await _KNOT.process(signal="x", channel_pairs=[], band_low_hz=1.0, band_high_hz=10.0)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the signal type guard
 
     async def test_rejects_non_sequence_pairs(self) -> None:
         with self.assertRaisesRegex(TypeError, "channel_pairs"):
             await _KNOT.process(
                 signal=_SIGNAL, channel_pairs=42, band_low_hz=1.0, band_high_hz=10.0
-            )  # type: ignore[arg-type]
+            )
 
     async def test_rejects_invalid_pair(self) -> None:
         with self.assertRaisesRegex(TypeError, r"\(str, str\)"):
             await _KNOT.process(
                 signal=_SIGNAL, channel_pairs=[(1, 2)], band_low_hz=1.0, band_high_hz=10.0
-            )  # type: ignore[list-item]
+            )
 
     async def test_rejects_low_ge_high(self) -> None:
         with self.assertRaisesRegex(ValueError, "<"):

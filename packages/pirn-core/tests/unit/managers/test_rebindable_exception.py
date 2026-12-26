@@ -28,5 +28,5 @@ class TestRebindableError(unittest.TestCase):
         # RebindableError is catchable via the builtin Exception base. Narrowing
         # to RebindableError would duplicate test_raise_and_catch and drop that
         # coverage; the raise is inline, so there is no false-green risk.
-        with self.assertRaises(Exception):  # noqa: B017
+        with self.assertRaises(Exception):  # noqa: B017 — deliberate base-class catch, see comment above
             raise RebindableError("E", "m", "t")

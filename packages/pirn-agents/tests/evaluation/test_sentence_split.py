@@ -24,7 +24,7 @@ class SplitSentencesTests(unittest.TestCase):
 
     def test_non_str_raises(self) -> None:
         with self.assertRaises(TypeError):
-            SentenceSplitter().split(None)  # type: ignore[arg-type]
+            SentenceSplitter().split(None)  # pyright: ignore[reportArgumentType]  # None on purpose: exercises the missing-input check
 
 
 class ParseBinaryVerdictTests(unittest.TestCase):
@@ -48,7 +48,7 @@ class ParseBinaryVerdictTests(unittest.TestCase):
 
     def test_non_str_raises(self) -> None:
         with self.assertRaises(TypeError):
-            BinaryVerdictParser().parse(1)  # type: ignore[arg-type]
+            BinaryVerdictParser().parse(1)  # pyright: ignore[reportArgumentType]  # int instead of text: parser must reject non-string input
 
 
 if __name__ == "__main__":

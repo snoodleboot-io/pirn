@@ -121,9 +121,9 @@ class TestIncrementalUpserter(unittest.IsolatedAsyncioTestCase):
 
     def test_rejects_wrong_types(self) -> None:
         with self.assertRaisesRegex(TypeError, "MemoryStore"):
-            IncrementalUpserter(store=object(), embedder=_CountingEmbedder())  # type: ignore[arg-type]
+            IncrementalUpserter(store=object(), embedder=_CountingEmbedder())  # pyright: ignore[reportArgumentType]  # bare object() stands in for store: constructor must reject
         with self.assertRaisesRegex(TypeError, "EmbeddingProvider"):
-            IncrementalUpserter(store=_DictMemoryStore(), embedder=object())  # type: ignore[arg-type]
+            IncrementalUpserter(store=_DictMemoryStore(), embedder=object())  # pyright: ignore[reportArgumentType]  # bare object() stands in for embedder: constructor must reject
 
 
 class TestFreshnessPolicy(unittest.TestCase):

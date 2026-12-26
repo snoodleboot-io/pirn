@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import librosa  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("librosa not installed") from _e
+if importlib.util.find_spec("librosa") is None:
+    raise unittest.SkipTest("librosa not installed")
 
 import numpy as np
 import pytest

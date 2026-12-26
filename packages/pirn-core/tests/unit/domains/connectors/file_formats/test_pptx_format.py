@@ -7,12 +7,11 @@ survival (whitespace-normalised) rather than byte equality.
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import pptx  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pptx not installed") from _e
+if importlib.util.find_spec("pptx") is None:
+    raise unittest.SkipTest("pptx not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -38,7 +37,7 @@ class TestPptxFormatConstruction(unittest.TestCase):
 
     def test_non_bool_extract_speaker_notes(self) -> None:
         with self.assertRaises(TypeError):
-            PptxFormat(extract_speaker_notes="yes")  # type: ignore[arg-type]
+            PptxFormat(extract_speaker_notes="yes")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
 
 class TestPptxFormatBasics(unittest.TestCase):

@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import openpyxl  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("openpyxl not installed") from _e
-try:
-    import xlsxwriter  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("xlsxwriter not installed") from _e
+if importlib.util.find_spec("openpyxl") is None:
+    raise unittest.SkipTest("openpyxl not installed")
+if importlib.util.find_spec("xlsxwriter") is None:
+    raise unittest.SkipTest("xlsxwriter not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -47,15 +44,15 @@ class TestXlsxFormatConstruction(unittest.TestCase):
 
     def test_non_string_sheet_name(self) -> None:
         with self.assertRaises(ValueError):
-            XlsxFormat(sheet_name=123)  # type: ignore[arg-type]
+            XlsxFormat(sheet_name=123)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
     def test_non_bool_has_header(self) -> None:
         with self.assertRaises(TypeError):
-            XlsxFormat(has_header="yes")  # type: ignore[arg-type]
+            XlsxFormat(has_header="yes")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
     def test_invalid_column_names_type(self) -> None:
         with self.assertRaises(TypeError):
-            XlsxFormat(column_names="ab")  # type: ignore[arg-type]
+            XlsxFormat(column_names="ab")
 
     def test_empty_column_name_rejected(self) -> None:
         with self.assertRaises(ValueError):

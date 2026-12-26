@@ -21,8 +21,8 @@ _WELL_TESTS: list[dict[str, Any]] = [
 class TestProcess(unittest.IsolatedAsyncioTestCase):
     def _make_knot(self, allocation_method: str = "ratio") -> ProductionAllocationEngine:
         return ProductionAllocationEngine(
-            field_totals=None,  # type: ignore[arg-type]
-            well_tests=None,  # type: ignore[arg-type]
+            field_totals=None,  # pyright: ignore[reportArgumentType]  # None on purpose: exercises the field_totals missing-input check
+            well_tests=None,  # pyright: ignore[reportArgumentType]  # None on purpose: exercises the well_tests missing-input check
             allocation_method=allocation_method,
             _config=KnotConfig(id="pae", validate_io=False),
         )

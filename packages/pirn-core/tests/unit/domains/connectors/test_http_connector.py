@@ -409,7 +409,7 @@ class TestHttpConnectorRetries:
 
     def test_rejects_a_non_policy_retry(self) -> None:
         with pytest.raises(TypeError, match="KnotRetryPolicy"):
-            HttpConnector(retry=object())  # type: ignore[arg-type]
+            HttpConnector(retry=object())  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
     def test_default_predicate_accepts_an_httpx_transport_error(self) -> None:
         httpx = pytest.importorskip("httpx")
@@ -495,7 +495,7 @@ class TestHttpConnectorLifecycleAndErrors:
 
     def test_rejects_unknown_auth_scheme(self) -> None:
         with pytest.raises(ValueError, match="auth_scheme"):
-            HttpConnector(auth_scheme="oauth")  # type: ignore[arg-type]
+            HttpConnector(auth_scheme="oauth")
 
     def test_rejects_non_positive_timeout(self) -> None:
         with pytest.raises(ValueError, match="timeout"):

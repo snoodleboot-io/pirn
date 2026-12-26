@@ -17,11 +17,11 @@ class MetricThresholdTests(unittest.TestCase):
 
     def test_non_str_metric_raises(self) -> None:
         with self.assertRaises(TypeError):
-            MetricThreshold(metric=1, min_score=0.5)  # type: ignore[arg-type]
+            MetricThreshold(metric=1, min_score=0.5)  # pyright: ignore[reportArgumentType]  # int instead of metric name: exercises the metric type check
 
     def test_non_numeric_min_raises(self) -> None:
         with self.assertRaises(TypeError):
-            MetricThreshold(metric="m", min_score="high")  # type: ignore[arg-type]
+            MetricThreshold(metric="m", min_score="high")  # pyright: ignore[reportArgumentType]  # string instead of number: exercises the min_score type check
 
 
 class ThresholdConfigTests(unittest.TestCase):
@@ -41,7 +41,7 @@ class ThresholdConfigTests(unittest.TestCase):
 
     def test_non_threshold_element_raises(self) -> None:
         with self.assertRaises(TypeError):
-            ThresholdConfig(thresholds=["nope"])  # type: ignore[list-item]
+            ThresholdConfig(thresholds=["nope"])  # pyright: ignore[reportArgumentType]  # strings instead of thresholds: exercises the element type check
 
     def test_json_roundtrip(self) -> None:
         config = ThresholdConfig(

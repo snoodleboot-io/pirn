@@ -18,7 +18,7 @@ class TestNearDuplicateGrouperValidation(unittest.TestCase):
     def test_rejects_non_record(self) -> None:
         grouper = NearDuplicateGrouper()
         with self.assertRaises(TypeError):
-            grouper.group(["bad"])  # type: ignore[list-item]
+            grouper.group(["bad"])  # pyright: ignore[reportArgumentType]  # strings instead of records: exercises the element type check
 
 
 class TestNearDuplicateGrouperGrouping(unittest.TestCase):

@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import uproot  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("uproot not installed") from _e
+if importlib.util.find_spec("uproot") is None:
+    raise unittest.SkipTest("uproot not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -100,7 +99,7 @@ class TestRootFormatErrors(unittest.IsolatedAsyncioTestCase):
         async def _bad_iter():
             yield b"not a root file at all"
 
-        with self.assertRaises(Exception):  # noqa: B017
+        with self.assertRaises(OSError):
             record_iter = await fmt.read(_bad_iter())
             async for _ in record_iter:
                 pass

@@ -25,7 +25,7 @@ class GoldLabelTests(unittest.TestCase):
 
     def test_non_criterion_raises(self) -> None:
         with self.assertRaises(TypeError):
-            GoldLabel(prompt="q", response="r", criteria=["x"], expected_score=0.5)  # type: ignore[list-item]
+            GoldLabel(prompt="q", response="r", criteria=["x"], expected_score=0.5)  # pyright: ignore[reportArgumentType]  # list where criterion objects belong: exercises the TypeError guard
 
 
 class JudgeCalibrationTests(unittest.IsolatedAsyncioTestCase):
@@ -75,7 +75,7 @@ class JudgeCalibrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_non_judge_raises(self) -> None:
         with self.assertRaises(TypeError):
-            JudgeCalibration(judge=object())  # type: ignore[arg-type]
+            JudgeCalibration(judge=object())  # pyright: ignore[reportArgumentType]  # bare object() stands in for judge: constructor must reject
 
 
 if __name__ == "__main__":

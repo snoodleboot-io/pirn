@@ -83,7 +83,7 @@ class TestWorkingMemoryPipelineProcess(unittest.IsolatedAsyncioTestCase):
             await k.process(
                 new_message=AgentMessage(role="user", content="hi"),
                 session_id="s1",
-                store="bad",  # type: ignore[arg-type]
+                store="bad",  # pyright: ignore[reportArgumentType]  # string instead of memory store: constructor must reject it
                 max_size=5,
             )
 

@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import h5py  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("h5py not installed") from _e
-try:
-    import numpy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("numpy not installed") from _e
+if importlib.util.find_spec("h5py") is None:
+    raise unittest.SkipTest("h5py not installed")
+if importlib.util.find_spec("numpy") is None:
+    raise unittest.SkipTest("numpy not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -44,7 +41,7 @@ class TestHdf5FormatConstruction(unittest.TestCase):
 
     def test_non_string_dataset_path_rejected(self) -> None:
         with self.assertRaises(ValueError):
-            Hdf5Format(dataset_path=42)  # type: ignore[arg-type]
+            Hdf5Format(dataset_path=42)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
     def test_invalid_compression_value(self) -> None:
         with self.assertRaises(ValueError):
@@ -52,7 +49,7 @@ class TestHdf5FormatConstruction(unittest.TestCase):
 
     def test_invalid_compression_type(self) -> None:
         with self.assertRaises(TypeError):
-            Hdf5Format(compression=123)  # type: ignore[arg-type]
+            Hdf5Format(compression=123)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
     def test_valid_compression(self) -> None:
         fmt = Hdf5Format(compression="gzip")

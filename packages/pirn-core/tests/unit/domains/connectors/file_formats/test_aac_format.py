@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import struct
 import unittest
 from collections.abc import Mapping
@@ -9,10 +10,11 @@ from typing import Any
 
 import pytest
 
-try:
-    import pydub  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pydub not installed") from _e
+# pydub imports the stdlib audioop (removed in Python 3.13) or its pyaudioop backport.
+if importlib.util.find_spec("pydub") is None or (
+    importlib.util.find_spec("audioop") is None and importlib.util.find_spec("pyaudioop") is None
+):
+    raise unittest.SkipTest("pydub or its audioop dependency not installed")
 
 from pirn.connectors.file_formats.aac_format import AacFormat
 from pirn.connectors.file_formats.batch_file_format import (
@@ -96,7 +98,7 @@ class TestAacFormatErrors(unittest.IsolatedAsyncioTestCase):
 
         async def _no_records():
             return
-            yield  # pragma: no cover
+            yield  # pragma: no cover — unreachable; makes this an async generator
 
         with self.assertRaisesRegex(ValueError, "empty"):
             chunk_iter = await fmt.write(_no_records())

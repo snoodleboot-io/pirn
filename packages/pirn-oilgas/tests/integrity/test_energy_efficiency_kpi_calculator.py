@@ -22,8 +22,8 @@ _SERIES = ScadaPayload(
 class TestProcess(unittest.IsolatedAsyncioTestCase):
     def _make_knot(self) -> EnergyEfficiencyKpiCalculator:
         return EnergyEfficiencyKpiCalculator(
-            energy_consumption=None,  # type: ignore[arg-type]
-            production=None,  # type: ignore[arg-type]
+            energy_consumption=None,  # pyright: ignore[reportArgumentType]  # None on purpose: exercises the energy_consumption missing-input check
+            production=None,  # pyright: ignore[reportArgumentType]  # None on purpose: exercises the production missing-input check
             _config=KnotConfig(id="ek", validate_io=False),
         )
 

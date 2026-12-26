@@ -6,17 +6,14 @@ that mimics that method exercises the knot without requiring pylance.
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import pyarrow  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pyarrow not installed") from _e
+if importlib.util.find_spec("pyarrow") is None:
+    raise unittest.SkipTest("pyarrow not installed")
 
-try:
-    import lance  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("lance not installed") from _e
+if importlib.util.find_spec("lance") is None:
+    raise unittest.SkipTest("lance not installed")
 
 from typing import Any
 

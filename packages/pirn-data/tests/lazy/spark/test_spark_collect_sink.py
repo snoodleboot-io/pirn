@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 from typing import Any
 from unittest.mock import MagicMock
@@ -11,10 +12,8 @@ from pirn.core.knot_factory import KnotFactory
 
 from pirn_data.lazy.spark.spark_dataframe import SparkDataFrame
 
-try:
-    import pyspark.sql  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pyspark not installed") from _e
+if importlib.util.find_spec("pyspark") is None:
+    raise unittest.SkipTest("pyspark not installed")
 
 from pirn.nodes.source import Source
 from pirn.tapestry import Tapestry
@@ -99,7 +98,7 @@ class TestValidation(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_non_int_max_rows(self) -> None:
         k = await self._make_knot()
         with self.assertRaises(TypeError):
-            await k.process(frame=_mock_sdf([{"id": 1}]), max_rows="100")  # type: ignore[arg-type]
+            await k.process(frame=_mock_sdf([{"id": 1}]), max_rows="100")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the max_rows type guard
 
     async def test_rejects_zero_max_rows(self) -> None:
         k = await self._make_knot()

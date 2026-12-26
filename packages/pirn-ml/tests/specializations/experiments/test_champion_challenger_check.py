@@ -27,7 +27,7 @@ class TestConstruction(unittest.TestCase):
         with self.assertRaises(TypeError):
             with Tapestry():
                 ChampionChallengerCheck(
-                    champion="bad",  # type: ignore[arg-type]
+                    champion="bad",  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the champion model type guard
                     challenger=_KnotStub(_config=KnotConfig(id="c")),
                     split=_KnotStub(_config=KnotConfig(id="s")),
                     primary_metric="accuracy",
@@ -61,8 +61,8 @@ class TestProcessValidation(unittest.IsolatedAsyncioTestCase):
         knot = self._make_knot()
         with self.assertRaises(ValueError):
             await knot.process(
-                champion=object(),  # type: ignore[arg-type]
-                challenger=object(),  # type: ignore[arg-type]
-                split=object(),  # type: ignore[arg-type]
+                champion=object(),  # pyright: ignore[reportArgumentType]  # object() on purpose: exercises the champion model type guard
+                challenger=object(),  # pyright: ignore[reportArgumentType]  # object() on purpose: exercises the challenger model type guard
+                split=object(),  # pyright: ignore[reportArgumentType]  # object() on purpose: exercises the split type guard
                 primary_metric="",
             )

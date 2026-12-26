@@ -118,7 +118,7 @@ class _StandaloneTests(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, "failed validation"):
             StringFilter(
                 items=p,
-                pattern=123,  # type: ignore[arg-type]
+                pattern=123,
                 _config=KnotConfig(id="bad"),
             )
 
@@ -166,7 +166,7 @@ class KnotImmutabilityTests(unittest.TestCase):
         q = Parameter("y", int, _config=KnotConfig(id="y"))
         a = Add(a=p, b=q, _config=KnotConfig(id="a"))
         with self.assertRaisesRegex(AttributeError, "immutable"):
-            a.some_new_attr = 123  # type: ignore[attr-defined]
+            a.some_new_attr = 123
 
 
 class TapestryRegistrationTests(unittest.TestCase):

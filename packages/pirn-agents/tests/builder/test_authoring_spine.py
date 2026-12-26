@@ -135,11 +135,11 @@ class TestSpecValidation(unittest.TestCase):
 
     def test_from_spec_requires_a_spec(self) -> None:
         with self.assertRaisesRegex(TypeError, "must be an AgentSpec"):
-            AgentBuilder.from_spec({"pattern": "react"}, references=AgentReferences())  # type: ignore[arg-type]
+            AgentBuilder.from_spec({"pattern": "react"}, references=AgentReferences())  # pyright: ignore[reportArgumentType]  # dict instead of AgentSpec: from_spec must reject
 
     def test_from_spec_requires_a_references_table(self) -> None:
         with self.assertRaisesRegex(TypeError, "must be an AgentReferences"):
-            AgentBuilder.from_spec(AgentSpec(pattern="react"), references={})  # type: ignore[arg-type]
+            AgentBuilder.from_spec(AgentSpec(pattern="react"), references={})  # pyright: ignore[reportArgumentType]  # dict instead of AgentReferences: from_spec must reject
 
 
 class TestConfigDrivenAgentRuns(unittest.IsolatedAsyncioTestCase):

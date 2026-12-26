@@ -95,7 +95,7 @@ class TestConstitutionalFilterProcess(unittest.IsolatedAsyncioTestCase):
                 ConstitutionalFilter(
                     response=r,
                     principles=("safe",),
-                    llm="bad",  # type: ignore[arg-type]
+                    llm="bad",  # pyright: ignore[reportArgumentType]  # string instead of LLM provider: constructor must reject
                     _config=KnotConfig(id="cf"),
                 )
 

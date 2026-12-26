@@ -77,7 +77,7 @@ class TestSemanticMemoryPipelineProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(TypeError):
             await k.process(
                 messages=ConversationPayload(),
-                llm="bad",  # type: ignore[arg-type]
+                llm="bad",  # pyright: ignore[reportArgumentType]  # string instead of LLM provider: constructor must reject
                 store=store,
             )
 

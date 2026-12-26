@@ -20,7 +20,7 @@ _LAS = LASPayload(
 class TestProcess(unittest.IsolatedAsyncioTestCase):
     def _make_knot(self) -> LasCurveValidator:
         return LasCurveValidator(
-            payload=None,  # type: ignore[arg-type]
+            payload=None,  # pyright: ignore[reportArgumentType]  # None on purpose: exercises the payload missing-input check
             required_curves=("GR",),
             _config=KnotConfig(id="v", validate_io=False),
         )

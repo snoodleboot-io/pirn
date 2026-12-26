@@ -245,7 +245,7 @@ by name; then that specialist's `process(task=task)` is called.
 
 For a *dynamic* dispatcher that can change routing mid-run, implement a
 custom `Knot` that calls `Tapestry.current_store().register(next_specialist)` —
-see `examples/llm_agent/agent_loop.py` for this pattern.
+see `examples/llm_agent/agent_loop/` for this pattern.
 
 ---
 

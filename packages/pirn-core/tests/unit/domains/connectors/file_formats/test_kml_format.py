@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import simplekml  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("simplekml not installed") from _e
-try:
-    import lxml  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("lxml not installed") from _e
+if importlib.util.find_spec("simplekml") is None:
+    raise unittest.SkipTest("simplekml not installed")
+if importlib.util.find_spec("lxml") is None:
+    raise unittest.SkipTest("lxml not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,

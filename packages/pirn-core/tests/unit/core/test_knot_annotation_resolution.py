@@ -23,14 +23,14 @@ from pirn.exceptions.unresolved_annotation_error import UnresolvedAnnotationErro
 class _UnresolvableHint(Knot):
     """Its ``process()`` names a type that exists in no namespace it can reach."""
 
-    async def process(self, value: NoSuchTypeAnywhere, **_: Any) -> int:  # noqa: F821
+    async def process(self, value: NoSuchTypeAnywhere, **_: Any) -> int:  # noqa: F821 — deliberately unresolvable annotation under test
         return 1
 
 
 class _CoercibleUnresolvable(Knot):
     """Its ``Knot | T`` hint names an unreachable type, so coercion cannot be read."""
 
-    async def process(self, value: Knot | NoSuchTypeAnywhere, **_: Any) -> int:  # noqa: F821
+    async def process(self, value: Knot | NoSuchTypeAnywhere, **_: Any) -> int:  # noqa: F821 — deliberately unresolvable annotation under test
         return 1
 
 

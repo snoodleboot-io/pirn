@@ -47,7 +47,7 @@ class FakeAmplitudeClient:
 from pirn.connectors.saas.amplitude_client import AmplitudeClient
 
 _fake_amplitude = types.ModuleType("amplitude")
-_fake_amplitude.BaseEvent = FakeBaseEvent  # type: ignore[attr-defined]
+_fake_amplitude.BaseEvent = FakeBaseEvent  # pyright: ignore[reportAttributeAccessIssue]  # fake module gets a stub class
 
 
 def setUpModule() -> None:

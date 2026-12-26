@@ -52,7 +52,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
             await k.process(
                 split=self._make_split(),
                 columns=["hour"],
-                periods=[24.0],  # type: ignore[list-item]
+                periods=[24.0],  # pyright: ignore[reportArgumentType]  # float periods on purpose: exercises the integer period guard
             )
 
     async def test_appends_sin_cos_features(self) -> None:

@@ -58,7 +58,7 @@ class TestOptionalDecoratorForm(unittest.TestCase):
 
     def test_non_knot_class_produces_stub(self) -> None:
         with Tapestry():
-            opt = Optional(int, _config=KnotConfig(id="opt"))  # type: ignore[arg-type]
+            opt = Optional(int, _config=KnotConfig(id="opt"))  # pyright: ignore[reportArgumentType]  # non-knot class on purpose: exercises the stub path
         assert isinstance(opt, Optional)
 
 

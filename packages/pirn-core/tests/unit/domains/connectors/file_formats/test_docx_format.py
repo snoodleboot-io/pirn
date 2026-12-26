@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import docx  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("docx not installed") from _e
+if importlib.util.find_spec("docx") is None:
+    raise unittest.SkipTest("docx not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -29,7 +28,7 @@ class TestDocxFormatConstruction(unittest.TestCase):
 
     def test_non_string_paragraph_separator(self) -> None:
         with self.assertRaises(TypeError):
-            DocxFormat(paragraph_separator=42)  # type: ignore[arg-type]
+            DocxFormat(paragraph_separator=42)  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
 
 class TestDocxFormatBasics(unittest.TestCase):

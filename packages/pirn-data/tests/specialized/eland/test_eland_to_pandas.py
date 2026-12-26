@@ -7,17 +7,14 @@ offline.
 
 from __future__ import annotations
 
+import importlib.util
 import unittest.mock
 
-try:
-    import pandas  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pandas not installed") from _e
+if importlib.util.find_spec("pandas") is None:
+    raise unittest.SkipTest("pandas not installed")
 
-try:
-    import eland  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("eland not installed") from _e
+if importlib.util.find_spec("eland") is None:
+    raise unittest.SkipTest("eland not installed")
 
 from typing import Any
 

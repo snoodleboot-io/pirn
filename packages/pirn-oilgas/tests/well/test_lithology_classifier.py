@@ -20,7 +20,7 @@ _LAS = LASPayload(
 class TestProcess(unittest.IsolatedAsyncioTestCase):
     def _make_knot(self) -> LithologyClassifier:
         return LithologyClassifier(
-            payload=None,  # type: ignore[arg-type]
+            payload=None,  # pyright: ignore[reportArgumentType]  # None on purpose: exercises the payload missing-input check
             method="rule_based",
             _config=KnotConfig(id="lc", validate_io=False),
         )

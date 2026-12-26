@@ -20,7 +20,7 @@ _SERIES = ScadaPayload(
 class TestProcess(unittest.IsolatedAsyncioTestCase):
     def _make_knot(self) -> WaterInjectionTracker:
         return WaterInjectionTracker(
-            injection_rate=None,  # type: ignore[arg-type]
+            injection_rate=None,  # pyright: ignore[reportArgumentType]  # None on purpose: exercises the injection_rate missing-input check
             _config=KnotConfig(id="wi", validate_io=False),
         )
 

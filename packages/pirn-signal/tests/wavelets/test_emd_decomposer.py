@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import scipy  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("scipy not installed") from _e
+if importlib.util.find_spec("scipy") is None:
+    raise unittest.SkipTest("scipy not installed")
 
-try:
-    import PyEMD  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("PyEMD not installed") from _e
+if importlib.util.find_spec("PyEMD") is None:
+    raise unittest.SkipTest("PyEMD not installed")
 
 import numpy as np
 from pirn.core.knot_config import KnotConfig
@@ -47,7 +44,7 @@ class TestValidation(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_non_positive_max_imf_count(self) -> None:
         k = self._make_bare_knot()
         with self.assertRaises((TypeError, ValueError)):
-            await k.process(signal=None, max_imf_count=0)  # type: ignore[arg-type]
+            await k.process(signal=None, max_imf_count=0)  # pyright: ignore[reportArgumentType]  # zero value on purpose: exercises the positive-value check
 
 
 class TestProcess(unittest.IsolatedAsyncioTestCase):

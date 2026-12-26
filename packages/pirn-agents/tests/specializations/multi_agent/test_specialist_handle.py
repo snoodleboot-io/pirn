@@ -75,7 +75,7 @@ class TestSpecialistInvocationError(unittest.TestCase):
 
     def test_a_non_sub_tapestry_is_refused(self) -> None:
         with self.assertRaises(TypeError):
-            SpecialistHandle(object())  # type: ignore[arg-type]
+            SpecialistHandle(object())  # pyright: ignore[reportArgumentType]  # bare object() instead of a specialist: constructor must reject
 
 
 class TestSpecialistRegistryByName(unittest.TestCase):

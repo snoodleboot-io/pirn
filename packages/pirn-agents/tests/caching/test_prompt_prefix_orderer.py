@@ -24,11 +24,11 @@ def _segments(user_text: str) -> list[PromptSegment]:
 class TestValidation:
     def test_bad_separator_rejected(self) -> None:
         with pytest.raises(TypeError, match="separator"):
-            PromptPrefixOrderer(separator=123)  # type: ignore[arg-type]
+            PromptPrefixOrderer(separator=123)  # pyright: ignore[reportArgumentType]  # int instead of separator string: exercises the type check
 
     def test_non_segment_rejected(self) -> None:
         with pytest.raises(TypeError, match="PromptSegment"):
-            PromptPrefixOrderer().order(["nope"])  # type: ignore[list-item]
+            PromptPrefixOrderer().order(["nope"])  # pyright: ignore[reportArgumentType]  # strings instead of prompt parts: exercises the element type check
 
 
 class TestOrdering:

@@ -28,7 +28,7 @@ from tests.batch.batch_doubles import StubAgent
 
 
 async def _drain(runner: MapAgent, inputs: object) -> list:
-    return [result async for result in runner.run(inputs)]  # type: ignore[arg-type]
+    return [result async for result in runner.run(inputs)]  # pyright: ignore[reportArgumentType]  # object-typed helper input: run() type check is under test
 
 
 async def test_completed_items_get_an_ok_lineage_row() -> None:

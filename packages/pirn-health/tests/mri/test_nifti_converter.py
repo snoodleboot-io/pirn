@@ -33,7 +33,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_non_payload(self) -> None:
         knot = self._make_knot()
         with self.assertRaisesRegex(TypeError, "DICOMPayload"):
-            await knot.process(payload="x", output_nifti_path="out")  # type: ignore[arg-type]
+            await knot.process(payload="x", output_nifti_path="out")  # pyright: ignore[reportArgumentType]  # wrong payload type on purpose: decoder must reject it
 
     async def test_rejects_empty_path(self) -> None:
         knot = self._make_knot()

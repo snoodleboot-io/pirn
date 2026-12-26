@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 from unittest.mock import MagicMock
 
@@ -9,10 +10,8 @@ from pirn.core.knot_config import KnotConfig
 
 from pirn_data.lazy.spark.spark_dataframe import SparkDataFrame
 
-try:
-    import pyspark.sql  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pyspark not installed") from _e
+if importlib.util.find_spec("pyspark") is None:
+    raise unittest.SkipTest("pyspark not installed")
 
 from pirn_data.lazy.spark.spark_source import SparkSource
 

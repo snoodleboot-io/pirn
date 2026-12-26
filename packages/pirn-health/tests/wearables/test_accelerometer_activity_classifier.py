@@ -37,7 +37,7 @@ class TestConstruction(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TypeError, "accel_data"):
             await AccelerometerActivityClassifier.process(
                 inst,
-                accel_data="not-a-dict",  # type: ignore[arg-type]
+                accel_data="not-a-dict",  # pyright: ignore[reportArgumentType]  # wrong type on purpose: exercises the mapping type check
                 sample_rate_hz=50.0,
                 window_sec=5.0,
             )

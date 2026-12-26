@@ -64,7 +64,7 @@ class ParseJudgeScoreTests(unittest.TestCase):
 
     def test_non_str_raises(self) -> None:
         with self.assertRaises(TypeError):
-            JudgeScoreParser().parse(1)  # type: ignore[arg-type]
+            JudgeScoreParser().parse(1)  # pyright: ignore[reportArgumentType]  # int instead of text: parser must reject non-string input
 
 
 class ParsePairwiseChoiceTests(unittest.TestCase):
@@ -110,7 +110,7 @@ class ParsePairwiseChoiceTests(unittest.TestCase):
 
     def test_non_str_raises(self) -> None:
         with self.assertRaises(TypeError):
-            PairwiseChoiceParser().parse(1)  # type: ignore[arg-type]
+            PairwiseChoiceParser().parse(1)  # pyright: ignore[reportArgumentType]  # int instead of text: parser must reject non-string input
 
 
 if __name__ == "__main__":

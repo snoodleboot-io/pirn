@@ -24,7 +24,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_non_payload(self) -> None:
         knot = self._make_knot()
         with self.assertRaisesRegex(TypeError, "EegObjectStoreDisassembler.*HealthSignalPayload"):
-            await knot.process(payload="not-a-payload")  # type: ignore[arg-type]
+            await knot.process(payload="not-a-payload")  # pyright: ignore[reportArgumentType]  # wrong payload type on purpose: decoder must reject it
 
     async def test_serialises_to_npy_bytes(self) -> None:
         knot = self._make_knot()

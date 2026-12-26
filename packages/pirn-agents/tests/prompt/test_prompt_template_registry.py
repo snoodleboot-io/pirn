@@ -53,7 +53,7 @@ class TestRegister(unittest.TestCase):
     def test_register_rejects_non_template(self) -> None:
         reg = PromptTemplateRegistry()
         with self.assertRaisesRegex(TypeError, "PromptTemplate"):
-            reg.register("nope")  # type: ignore[arg-type]
+            reg.register("nope")  # pyright: ignore[reportArgumentType]  # string instead of template: register must reject
 
 
 class TestLookupMisses(unittest.TestCase):

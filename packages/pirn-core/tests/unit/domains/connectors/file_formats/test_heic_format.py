@@ -7,16 +7,13 @@ expected raw length.
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
-try:
-    import PIL  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("PIL not installed") from _e
-try:
-    import pillow_heif  # noqa: F401
-except ImportError as _e:
-    raise unittest.SkipTest("pillow_heif not installed") from _e
+if importlib.util.find_spec("PIL") is None:
+    raise unittest.SkipTest("PIL not installed")
+if importlib.util.find_spec("pillow_heif") is None:
+    raise unittest.SkipTest("pillow_heif not installed")
 
 from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
@@ -58,7 +55,7 @@ class TestHeicFormatConstruction(unittest.TestCase):
 
     def test_quality_wrong_type(self) -> None:
         with self.assertRaises(TypeError):
-            HeicFormat(quality="high")  # type: ignore[arg-type]
+            HeicFormat(quality="high")  # pyright: ignore[reportArgumentType]  # wrong type on purpose: constructor must reject it
 
 
 class TestHeicFormatBasics(unittest.TestCase):

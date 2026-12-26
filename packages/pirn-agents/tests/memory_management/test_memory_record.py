@@ -18,7 +18,7 @@ class TestMemoryRecordValidation(unittest.TestCase):
         with self.assertRaises(ValueError):
             MemoryRecord(
                 id="r1",
-                kind="working",  # type: ignore[arg-type]
+                kind="working",  # pyright: ignore[reportArgumentType]  # unknown kind on purpose: exercises the invalid-kind check
                 content="c",
                 provenance=make_provenance(),
                 created_at=datetime(2026, 1, 1, tzinfo=UTC),
@@ -34,7 +34,7 @@ class TestMemoryRecordValidation(unittest.TestCase):
                 id="r1",
                 kind="episodic",
                 content="c",
-                provenance="bad",  # type: ignore[arg-type]
+                provenance="bad",  # pyright: ignore[reportArgumentType]  # string instead of provenance: exercises the TypeError guard
                 created_at=datetime(2026, 1, 1, tzinfo=UTC),
             )
 
