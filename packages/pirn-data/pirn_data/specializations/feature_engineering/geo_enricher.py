@@ -12,7 +12,8 @@ Algorithm:
        (must supply lat/lon pair or ip column).
     3. Build and execute a LEFT JOIN query from ``source_table`` to
        ``lookup_table``.
-    4. Insert enriched rows into ``target_table``.
+    4. Insert all enriched rows into ``target_table`` with one ``execute_many``
+       inside one transaction.
     5. Return a summary dict with ``succeeded``, ``target_table``, and
        ``rows_enriched``.
 
@@ -130,10 +131,9 @@ class GeoEnricher(Knot):
         col_count = len(rows[0])
         placeholders = ", ".join(["?"] * col_count)
         insert_sql = f"INSERT INTO {target_table} VALUES ({placeholders})"
-        rows_enriched = 0
-        for row in rows:
-            await pool.execute(insert_sql, tuple(row))
-            rows_enriched += 1
+        async with pool.transaction() as transaction:
+            await transaction.execute_many(insert_sql, [tuple(row) for row in rows])
+        rows_enriched = len(rows)
         return {
             "succeeded": True,
             "target_table": target_table,

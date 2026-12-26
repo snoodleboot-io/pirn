@@ -12,7 +12,8 @@ Algorithm:
        column_map, and identifier safety for all column names.
     3. Fetch all rows from the source via ``source_pool.fetch_all``.
     4. For each row, rename columns per ``column_map``, append the current
-       UTC timestamp as ``loaded_at_column``, and INSERT into ``target_table``.
+       UTC timestamp as ``loaded_at_column``, then INSERT all rows into
+       ``target_table`` with one ``execute_many`` inside one transaction.
     5. Return a summary dict with ``succeeded``, ``target_table``, and
        ``rows_written``.
 
@@ -110,12 +111,14 @@ class StagingModelKnot(Knot):
         insert_sql = StagingModelKnot._insert_query(target_table, target_columns)
         source_rows = await source_pool.fetch_all(source_query)
         loaded_at = datetime.now(UTC).isoformat()
-        rows_written = 0
+        staged: list[tuple[Any, ...]] = []
         for row in source_rows:
             row_dict = dict(zip(source_columns, row, strict=False))
-            values = (*tuple(row_dict[c] for c in source_columns), loaded_at)
-            await target_pool.execute(insert_sql, values)
-            rows_written += 1
+            staged.append((*tuple(row_dict[c] for c in source_columns), loaded_at))
+        if staged:
+            async with target_pool.transaction() as transaction:
+                await transaction.execute_many(insert_sql, staged)
+        rows_written = len(staged)
         return {
             "succeeded": True,
             "target_table": target_table,
