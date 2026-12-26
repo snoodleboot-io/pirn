@@ -217,3 +217,74 @@ async def test_the_first_failure_cancels_the_elements_still_running() -> None:
     # otherwise for as long as it existed.
     assert sorted(_FailsOneElementForever._cancelled) == [1, 2, 3]
     assert _FailsOneElementForever._completed == []
+
+
+class _CountsLiveElementTasks(Knot):
+    """Records the most element tasks of any fan-out alive at once."""
+
+    _peak_tasks: ClassVar[int] = 0
+
+    async def process(self, value: int, **_: Any) -> int:
+        alive = sum(
+            1
+            for task in asyncio.all_tasks()
+            if getattr(task.get_coro(), "__qualname__", "").endswith("_fan_out_element")
+        )
+        type(self)._peak_tasks = max(type(self)._peak_tasks, alive)
+        await asyncio.sleep(0)
+        return value * 2
+
+    @classmethod
+    def reset(cls) -> None:
+        cls._peak_tasks = 0
+
+
+class _RecordsAttemptOrder(Knot):
+    """Records the order element attempts start in; element 1 fails its first attempt."""
+
+    _order: ClassVar[list[int]] = []
+
+    async def process(self, value: int, **_: Any) -> int:
+        type(self)._order.append(value)
+        await asyncio.sleep(0)
+        if value == 1 and type(self)._order.count(1) == 1:
+            raise RuntimeError("transient on 1")
+        return value
+
+    @classmethod
+    def reset(cls) -> None:
+        cls._order = []
+
+
+async def test_a_bounded_fan_out_only_creates_tasks_for_elements_that_can_run() -> None:
+    # PIR-904: every element's kwargs and task used to be created up front and
+    # parked on a semaphore, so 200 elements under a cap of 3 held 200 tasks.
+    _CountsLiveElementTasks.reset()
+    values = list(range(200))
+    with Tapestry() as t:
+        source = Parameter("xs", list[int], default=values, _config=KnotConfig(id="xs"))
+        _CountsLiveElementTasks(value=Map(source), _config=KnotConfig(id="fan"))
+
+    result = await t.run(RunRequest(concurrency=ConcurrencyLimits(max_in_flight=3)))
+
+    assert result.succeeded
+    assert result.outputs["fan"] == [v * 2 for v in values]
+    assert 1 <= _CountsLiveElementTasks._peak_tasks <= 3
+
+
+async def test_a_retry_waits_behind_every_element_not_yet_started() -> None:
+    _RecordsAttemptOrder.reset()
+    with Tapestry() as t:
+        source = Parameter("xs", list[int], default=[1, 2, 3], _config=KnotConfig(id="xs"))
+        _RecordsAttemptOrder(
+            value=Map(source),
+            _config=KnotConfig(
+                id="fan", retry=KnotRetryPolicy(max_attempts=2, base_delay=0.0, jitter=False)
+            ),
+        )
+
+    result = await t.run(RunRequest(concurrency=ConcurrencyLimits(max_in_flight=1)))
+
+    assert result.succeeded
+    assert result.outputs["fan"] == [1, 2, 3]
+    assert _RecordsAttemptOrder._order == [1, 2, 3, 1]
