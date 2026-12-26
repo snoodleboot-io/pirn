@@ -19,21 +19,38 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
     def _make_knot(self) -> LesionSegmenter:
         return LesionSegmenter(
             nifti_path="in.nii.gz",
-            model_name="nnunet",
+            dataset="Dataset004_Hippocampus",
+            configuration="3d_fullres",
             output_segmentation_path="seg.nii.gz",
             _config=_CFG,
         )
 
+    async def test_rejects_empty_dataset_and_configuration(self) -> None:
+        knot = self._make_knot()
+        for dataset, configuration in (("", "3d_fullres"), ("Dataset004_Hippocampus", "")):
+            with self.assertRaisesRegex(ValueError, "non-empty"):
+                await knot.process(
+                    nifti_path="in.nii.gz",
+                    dataset=dataset,
+                    configuration=configuration,
+                    output_segmentation_path="out.nii.gz",
+                )
+
     async def test_rejects_empty(self) -> None:
         knot = self._make_knot()
         with self.assertRaisesRegex(ValueError, "non-empty"):
-            await knot.process(nifti_path="", model_name="m", output_segmentation_path="out")
+            await knot.process(
+                nifti_path="", dataset="d", configuration="c", output_segmentation_path="out"
+            )
 
     async def test_rejects_uncompressed_input(self) -> None:
         knot = self._make_knot()
         with self.assertRaisesRegex(ValueError, r"\.nii\.gz"):
             await knot.process(
-                nifti_path="in.nii", model_name="m", output_segmentation_path="out.nii.gz"
+                nifti_path="in.nii",
+                dataset="d",
+                configuration="c",
+                output_segmentation_path="out.nii.gz",
             )
 
     async def test_stages_input_folder_and_collects_output(self) -> None:
@@ -55,17 +72,20 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
             with patch.object(LesionSegmenter, "_run_subprocess", staticmethod(fake_run)):
                 out = await knot.process(
                     nifti_path=str(source),
-                    model_name="3d_fullres",
+                    dataset="Dataset004_Hippocampus",
+                    configuration="3d_fullres",
                     output_segmentation_path=str(target),
                 )
             assert out == str(target)
             assert target.read_bytes() == b"mask"
         cmd = seen["cmd"]
-        assert [cmd[0], cmd[1], cmd[3], cmd[5], cmd[6]] == [
-            "nnUNet_predict",
+        assert [cmd[0], cmd[1], cmd[3], *cmd[5:]] == [
+            "nnUNetv2_predict",
             "-i",
             "-o",
-            "-m",
+            "-d",
+            "Dataset004_Hippocampus",
+            "-c",
             "3d_fullres",
         ]
         assert seen["inputs"] == ["case_0000.nii.gz"]
@@ -84,6 +104,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(RuntimeError, "wrote no case.nii.gz"):
                     await knot.process(
                         nifti_path=str(source),
-                        model_name="m",
+                        dataset="d",
+                        configuration="c",
                         output_segmentation_path=str(Path(tmp) / "seg.nii.gz"),
                     )

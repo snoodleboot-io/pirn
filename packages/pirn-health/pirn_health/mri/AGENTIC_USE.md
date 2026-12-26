@@ -72,7 +72,8 @@ with Tapestry() as t:
     )
     LesionSegmenter(
         nifti_path=registered,
-        model_name="lesion_flair",
+        dataset="Dataset501_Lesions",
+        configuration="3d_fullres",
         output_segmentation_path="work/sub-01_lesions.nii.gz",
         _config=KnotConfig(id="lesion_seg"),
     )
@@ -91,7 +92,7 @@ lesion_mask_path = result.outputs["lesion_seg"]
 
 ## Constraints and gotchas
 
-- Binary dependencies by knot: `AtlasAligner` requires ANTs (`antsRegistrationSyNQuick.sh`); `CorticalThicknessEstimator` requires FreeSurfer (`recon-all`); `LesionSegmenter` requires nnU-Net (`nnUNet_predict`).
+- Binary dependencies by knot: `AtlasAligner` requires ANTs (`antsRegistrationSyNQuick.sh`); `CorticalThicknessEstimator` requires FreeSurfer (`recon-all`); `LesionSegmenter` requires nnU-Net v2 (`nnUNetv2_predict`) and a trained model under `nnUNet_results`.
 - `NiftiFormat` writes to a temp file internally — ensure the temp directory is writable and has space for the volumes being processed (up to several GB for high-res T1w or DWI).
 - `recon-all` takes many hours per subject. Run `CorticalThicknessEstimator` on a dedicated worker and set `KnotConfig(timeout=...)` accordingly.
 - `MRIQualityController` raises `NotImplementedError` when `mri_data` carries no `voxel_data`; it does not load images from `nifti_path` itself.
