@@ -32,6 +32,7 @@ import asyncio
 from typing import Any
 
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
@@ -108,21 +109,16 @@ class SSADecomposer(Knot):
     def _ssa(signal_array: np.ndarray, window_length: int, source_count: int) -> np.ndarray:
         signal_length = len(signal_array)
         column_count = signal_length - window_length + 1
-        trajectory = np.array(
-            [signal_array[col_idx : col_idx + window_length] for col_idx in range(column_count)]
-        ).T
+        trajectory = sliding_window_view(signal_array, window_length)[:column_count].T
         sv_u, sv_s, sv_vt = np.linalg.svd(trajectory, full_matrices=False)
         count = min(source_count, len(sv_s))
+        # Averaging the rank-1 matrix s * u v^T along its anti-diagonals is a convolution:
+        # the anti-diagonal sums of an outer product are np.convolve(u, v).
+        antidiag_counts = np.convolve(np.ones(window_length), np.ones(column_count))
         components = np.zeros((count, signal_length))
         for component_idx in range(count):
-            rank1 = sv_s[component_idx] * np.outer(sv_u[:, component_idx], sv_vt[component_idx])
-            reconstructed = np.zeros(signal_length)
-            antidiag_counts = np.zeros(signal_length)
-            for col in range(column_count):
-                for row in range(window_length):
-                    reconstructed[row + col] += rank1[row, col]
-                    antidiag_counts[row + col] += 1
-            components[component_idx] = reconstructed / antidiag_counts
+            antidiag_sums = np.convolve(sv_u[:, component_idx], sv_vt[component_idx])
+            components[component_idx] = sv_s[component_idx] * antidiag_sums / antidiag_counts
         return components
 
     @staticmethod
