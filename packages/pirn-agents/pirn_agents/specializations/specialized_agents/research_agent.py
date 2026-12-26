@@ -39,6 +39,7 @@ from pirn_agents.specializations.react.react_loop import ReActLoop
 from pirn_agents.tools.agent_as_tool_mixin import AgentAsToolMixin
 from pirn_agents.tools.tool_factory import ToolFactory
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 
 class ResearchAgent(AgentAsToolMixin, AgentPipeline):
@@ -107,14 +108,16 @@ class ResearchAgent(AgentAsToolMixin, AgentPipeline):
             raise ValueError(
                 f"ResearchAgent: max_searches must be a positive int, got {max_searches!r}"
             )
-        seed_messages = (
-            AgentMessage(
-                role="system",
-                content=type(self)._system_prompt.render(
-                    {"tool_name": search_tool.name},
+        seed_messages = ConversationPayload(
+            (
+                AgentMessage(
+                    role="system",
+                    content=type(self)._system_prompt.render(
+                        {"tool_name": search_tool.name},
+                    ),
                 ),
-            ),
-            AgentMessage(role="user", content=f"Research topic: {topic}"),
+                AgentMessage(role="user", content=f"Research topic: {topic}"),
+            )
         )
         return ReActLoop(
             messages=seed_messages,

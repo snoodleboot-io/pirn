@@ -15,6 +15,7 @@ from pirn_agents.memory.patterns.episodic_memory_pipeline import (
 )
 from pirn_agents.memory.stores.memory_store import MemoryStore
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 
 class RecordingMemoryStore(MemoryStore):
@@ -42,7 +43,7 @@ class RecordingMemoryStore(MemoryStore):
 def _make_knot(store: RecordingMemoryStore) -> EpisodicMemoryPipeline:
     with Tapestry():
         return EpisodicMemoryPipeline(
-            messages=(),
+            messages=ConversationPayload(),
             session_id="s0",
             store=store,
             _config=KnotConfig(id="ep"),
@@ -54,9 +55,11 @@ class TestEpisodicMemoryPipelineProcess(unittest.IsolatedAsyncioTestCase):
         store = RecordingMemoryStore()
         with Tapestry() as t:
             EpisodicMemoryPipeline(
-                messages=(
-                    AgentMessage(role="user", content="hello"),
-                    AgentMessage(role="assistant", content="hi back"),
+                messages=ConversationPayload(
+                    (
+                        AgentMessage(role="user", content="hello"),
+                        AgentMessage(role="assistant", content="hi back"),
+                    )
                 ),
                 session_id="conv-42",
                 store=store,
@@ -76,10 +79,10 @@ class TestEpisodicMemoryPipelineProcess(unittest.IsolatedAsyncioTestCase):
         store = RecordingMemoryStore()
         k = _make_knot(store)
         with self.assertRaises(TypeError):
-            await k.process(messages=(), session_id="s1", store="bad")  # type: ignore[arg-type]
+            await k.process(messages=ConversationPayload(), session_id="s1", store="bad")  # type: ignore[arg-type]
 
     async def test_rejects_empty_session_id(self) -> None:
         store = RecordingMemoryStore()
         k = _make_knot(store)
         with self.assertRaises(ValueError):
-            await k.process(messages=(), session_id="", store=store)
+            await k.process(messages=ConversationPayload(), session_id="", store=store)

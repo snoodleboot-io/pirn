@@ -15,6 +15,7 @@ from pirn_agents.memory.patterns.semantic_memory_pipeline import (
 )
 from pirn_agents.memory.stores.memory_store import MemoryStore
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 from tests.specializations.conftest import StubLLMProvider
 
 
@@ -41,7 +42,7 @@ class RecordingMemoryStore(MemoryStore):
 def _make_knot(store: RecordingMemoryStore, llm: StubLLMProvider) -> SemanticMemoryPipeline:
     with Tapestry():
         return SemanticMemoryPipeline(
-            messages=(),
+            messages=ConversationPayload(),
             llm=llm,
             store=store,
             _config=KnotConfig(id="sem"),
@@ -54,7 +55,9 @@ class TestSemanticMemoryPipelineProcess(unittest.IsolatedAsyncioTestCase):
         llm = StubLLMProvider(["- water freezes at 0C\n- water boils at 100C\n- ice floats"])
         with Tapestry() as t:
             SemanticMemoryPipeline(
-                messages=(AgentMessage(role="user", content="give physics facts"),),
+                messages=ConversationPayload(
+                    (AgentMessage(role="user", content="give physics facts"),)
+                ),
                 llm=llm,
                 store=store,
                 _config=KnotConfig(id="sem"),
@@ -73,7 +76,7 @@ class TestSemanticMemoryPipelineProcess(unittest.IsolatedAsyncioTestCase):
         k = _make_knot(store, StubLLMProvider([]))
         with self.assertRaises(TypeError):
             await k.process(
-                messages=(),
+                messages=ConversationPayload(),
                 llm="bad",  # type: ignore[arg-type]
                 store=store,
             )
@@ -83,7 +86,7 @@ class TestSemanticMemoryPipelineProcess(unittest.IsolatedAsyncioTestCase):
         k = _make_knot(store, StubLLMProvider([]))
         with self.assertRaises(ValueError):
             await k.process(
-                messages=(),
+                messages=ConversationPayload(),
                 llm=StubLLMProvider([]),
                 store=store,
                 fact_extraction_prompt="",

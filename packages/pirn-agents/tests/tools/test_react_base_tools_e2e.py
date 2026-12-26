@@ -17,6 +17,7 @@ from pirn_agents.specializations.react.react_loop import ReActLoop
 from pirn_agents.tools.bundles import Bundles
 from pirn_agents.types.messaging.agent_message import AgentMessage
 from pirn_agents.types.messaging.agent_response import AgentResponse
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 from tests.conftest import StubLLMProvider, StubMemoryStore
 
 
@@ -43,7 +44,7 @@ async def test_react_loop_solves_task_with_three_base_tools() -> None:
 
     with Tapestry() as tapestry:
         ReActLoop(
-            messages=(AgentMessage(role="user", content="Solve the task."),),
+            messages=ConversationPayload((AgentMessage(role="user", content="Solve the task."),)),
             llm=llm,
             tools=tuple(toolset),
             max_iterations=6,

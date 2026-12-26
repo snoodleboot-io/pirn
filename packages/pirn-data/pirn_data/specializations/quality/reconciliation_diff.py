@@ -14,7 +14,7 @@ Algorithm:
     2. Validate all inputs: pool types, non-empty strings, identifier safety,
        and column disjointness.
     3. Fetch all rows from source and target.
-    4. Build hash index for each side: key → MD5(values).
+    4. Build hash index for each side: key → ``RowHasher.hash(values)``.
     5. Classify each key as added / removed / changed / matched.
     6. Return result dict with classified lists and counts.
 
@@ -27,7 +27,6 @@ References:
 
 from __future__ import annotations
 
-import hashlib
 from typing import Any
 
 from pirn.connectors.database_connection_pool import (
@@ -38,6 +37,7 @@ from pirn.core.knot_config import KnotConfig
 
 from pirn_data.identifier_validator import IdentifierValidator
 from pirn_data.pool_validator import PoolValidator
+from pirn_data.row_hasher import RowHasher
 
 
 class ReconciliationDiff(Knot):
@@ -68,8 +68,7 @@ class ReconciliationDiff(Knot):
 
     @staticmethod
     def _hash_values(values: tuple[Any, ...]) -> str:
-        raw = "|".join(str(v) for v in values)
-        return hashlib.md5(raw.encode(), usedforsecurity=False).hexdigest()
+        return RowHasher.hash(values)
 
     @staticmethod
     def _build_index(

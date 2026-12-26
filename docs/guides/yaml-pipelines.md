@@ -323,7 +323,7 @@ nodes:
       max_iterations: 3
 ```
 
-A pattern's runtime seed (the parameter the high-level builder's `.input(...)` feeds — `messages` for `react`, `query` for the RAG family, `task` for planning loops — see `AgentPatternRegistry.descriptor(name).seed`) is always its own graph input, never baked into `config`. A hand-authored document supplies it exactly as-shaped: `react`'s `messages` wants a `tuple[AgentMessage, ...]`/`list[AgentMessage]`, not a bare string — the string-to-message convenience `AgentBuilder.input(...)` provides is a builder-only nicety (see `docs/guides/knot-registration.md` and `pirn_agents/builder/BUILDER.md`), not something this loader performs.
+A pattern's runtime seed (the parameter the high-level builder's `.input(...)` feeds — `messages` for `react`, `query` for the RAG family, `task` for planning loops — see `AgentPatternRegistry.descriptor(name).seed`) is always its own graph input, never baked into `config`. A hand-authored document supplies it exactly as-shaped: `react`'s `messages` wants a `ConversationPayload`, not a bare string or a bare list of `AgentMessage` — the string-to-message convenience `AgentBuilder.input(...)` provides is a builder-only nicety (see `docs/guides/knot-registration.md` and `pirn_agents/builder/BUILDER.md`), not something this loader performs.
 
 ### Live references (LLM providers, memory stores, tools)
 

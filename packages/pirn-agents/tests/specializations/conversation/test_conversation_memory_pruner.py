@@ -21,7 +21,7 @@ def _make_message(role: str, content: str) -> AgentMessage:
 def _make_knot() -> ConversationMemoryPruner:
     with Tapestry():
         return ConversationMemoryPruner(
-            messages=[],
+            messages=ConversationPayload(),
             token_budget=1000,
             _config=KnotConfig(id="cmp"),
         )
@@ -34,7 +34,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
             _make_message("user", "hi"),
             _make_message("assistant", "hello"),
         ]
-        result = await k.process(messages=messages, token_budget=1000)
+        result = await k.process(messages=ConversationPayload(messages), token_budget=1000)
         assert isinstance(result, ConversationPayload)
         assert len(result.data) == 2
 
@@ -46,7 +46,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
             _make_message("assistant", "b" * 50),
             _make_message("user", "c" * 50),
         ]
-        result = await k.process(messages=messages, token_budget=120)
+        result = await k.process(messages=ConversationPayload(messages), token_budget=120)
         roles = [m.role for m in result.data]
         assert "system" in roles
 
@@ -56,7 +56,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
             _make_message("system", "s" * 10),
             _make_message("user", "u" * 200),
         ]
-        result = await k.process(messages=messages, token_budget=15)
+        result = await k.process(messages=ConversationPayload(messages), token_budget=15)
         assert len(result.data) == 1
         assert result.data[0].role == "system"
 
@@ -68,19 +68,19 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
             _make_message("assistant", "b" * 50),
             _make_message("user", "c" * 50),
         ]
-        result = await k.process(messages=messages, token_budget=110)
+        result = await k.process(messages=ConversationPayload(messages), token_budget=110)
         assert [m.content[0] for m in result.data] == ["s", "b", "c"]
 
     async def test_an_all_system_history_over_budget_is_returned_unpruned(self) -> None:
         k = _make_knot()
         messages = [_make_message("system", "s" * 40), _make_message("system", "t" * 40)]
-        result = await k.process(messages=messages, token_budget=10)
+        result = await k.process(messages=ConversationPayload(messages), token_budget=10)
         assert list(result.data) == messages
 
     async def test_rejects_zero_token_budget(self) -> None:
         k = _make_knot()
         with self.assertRaisesRegex(ValueError, "token_budget must be a positive int"):
-            await k.process(messages=[], token_budget=0)
+            await k.process(messages=ConversationPayload(), token_budget=0)
 
     async def test_rejects_non_agent_message_element(self) -> None:
         k = _make_knot()

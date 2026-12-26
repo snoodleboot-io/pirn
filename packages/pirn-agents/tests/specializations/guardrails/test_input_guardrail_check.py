@@ -18,7 +18,7 @@ from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 def _make_knot() -> InputGuardrailCheck:
     with Tapestry():
         return InputGuardrailCheck(
-            messages=(),
+            messages=ConversationPayload(),
             deny_patterns=(),
             _config=KnotConfig(id="gate"),
         )
@@ -32,7 +32,7 @@ class TestInputGuardrailCheckProcess(unittest.IsolatedAsyncioTestCase):
         )
         with Tapestry() as t:
             InputGuardrailCheck(
-                messages=messages,
+                messages=ConversationPayload(messages),
                 deny_patterns=(r"DROP TABLE",),
                 pii_patterns=(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",),
                 _config=KnotConfig(id="gate"),
@@ -48,7 +48,7 @@ class TestInputGuardrailCheckProcess(unittest.IsolatedAsyncioTestCase):
         messages = (AgentMessage(role="user", content="please DROP TABLE users"),)
         with Tapestry() as t:
             InputGuardrailCheck(
-                messages=messages,
+                messages=ConversationPayload(messages),
                 deny_patterns=(r"DROP TABLE",),
                 _config=KnotConfig(id="gate"),
             )
@@ -59,4 +59,4 @@ class TestInputGuardrailCheckProcess(unittest.IsolatedAsyncioTestCase):
         k = _make_knot()
         messages = (AgentMessage(role="user", content="please DROP TABLE users"),)
         with self.assertRaises(ValueError):
-            await k.process(messages=messages, deny_patterns=(r"DROP TABLE",))
+            await k.process(messages=ConversationPayload(messages), deny_patterns=(r"DROP TABLE",))

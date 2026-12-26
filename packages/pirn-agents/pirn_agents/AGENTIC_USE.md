@@ -327,7 +327,7 @@ These knots live in `control/` and return booleans. They are **not** `Gate` subc
 
 ```python
 ReActLoop(
-    messages=...,           # Knot | tuple[AgentMessage] | list[AgentMessage]
+    messages=...,           # Knot | ConversationPayload
     llm=provider,           # LLMProvider — required
     tools=[...],            # Sequence[Tool] — required, may be empty
     max_iterations=10,      # int > 0, default 10
@@ -340,10 +340,11 @@ ReActLoop(
 ```python
 from pirn_agents.specializations.react.react_loop import ReActLoop
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 with Tapestry() as t:
     react = ReActLoop(
-        messages=(AgentMessage(role="user", content="Research CRISPR advances in 2025."),),
+        messages=ConversationPayload((AgentMessage(role="user", content="Research CRISPR advances in 2025."),)),
         llm=provider,
         tools=[web_search, lookup_policy],
         max_iterations=6,
@@ -544,10 +545,10 @@ Every entry below was checked against the real `__init__` signature (grep it you
 | Produce an explicit plan | `Planner(context=..., llm=provider, _config=...)` |
 | Route a plan step to a tool | `PlanFirstStep → ToolRouter(step=..., tools=[...], _config=...)` |
 | Execute a tool call | `ToolExecutor(call=router_knot, tools=[...], _config=...)` |
-| Reason+act loop with tools | `ReActLoop(messages=(...,), llm=..., tools=[...], max_iterations=N, _config=...)` |
+| Reason+act loop with tools | `ReActLoop(messages=ConversationPayload([...]), llm=..., tools=[...], max_iterations=N, _config=...)` |
 | Write to memory | `MemoryWriter(key=..., value=..., store=store, _config=...)` |
 | Retrieve from memory (by key) | `MemoryRetriever(key=..., store=store, _config=...)` — raises `KeyError` on a miss; similarity search is `store.search(query, top_k=...)` directly, no wrapping knot |
-| Sliding message window | `ConversationBuffer(new_message=..., history=(...,), max_size=N, _config=...)` — appends one message per call, not a static list |
+| Sliding message window | `ConversationBuffer(new_message=..., history=<ConversationPayload or upstream knot>, max_size=N, _config=...)` — appends one message per call, not a static list; omit `history` to start a new window |
 | RAG (simple) | `NaiveRAGPipeline(query=..., memory=..., llm=..., top_k=5, _config=...)` |
 | RAG (self-correcting) | `SelfRAGPipeline(query=..., memory=..., llm=..., top_k=5, _config=...)` |
 | RAG (multi-hop) | `MultiHopRAGPipeline(query=..., memory=..., llm=..., top_k=5, num_hops=3, _config=...)` |
@@ -574,7 +575,7 @@ Every entry below was checked against the real `__init__` signature (grep it you
 | Escalation routing | `EscalationRouter(response=..., threshold=0.8, _config=...)` |
 | Route by intent | `IntentRouter(message=..., llm=..., categories=[...], _config=...)` |
 | Route by confidence | `ConfidenceRouter(score=..., threshold=0.8, _config=...)` |
-| Assemble multi-turn context | `MultiTurnContextAssembler(messages=(...,), max_turns=10, max_tokens=4000, _config=...)` |
+| Assemble multi-turn context | `MultiTurnContextAssembler(messages=ConversationPayload([...]), max_turns=10, max_tokens=4000, _config=...)` |
 | Prune conversation memory | `ConversationMemoryPruner(messages=..., token_budget=50, _config=...)` |
 | Retrieve episodic memory | `EpisodicMemoryRetriever(context=..., store=store, top_k=5, _config=...)` |
 | Upsert semantic memory | `SemanticMemoryUpsert(response=..., llm=..., store=store, _config=...)` |

@@ -12,6 +12,7 @@ from pirn.tapestry import Tapestry
 from pirn_agents.context.token_count_knot import TokenCountKnot
 from pirn_agents.context.token_counter import TokenCounter
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 from tests.context._stubs import StubWordTokenEstimator
 
 
@@ -21,8 +22,8 @@ def _make_knot() -> TokenCountKnot:
         return TokenCounter(estimator=StubWordTokenEstimator())
 
     @KnotFactory.knot
-    async def _m() -> tuple:
-        return ()
+    async def _m() -> ConversationPayload:
+        return ConversationPayload()
 
     with Tapestry():
         counter = _c(_config=KnotConfig(id="c"))
@@ -38,11 +39,11 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
             AgentMessage(role="user", content="one two"),
             AgentMessage(role="assistant", content="three"),
         )
-        assert await k.process(counter=counter, messages=messages) == 3
+        assert await k.process(counter=counter, messages=ConversationPayload(messages)) == 3
 
     async def test_rejects_non_counter(self) -> None:
         k = _make_knot()
-        result = await k({"counter": "nope", "messages": ()})
+        result = await k({"counter": "nope", "messages": ConversationPayload()})
         assert isinstance(result, Err)
         assert result.record.exc_type == "ValidationError"
 

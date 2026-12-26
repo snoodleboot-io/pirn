@@ -37,7 +37,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         )
         out = await k.process(
             new_message=AgentMessage(role="user", content="latest"),
-            history=history,
+            history=ConversationPayload(history),
             max_size=10,
         )
         assert isinstance(out, ConversationPayload)
@@ -49,7 +49,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         history = tuple(AgentMessage(role="user", content=f"m{i}") for i in range(5))
         out = await k.process(
             new_message=AgentMessage(role="user", content="latest"),
-            history=history,
+            history=ConversationPayload(history),
             max_size=3,
         )
         assert isinstance(out, ConversationPayload)
@@ -62,12 +62,14 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "positive"):
             await k.process(
                 new_message=AgentMessage(role="user", content="x"),
-                history=(),
+                history=ConversationPayload(),
                 max_size=0,
             )
 
     async def test_rejects_non_agent_message(self) -> None:
         k = _make_knot()
-        result = await k({"new_message": "not a message", "history": (), "max_size": 10})
+        result = await k(
+            {"new_message": "not a message", "history": ConversationPayload(), "max_size": 10}
+        )
         assert isinstance(result, Err)
         assert result.record.exc_type == "ValidationError"

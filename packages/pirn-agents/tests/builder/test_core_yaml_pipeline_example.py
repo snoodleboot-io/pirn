@@ -22,6 +22,7 @@ from pirn.check.tapestry_validator import TapestryValidator
 from pirn.core.run_request import RunRequest
 
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 #: packages/pirn-agents/tests/builder/<this file> -> repo root -> examples/...
 _WORKSPACE_ROOT = Path(__file__).resolve().parents[4]
@@ -72,7 +73,9 @@ class TestTheCoreYamlPipelineExample(unittest.IsolatedAsyncioTestCase):
         # Arrange
         module = _ExampleLoader.load()
         tapestry = module.AgentsCorePipeline.build_tapestry()
-        seed = (AgentMessage(role="user", content="What is the capital of France?"),)
+        seed = ConversationPayload(
+            (AgentMessage(role="user", content="What is the capital of France?"),)
+        )
 
         # Act
         run = await tapestry.run(RunRequest(parameters={"seed_messages": seed}))

@@ -102,12 +102,13 @@ from pirn.tapestry import Tapestry
 from pirn_agents.tools.bundles import Bundles
 from pirn_agents.specializations.react.react_loop import ReActLoop
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 toolset = Bundles.calculator_toolset() + Bundles.retrieval_toolset(store=my_store)
 
 with Tapestry() as tapestry:
     ReActLoop(
-        messages=(AgentMessage(role="user", content="What is 21 * 2?"),),
+        messages=ConversationPayload((AgentMessage(role="user", content="What is 21 * 2?"),)),
         llm=my_llm_provider,          # any LLMProvider — provider-neutral
         tools=tuple(toolset),
         max_iterations=6,

@@ -72,7 +72,6 @@ from pirn_agents.specializations.react.react_termination_check import (
     ReActTerminationCheck,
 )
 from pirn_agents.tools.tool_factory import ToolFactory
-from pirn_agents.types.messaging.agent_message import AgentMessage
 from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 
@@ -82,7 +81,7 @@ class ReActLoop(AgentPipeline):
     def __init__(
         self,
         *,
-        messages: Knot | tuple[AgentMessage, ...] | list[AgentMessage],
+        messages: Knot | ConversationPayload,
         llm: Knot | LLMProvider,
         tools: Knot | Sequence[Any],
         max_iterations: Knot | int = 10,
@@ -100,7 +99,7 @@ class ReActLoop(AgentPipeline):
 
     async def process(
         self,
-        messages: tuple[AgentMessage, ...] | list[AgentMessage],
+        messages: ConversationPayload,
         llm: LLMProvider,
         tools: Sequence[ToolFactory],
         max_iterations: int = 10,
@@ -109,7 +108,8 @@ class ReActLoop(AgentPipeline):
         """Run the unrolled ReAct loop over the seed messages and return the final AgentResponse.
 
         Args:
-            messages: The seed conversation messages to initialize the ReAct loop context.
+            messages: The seed conversation window the ReAct loop starts from; its
+                ``ConversationFrame`` travels with the transcript through every step.
             llm: The LLM provider used for each reasoning step.
             tools: The sequence of tools available to the agent.
             max_iterations: The maximum number of ReAct iterations to unroll.
@@ -118,9 +118,14 @@ class ReActLoop(AgentPipeline):
             An AgentResponse extracted from the final accumulated message transcript.
 
         Raises:
-            TypeError: If llm is not an LLMProvider or any tool is not a Tool.
+            TypeError: If messages is not a ConversationPayload, llm is not an LLMProvider,
+                or any tool is not a Tool.
             ValueError: If max_iterations is not a positive integer.
         """
+        if not isinstance(messages, ConversationPayload):
+            raise TypeError(
+                f"ReActLoop: messages must be a ConversationPayload, got {type(messages).__name__}"
+            )
         if not isinstance(max_iterations, int) or max_iterations <= 0:
             raise ValueError(
                 f"ReActLoop: max_iterations must be a positive int, got {max_iterations!r}"
@@ -139,7 +144,7 @@ class ReActLoop(AgentPipeline):
         seed = Parameter(
             "seed",
             ConversationPayload,
-            default=ConversationPayload(tuple(messages)),
+            default=messages,
             _config=KnotConfig(id="seed"),
         )
         running_messages: Knot = seed

@@ -263,12 +263,13 @@ from pirn.core.knot_config import KnotConfig
 from pirn.core.parameter import Parameter
 from pirn_agents.specializations.react.react_loop import ReActLoop
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 with Tapestry() as t:
     seed = Parameter(
         name=f"{agent_knot_id}:messages",
-        type_=tuple[AgentMessage, ...],
-        default=(AgentMessage(role="user", content="hi"),),
+        type_=ConversationPayload,
+        default=ConversationPayload((AgentMessage(role="user", content="hi"),)),
         _config=KnotConfig(id=f"param:{agent_knot_id}:messages"),
     )
     agent = ReActLoop(

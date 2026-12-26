@@ -27,7 +27,6 @@ None.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Any, ClassVar
 
 from pirn.core.knot import Knot
@@ -43,7 +42,7 @@ from pirn_agents.memory.patterns.semantic_fact_writer import (
 )
 from pirn_agents.memory.stores.memory_store import MemoryStore
 from pirn_agents.prompt.prompt_binding import PromptBinding
-from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 
 class SemanticMemoryPipeline(SubTapestry):
@@ -57,7 +56,7 @@ class SemanticMemoryPipeline(SubTapestry):
     def __init__(
         self,
         *,
-        messages: Knot | Sequence[AgentMessage],
+        messages: Knot | ConversationPayload,
         llm: Knot | LLMProvider,
         store: Knot | MemoryStore,
         fact_extraction_prompt: Knot | str = _fact_extraction_prompt.default,
@@ -75,7 +74,7 @@ class SemanticMemoryPipeline(SubTapestry):
 
     async def process(
         self,
-        messages: Sequence[AgentMessage],
+        messages: ConversationPayload,
         llm: LLMProvider,
         store: MemoryStore,
         fact_extraction_prompt: str = _fact_extraction_prompt.default,
@@ -84,7 +83,7 @@ class SemanticMemoryPipeline(SubTapestry):
         """Extract factual claims from messages via the LLM and persist them, returning the count written.
 
         Args:
-            messages: The sequence of agent messages to extract semantic facts from.
+            messages: The conversation window to extract semantic facts from.
             llm: The LLMProvider used for fact extraction.
             store: The MemoryStore to persist facts into.
             fact_extraction_prompt: Non-empty prompt string prefixed to the extraction request.
@@ -93,16 +92,21 @@ class SemanticMemoryPipeline(SubTapestry):
             The number of facts extracted and persisted.
 
         Raises:
+            TypeError: If messages is not a ConversationPayload.
             ValueError: If fact_extraction_prompt is not a non-empty string.
             RuntimeError: If the inner write knot does not return a count.
         """
+        if not isinstance(messages, ConversationPayload):
+            raise TypeError(
+                "SemanticMemoryPipeline: messages must be a ConversationPayload, "
+                f"got {type(messages).__name__}"
+            )
         if not isinstance(fact_extraction_prompt, str) or not fact_extraction_prompt:
             raise ValueError(
                 "SemanticMemoryPipeline: fact_extraction_prompt must be a non-empty string"
             )
-        seed_messages = tuple(messages)
         facts = SemanticFactExtractor(
-            messages=seed_messages,
+            messages=messages,
             llm=llm,
             fact_extraction_prompt=type(self)._fact_extraction_prompt.resolve(
                 fact_extraction_prompt

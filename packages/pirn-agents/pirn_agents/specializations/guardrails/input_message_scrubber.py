@@ -9,7 +9,7 @@ cleaned messages as a :class:`ConversationPayload`.
 Algorithm:
     1. Compile all ``deny_patterns`` and ``pii_patterns`` strings via
        :meth:`SafePatternCompiler.compile_safe_pattern`.
-    2. Iterate over ``messages`` in order:
+    2. Iterate over the messages of the incoming :class:`ConversationPayload` in order:
        a. Raise :class:`TypeError` if an element is not an :class:`AgentMessage`.
        b. Run deny-pattern matching in a thread (``asyncio.to_thread``) and
           raise :class:`ValueError` if any pattern matches the message content.
@@ -18,7 +18,8 @@ Algorithm:
     3. Construct a new :class:`AgentMessage` for each input with the redacted
        content and all other fields (``role``, ``name``, ``tool_call_id``,
        ``created_at``) preserved.
-    4. Return the collected messages as an immutable ``tuple``.
+    4. Return the collected messages derived from the incoming payload, so its
+       ``ConversationFrame`` (session, turn, ``extra``) is carried forward.
 
 
 References:
@@ -51,7 +52,7 @@ class InputMessageScrubber(Knot):
     def __init__(
         self,
         *,
-        messages: Knot | Sequence[AgentMessage],
+        messages: Knot | ConversationPayload,
         deny_patterns: Knot | Sequence[str],
         pii_patterns: Knot | Sequence[str],
         _config: KnotConfig,
@@ -67,7 +68,7 @@ class InputMessageScrubber(Knot):
 
     async def process(
         self,
-        messages: Sequence[AgentMessage],
+        messages: ConversationPayload,
         deny_patterns: Sequence[str] = (),
         pii_patterns: Sequence[str] = (),
         **_: Any,
@@ -75,17 +76,23 @@ class InputMessageScrubber(Knot):
         """Validate each message against deny patterns and redact PII matches, returning cleaned messages.
 
         Args:
-            messages: The sequence of agent messages to validate and redact.
+            messages: The conversation window to validate and redact.
 
         Returns:
-            A ConversationPayload whose data is the tuple of AgentMessage instances with PII
-            redacted and deny patterns checked (data plus a ConversationFrame; ADR
-            agents-speaks-core WS6b; PIR-874).
+            ``messages`` derived with the tuple of AgentMessage instances with PII redacted
+            and deny patterns checked — the incoming ``ConversationFrame`` carried forward
+            unchanged (ADR agents-speaks-core WS6b; PIR-874, PIR-897).
 
         Raises:
-            TypeError: If any element of messages is not an AgentMessage.
+            TypeError: If messages is not a ConversationPayload or any element of it is
+                not an AgentMessage.
             ValueError: If any message content matches a deny pattern.
         """
+        if not isinstance(messages, ConversationPayload):
+            raise TypeError(
+                "InputMessageScrubber: messages must be a ConversationPayload, "
+                f"got {type(messages).__name__}"
+            )
         deny_compiled = tuple(
             self._pattern_compiler.compile_safe_pattern(
                 raw, index=i, owner="InputMessageScrubber", field="deny_patterns"
@@ -99,7 +106,7 @@ class InputMessageScrubber(Knot):
             for i, raw in enumerate(pii_patterns)
         )
         cleaned: list[AgentMessage] = []
-        for index, message in enumerate(messages):
+        for index, message in enumerate(messages.data):
             if not isinstance(message, AgentMessage):
                 raise TypeError(
                     f"InputMessageScrubber: messages[{index}] must be an "
@@ -127,7 +134,7 @@ class InputMessageScrubber(Knot):
                     created_at=message.created_at,
                 )
             )
-        return ConversationPayload(tuple(cleaned))
+        return messages.derive(tuple(cleaned))
 
     @staticmethod
     def _first_deny_match(

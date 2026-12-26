@@ -126,7 +126,7 @@ class MemoryPatternPromptPins(unittest.IsolatedAsyncioTestCase):
         store = StubMemoryStore()
         with Tapestry() as tapestry:
             SemanticMemoryPipeline(
-                messages=(AgentMessage(role="user", content="tell me"),),
+                messages=ConversationPayload((AgentMessage(role="user", content="tell me"),)),
                 llm=llm,
                 store=store,
                 _config=KnotConfig(id="sem"),
@@ -167,7 +167,7 @@ class MemoryPatternPromptPins(unittest.IsolatedAsyncioTestCase):
             AgentMessage(role="user", content="one two three"),
             AgentMessage(role="assistant", content="four five six"),
         ]
-        await knot.process(messages=messages, llm=llm, token_threshold=1)
+        await knot.process(messages=ConversationPayload(messages), llm=llm, token_threshold=1)
         assert llm.calls[0][0]["content"] == (
             "Summarize the following conversation concisely, preserving "
             "all key facts, decisions, and context needed for the agent "

@@ -1,7 +1,7 @@
-"""``EpisodicEpisodeWriter`` — persist a tuple of messages as one episode.
+"""``EpisodicEpisodeWriter`` — persist a conversation window as one episode.
 
 Inner stage knot used by :class:`EpisodicMemoryPipeline`. Serialises
-the supplied ``tuple[AgentMessage, ...]`` into a payload mapping and
+the messages of the supplied ``ConversationPayload`` into a payload mapping and
 calls :meth:`MemoryStore.store` under a key of the form
 ``"episode:<session_id>:<created_at_iso>"``. The created-at value of
 the most recent message is used for the timestamp slot so the key is
@@ -26,7 +26,6 @@ None.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -37,6 +36,7 @@ from pydantic import TypeAdapter
 from pirn_agents.memory.memory_writer_base import MemoryWriterBase
 from pirn_agents.memory.stores.memory_store import MemoryStore
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 
 class EpisodicEpisodeWriter(MemoryWriterBase):
@@ -45,7 +45,7 @@ class EpisodicEpisodeWriter(MemoryWriterBase):
     def __init__(
         self,
         *,
-        messages: Knot | Sequence[AgentMessage],
+        messages: Knot | ConversationPayload,
         session_id: Knot | str,
         store: Knot | MemoryStore,
         _config: KnotConfig,
@@ -57,15 +57,15 @@ class EpisodicEpisodeWriter(MemoryWriterBase):
 
     async def process(
         self,
-        messages: Sequence[AgentMessage],
+        messages: ConversationPayload,
         session_id: str,
         store: MemoryStore,
         **_: Any,
     ) -> str:
-        """Serialize the message tuple as an episode and persist it, returning the storage key.
+        """Serialize the conversation window as an episode and persist it, returning the storage key.
 
         Args:
-            messages: The sequence of agent messages forming this episode.
+            messages: The conversation window forming this episode.
             session_id: Non-empty string identifying the session.
             store: The MemoryStore to write the episode into.
 
@@ -73,14 +73,20 @@ class EpisodicEpisodeWriter(MemoryWriterBase):
             The storage key under which the episode was persisted.
 
         Raises:
-            TypeError: If store is not a MemoryStore or any message element is not an AgentMessage.
+            TypeError: If messages is not a ConversationPayload, store is not a MemoryStore,
+                or any message element is not an AgentMessage.
             ValueError: If session_id is not a non-empty string.
         """
+        if not isinstance(messages, ConversationPayload):
+            raise TypeError(
+                "EpisodicEpisodeWriter: messages must be a ConversationPayload, "
+                f"got {type(messages).__name__}"
+            )
         if not isinstance(session_id, str) or not session_id:
             raise ValueError(
                 f"EpisodicEpisodeWriter: session_id must be a non-empty string, got {session_id!r}"
             )
-        message_tuple = tuple(messages)
+        message_tuple = messages.data
         for index, candidate in enumerate(message_tuple):
             if not isinstance(candidate, AgentMessage):
                 raise TypeError(

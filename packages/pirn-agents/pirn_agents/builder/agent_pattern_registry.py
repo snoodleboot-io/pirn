@@ -38,6 +38,7 @@ from pirn_agents._internal.json_shape import JsonShape
 from pirn_agents.builder.pattern_descriptor import PatternDescriptor
 from pirn_agents.builder.pattern_seed_kind import PatternSeedKind
 from pirn_agents.types.messaging.agent_message import AgentMessage
+from pirn_agents.types.messaging.conversation_payload import ConversationPayload
 
 
 class AgentPatternRegistry:
@@ -534,9 +535,7 @@ class AgentPatternRegistry:
         if isinstance(input_value, Knot):
             return input_value
         normalised = cls._coerce_seed(descriptor, input_value)
-        type_ = (
-            tuple[AgentMessage, ...] if descriptor.seed_kind is PatternSeedKind.MESSAGES else Any
-        )
+        type_ = ConversationPayload if descriptor.seed_kind is PatternSeedKind.MESSAGES else Any
         name = f"{knot_id}:{descriptor.seed}"
         return Parameter(
             name=name,
@@ -553,20 +552,27 @@ class AgentPatternRegistry:
         return input_value
 
     @classmethod
-    def _normalise_messages(cls, input_value: Any) -> tuple[AgentMessage, ...]:
-        """Coerce a builder input into a tuple of :class:`AgentMessage`.
+    def _normalise_messages(cls, input_value: Any) -> ConversationPayload:
+        """Build the :class:`ConversationPayload` a message-seeded pattern takes.
 
-        A bare string becomes a single ``user`` message; a sequence of
-        :class:`AgentMessage` is passed through as a tuple.
+        This is the builder's ``.input(...)`` convenience, not a knot boundary:
+        the patterns themselves take only a ``ConversationPayload`` (PIR-897).
+        A ``ConversationPayload`` is passed through unchanged, frame included;
+        a bare string becomes a single ``user`` message; an
+        :class:`AgentMessage` or a sequence of them becomes the window's
+        messages under a default frame.
 
         Raises:
-            TypeError: If ``input_value`` is neither a string nor a sequence of
+            TypeError: If ``input_value`` is none of a ``ConversationPayload``,
+                a string, an :class:`AgentMessage` or a sequence of
                 :class:`AgentMessage`.
         """
+        if isinstance(input_value, ConversationPayload):
+            return input_value
         if isinstance(input_value, str):
-            return (AgentMessage(role="user", content=input_value),)
+            return ConversationPayload((AgentMessage(role="user", content=input_value),))
         if isinstance(input_value, AgentMessage):
-            return (input_value,)
+            return ConversationPayload((input_value,))
         if JsonShape.is_sequence(input_value):
             messages: list[AgentMessage] = []
             for index, message in enumerate(input_value):
@@ -576,8 +582,8 @@ class AgentPatternRegistry:
                         f"got {type(message).__name__}"
                     )
                 messages.append(message)
-            return tuple(messages)
+            return ConversationPayload(messages)
         raise TypeError(
-            "AgentPatternRegistry: this pattern's input must be a str or a sequence of "
-            f"AgentMessage, got {type(input_value).__name__}"
+            "AgentPatternRegistry: this pattern's input must be a ConversationPayload, a str "
+            f"or a sequence of AgentMessage, got {type(input_value).__name__}"
         )
