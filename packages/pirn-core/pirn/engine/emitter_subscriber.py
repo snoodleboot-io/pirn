@@ -29,11 +29,14 @@ class EmitterSubscriber:
     being dropped with the loop.
 
     Algorithm:
-        1. On each event, create the delivery task and append it to the
-           shared task list.
-        2. Prune tasks that already finished cleanly; a task that finished
-           with an exception stays until the engine drains it, so the
-           failure is never lost to the pruning.
+        1. On each event, create the delivery task and add it to the shared
+           insertion-ordered task set.
+        2. When a task finishes cleanly its done-callback removes it, so the
+           set holds only deliveries still pending or failed and each event
+           costs O(1) however many are in flight (PIR-904: re-filtering the
+           whole list on every event made wide graphs quadratic).  A task that
+           finished with an exception stays until the engine drains it, so
+           the failure is never lost to the pruning.
         3. Inside the task, route an exception through the run's policy:
            ``IGNORE`` and ``WARN`` handle it there, ``RAISE`` re-raises it so
            the task completes with it.
@@ -43,7 +46,7 @@ class EmitterSubscriber:
         self,
         emitter: Emitter,
         loop: asyncio.AbstractEventLoop,
-        emitter_tasks: list[asyncio.Task[None]],
+        emitter_tasks: dict[asyncio.Task[None], None],
         error_policy: EmitterErrorPolicy,
         on_error: EmitterErrorHandler,
     ) -> None:
@@ -55,10 +58,13 @@ class EmitterSubscriber:
 
     def __call__(self, event: StatusEvent) -> None:
         task = self._loop.create_task(self.__emit_event(event))
-        self._emitter_tasks.append(task)
-        self._emitter_tasks[:] = [
-            t for t in self._emitter_tasks if not EmitterSubscriber._finished_cleanly(t)
-        ]
+        self._emitter_tasks[task] = None
+        task.add_done_callback(self._forget_if_clean)
+
+    def _forget_if_clean(self, task: asyncio.Task[None]) -> None:
+        """Done-callback: drop *task* from the run's set unless the engine must see it."""
+        if EmitterSubscriber._finished_cleanly(task):
+            self._emitter_tasks.pop(task, None)
 
     @staticmethod
     def _finished_cleanly(task: asyncio.Task[None]) -> bool:

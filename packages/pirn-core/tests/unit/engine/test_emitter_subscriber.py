@@ -42,7 +42,7 @@ class TestEmitterSubscriberErrorRouting(unittest.IsolatedAsyncioTestCase):
         subscriber = EmitterSubscriber(
             emitter,
             asyncio.get_running_loop(),
-            [],
+            {},
             EmitterErrorPolicy.IGNORE,
             lambda *args: calls.append(args),
         )
@@ -61,7 +61,7 @@ class TestEmitterSubscriberErrorRouting(unittest.IsolatedAsyncioTestCase):
         subscriber = EmitterSubscriber(
             emitter,
             asyncio.get_running_loop(),
-            [],
+            {},
             EmitterErrorPolicy.WARN,
             EmitterFanout.handle_emitter_error,
         )
@@ -85,7 +85,7 @@ class TestEmitterSubscriberErrorRouting(unittest.IsolatedAsyncioTestCase):
         subscriber = EmitterSubscriber(
             emitter,
             asyncio.get_running_loop(),
-            [],
+            {},
             EmitterErrorPolicy.RAISE,
             EmitterFanout.handle_emitter_error,
         )
@@ -107,7 +107,7 @@ class TestEmitterSubscriberErrorRouting(unittest.IsolatedAsyncioTestCase):
         subscriber = EmitterSubscriber(
             _OkEmitter(),
             asyncio.get_running_loop(),
-            [],
+            {},
             EmitterErrorPolicy.RAISE,
             lambda *args: calls.append(args),
         )
@@ -118,6 +118,104 @@ class TestEmitterSubscriberErrorRouting(unittest.IsolatedAsyncioTestCase):
         # Assert
         self.assertEqual(calls, [])
         self.assertIsNone(tasks[0].exception())
+
+
+class _IterationCountingTasks(dict[asyncio.Task[None], None]):
+    """A task set that counts how often it is walked end to end."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.walks = 0
+
+    def __iter__(self) -> Any:
+        self.walks += 1
+        return super().__iter__()
+
+
+class _OkOnStatus:
+    async def on_status(self, event: Any) -> None:
+        return None
+
+
+class TestEmitterSubscriberTaskSetIsConstantPerEvent(unittest.IsolatedAsyncioTestCase):
+    """PIR-904: each event used to re-filter every pending task, O(n) per event."""
+
+    async def test_scheduling_an_event_never_walks_the_pending_tasks(self) -> None:
+        # Arrange
+        tasks = _IterationCountingTasks()
+        subscriber = EmitterSubscriber(
+            _OkOnStatus(),
+            asyncio.get_running_loop(),
+            tasks,
+            EmitterErrorPolicy.RAISE,
+            EmitterFanout.handle_emitter_error,
+        )
+
+        # Act
+        for i in range(200):
+            subscriber(f"e{i}")
+
+        # Assert
+        self.assertEqual(tasks.walks, 0)
+        self.assertEqual(len(tasks), 200)
+
+    async def test_a_delivery_that_finishes_cleanly_leaves_the_set(self) -> None:
+        # Arrange
+        tasks: dict[asyncio.Task[None], None] = {}
+        subscriber = EmitterSubscriber(
+            _OkOnStatus(),
+            asyncio.get_running_loop(),
+            tasks,
+            EmitterErrorPolicy.RAISE,
+            EmitterFanout.handle_emitter_error,
+        )
+        for i in range(50):
+            subscriber(f"e{i}")
+        scheduled = list(tasks)
+
+        # Act
+        await asyncio.gather(*scheduled)
+        await asyncio.sleep(0)
+
+        # Assert
+        self.assertEqual(tasks, {})
+
+    async def test_a_failed_delivery_stays_for_the_drain_in_scheduling_order(self) -> None:
+        # Arrange
+        tasks: dict[asyncio.Task[None], None] = {}
+        first, second = RuntimeError("first"), RuntimeError("second")
+        failing_first = EmitterSubscriber(
+            _FailingEmitter(first),
+            asyncio.get_running_loop(),
+            tasks,
+            EmitterErrorPolicy.RAISE,
+            EmitterFanout.handle_emitter_error,
+        )
+        clean = EmitterSubscriber(
+            _OkOnStatus(),
+            asyncio.get_running_loop(),
+            tasks,
+            EmitterErrorPolicy.RAISE,
+            EmitterFanout.handle_emitter_error,
+        )
+        failing_second = EmitterSubscriber(
+            _FailingEmitter(second),
+            asyncio.get_running_loop(),
+            tasks,
+            EmitterErrorPolicy.RAISE,
+            EmitterFanout.handle_emitter_error,
+        )
+        failing_first("a")
+        clean("b")
+        failing_second("c")
+        await asyncio.gather(*list(tasks), return_exceptions=True)
+        await asyncio.sleep(0)
+
+        # Act
+        remaining = [task.exception() for task in tasks]
+
+        # Assert
+        self.assertEqual(remaining, [first, second])
 
 
 class _RaisingOnStatus(Emitter):

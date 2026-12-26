@@ -55,8 +55,11 @@ class RunContext:
         # (EmitterFanout.subscribe_emitters_to_status). Held until the engine
         # awaits them all before the run finishes
         # (EmitterFanout.drain_status_deliveries), so a RAISE-policy failure
-        # fails the run and no delivery is left pending on the loop.
-        self.emitter_tasks: list[asyncio.Task[None]] = []
+        # fails the run and no delivery is left pending on the loop.  An
+        # insertion-ordered set (dict keys): a delivery that finishes cleanly
+        # removes itself in O(1), and the drain still sees the rest in the
+        # order they were scheduled.
+        self.emitter_tasks: dict[asyncio.Task[None], None] = {}
         # Deduplicated source snapshots keyed by source_hash — populated
         # during the run, persisted after finalization.
         self.knot_sources: dict[str, KnotSourceRecord] = {}
