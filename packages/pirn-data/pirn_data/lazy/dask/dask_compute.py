@@ -140,7 +140,8 @@ class DaskCompute(Sink):
             return batch.frame.compute()
         # Count per partition and sum, so only one integer per partition is
         # gathered instead of the whole frame.
-        row_count = int(batch.frame.map_partitions(len).sum().compute())
+        frame: Any = batch.frame
+        row_count = int(frame.map_partitions(len).sum().compute())
         return DaskExecutionReceipt(
             backend_name=batch.backend_name,
             target_path=None,
