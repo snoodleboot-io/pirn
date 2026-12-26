@@ -33,7 +33,7 @@ import logging
 import os
 import sys
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from typing import Any, ClassVar
 
@@ -818,10 +818,12 @@ class Engine:
         added = self._merge_new_knots(shed, batch, results, ctx)
         if not added:
             return []
-        self._bind_parameters(shed, ctx)
         # Registration order is the batch order: the subscriber appends as
         # registrations arrive.
         in_registration_order = [k.knot_id for k in batch if k.knot_id in added]
+        # Only the newcomers need binding: every knot already in the shed was
+        # bound when it arrived (PIR-904).
+        self._bind_parameters(shed, ctx, dict.fromkeys(in_registration_order))
         attributed = {
             kid: registrars.pop(kid) for kid in in_registration_order if kid in registrars
         }
@@ -897,7 +899,9 @@ class Engine:
                 out[name] = value
         return out
 
-    def _bind_parameters(self, shed: Shed, ctx: RunContext) -> None:
+    def _bind_parameters(
+        self, shed: Shed, ctx: RunContext, knot_ids: Iterable[str] | None = None
+    ) -> None:
         """Bind every parameter's value for *this* run.
 
         The value goes onto a run-scoped copy that replaces the parameter in
@@ -909,10 +913,14 @@ class Engine:
 
         The shed is per-run and keyed by ``knot_id``, which the copy
         preserves, so edges, results and lineage are unaffected.  Called again
-        after each mid-run merge; re-binding an already-bound copy is
-        idempotent because the value is re-read from ``ctx.parameters``.
+        after each mid-run merge with *knot_ids* naming just the knots merged:
+        the rest were bound when they arrived, and walking the whole shed again
+        made a loop that merges once per iteration quadratic (PIR-904).
+        *knot_ids* is walked in the order given; ``None`` means the whole shed.
         """
-        for knot_id, knot in list(shed.knots.items()):
+        targets = list(shed.knots) if knot_ids is None else list(knot_ids)
+        for knot_id in targets:
+            knot = shed.knots[knot_id]
             if isinstance(knot, Parameter):
                 if knot.name in ctx.parameters:
                     bound = knot.bind(ctx.parameters[knot.name])
@@ -949,6 +957,19 @@ class Engine:
         if not truly_new:
             return added
 
+        # A knot not yet in the shed cannot be the parent of one that is: the
+        # shed holds every ancestor of every knot in it.  So a newcomer has no
+        # children outside its own batch, and any cycle the merge could close
+        # runs through newcomers alone -- which is what lets the cycle check
+        # below, and ``DependencyTracker.merge``, look at the batch rather than
+        # the whole graph (PIR-904).  Refuse loudly if that ever stops holding.
+        for k in truly_new:
+            if shed.children_by_parent.get(k.knot_id):
+                raise ShedError(
+                    f"knot {k.knot_id!r} arrived mid-run but knots already in the "
+                    f"shed name it as a parent: {shed.children_by_parent[k.knot_id]!r}"
+                )
+
         # Second pass: validate that every parent is resolvable — either it
         # already has a result (sequential chain pattern, e.g. LoopSubTapestry)
         # or it is in the shed / also newly arrived.
@@ -983,10 +1004,12 @@ class Engine:
             shed.edges_by_child[k.knot_id] = edges
             added.add(k.knot_id)
 
-        # Cycle re-check — same algorithm Shed uses internally.
+        # Cycle re-check — same algorithm Shed uses internally, rooted at the
+        # newcomers only.  Their children are newcomers (checked above), so the
+        # walk never leaves the batch, and the graph before the merge was acyclic.
         from pirn.engine.shed.cycle_detector import CycleDetector
 
-        if CycleDetector.detect(list(shed.knots.keys()), shed.children_by_parent):
+        if CycleDetector.detect(list(new_ids), shed.children_by_parent):
             raise ShedError("cycle detected after mid-run merge")
 
         return added

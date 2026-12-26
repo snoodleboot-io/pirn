@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import random
 import unittest
+import unittest.mock
 from typing import Any
 
 from pirn.core.knot import Knot
@@ -12,6 +14,7 @@ from pirn.core.parameter import Parameter
 from pirn.engine.scheduling.dependency_tracker import DependencyTracker
 from pirn.engine.shed.edge import Edge
 from pirn.engine.shed.shed import Shed
+from pirn.engine.shed.shed_error import ShedError
 
 
 @KnotFactory.knot
@@ -356,3 +359,90 @@ class TestRegistrarLessBucket(unittest.TestCase):
 
         # Assert
         self.assertEqual((tracker.tier("child"), tracker.level("child")), (1, 1))
+
+
+class _SyntheticKnot:
+    """Just enough of a knot for ``Shed``'s dicts: an id."""
+
+    def __init__(self, knot_id: str) -> None:
+        self.knot_id = knot_id
+
+
+class TestMergeSplicesWithoutResorting(unittest.TestCase):
+    """PIR-904: ``merge`` used to re-sort the whole shed on every call."""
+
+    @staticmethod
+    def _add_synthetic(shed: Shed, knot_id: str, parent_ids: list[str]) -> None:
+        synthetic: Any = _SyntheticKnot(knot_id)
+        shed.knots[knot_id] = synthetic
+        shed.children_by_parent.setdefault(knot_id, [])
+        shed.edges_by_child[knot_id] = [
+            Edge(child_id=knot_id, parent_id=parent_id, name=f"in{i}")
+            for i, parent_id in enumerate(parent_ids)
+        ]
+        for parent_id in parent_ids:
+            shed.children_by_parent.setdefault(parent_id, []).append(knot_id)
+
+    def test_positions_match_a_full_sort_after_every_random_merge(self) -> None:
+        # Arrange
+        rng = random.Random(904)
+        for trial in range(40):
+            shed = Shed()
+            ids = [f"s{rng.randrange(10_000):04d}_{i}" for i in range(rng.randrange(1, 25))]
+            for i, knot_id in enumerate(ids):
+                parents = rng.sample(ids[:i], k=min(i, rng.randrange(0, 3)))
+                self._add_synthetic(shed, knot_id, parents)
+            tracker = DependencyTracker(shed)
+            placed = list(ids)
+            for drain in range(rng.randrange(1, 8)):
+                batch: list[str] = []
+                for j in range(rng.randrange(1, 5)):
+                    knot_id = f"n{rng.randrange(10_000):04d}_{trial}_{drain}_{j}"
+                    pool = placed + batch
+                    parents = rng.sample(pool, k=min(len(pool), rng.randrange(0, 3)))
+                    self._add_synthetic(shed, knot_id, parents)
+                    batch.append(knot_id)
+                rng.shuffle(batch)
+
+                # Act
+                tracker.merge(batch, {})
+                placed.extend(batch)
+
+                # Assert
+                order = shed.topological_order()
+                self.assertEqual(
+                    [tracker.topo_index(k) for k in order], list(range(len(order))), trial
+                )
+
+    def test_merge_does_not_sort_the_shed(self) -> None:
+        # Arrange
+        shed = _diamond()
+        tracker = DependencyTracker(shed)
+        calls: list[None] = []
+        original = Shed.topological_order
+
+        # design-decision-override: a spy that wraps the real method needs its closure.
+        def counting(self_: Shed) -> list[str]:
+            calls.append(None)
+            return original(self_)
+
+        _add_to_shed(shed, _one(x=shed.knot("d"), _config=KnotConfig(id="late")))
+
+        # Act
+        with unittest.mock.patch.object(Shed, "topological_order", counting):
+            tracker.merge(["late"], {"late": "d"})
+
+        # Assert
+        self.assertEqual(calls, [])
+        self.assertEqual(tracker.topo_index("late"), shed.topological_order().index("late"))
+
+    def test_a_cycle_inside_a_merge_batch_is_refused(self) -> None:
+        # Arrange
+        shed = _diamond()
+        tracker = DependencyTracker(shed)
+        self._add_synthetic(shed, "x", ["y"])
+        self._add_synthetic(shed, "y", ["x"])
+
+        # Act / Assert
+        with self.assertRaisesRegex(ShedError, "cycle detected during topological sort"):
+            tracker.merge(["x", "y"], {})
