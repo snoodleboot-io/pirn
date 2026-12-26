@@ -50,10 +50,9 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "target_crs"):
             await knot.process(well_id="W", longitude_deg=0.0, latitude_deg=0.0, target_crs="")
 
-    async def test_returns_projected_location(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = _make_knot()
-        out = await knot.process(
-            well_id="W", longitude_deg=-105.0, latitude_deg=40.0, target_crs="EPSG:32613"
-        )
-        assert out["well_id"] == "W"
-        assert out["crs"] == "EPSG:32613"
+        with self.assertRaisesRegex(NotImplementedError, "WellLocationProjector"):
+            await knot.process(
+                well_id="W", longitude_deg=-105.0, latitude_deg=40.0, target_crs="EPSG:32613"
+            )

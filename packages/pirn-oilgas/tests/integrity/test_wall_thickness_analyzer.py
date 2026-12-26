@@ -37,10 +37,33 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 pig_run=_PIG_RUN, nominal_thickness_in=0.5, minimum_allowable_thickness_in=0.5
             )
 
-    async def test_returns_assessment(self) -> None:
+    async def test_passes_when_minimum_reading_meets_allowable(self) -> None:
         knot = self._make_knot()
         out = await knot.process(
-            pig_run=_PIG_RUN, nominal_thickness_in=0.5, minimum_allowable_thickness_in=0.25
+            pig_run={"thickness_readings_in": [0.5, 0.31, 0.4]},
+            nominal_thickness_in=0.5,
+            minimum_allowable_thickness_in=0.25,
         )
-        assert out["min_remaining_in"] == 0.5
+        assert out["min_remaining_in"] == 0.31
         assert out["minimum_allowable_in"] == 0.25
+        assert out["passed"] == 1.0
+
+    async def test_fails_when_minimum_reading_is_below_allowable(self) -> None:
+        knot = self._make_knot()
+        out = await knot.process(
+            pig_run={"thickness_readings_in": [0.5, 0.2, 0.4]},
+            nominal_thickness_in=0.5,
+            minimum_allowable_thickness_in=0.25,
+        )
+        assert out["min_remaining_in"] == 0.2
+        assert out["passed"] == 0.0
+
+    async def test_rejects_pig_run_without_readings(self) -> None:
+        knot = self._make_knot()
+        for pig_run in (_PIG_RUN, {"thickness_readings_in": []}):
+            with self.assertRaisesRegex(ValueError, "thickness_readings_in"):
+                await knot.process(
+                    pig_run=pig_run,
+                    nominal_thickness_in=0.5,
+                    minimum_allowable_thickness_in=0.25,
+                )

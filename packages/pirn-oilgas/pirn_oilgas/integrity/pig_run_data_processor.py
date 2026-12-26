@@ -1,12 +1,8 @@
 """``PigRunDataProcessor`` — process inline-inspection (pigging) run data.
 
-Algorithm:
-    1. Receive ``pipeline_id`` and ``run_path`` strings.
-    2. Validate that both are non-empty strings.
-    3. Parse the ILI data file at ``run_path`` for the given ``pipeline_id``.
-    4. Return a feature-table summary with pipeline ID, feature count, and
-       longest anomaly length.
-
+Not implemented yet. This knot will: parse an ILI pig-run data file into an anomaly feature
+table. ``process()`` validates its inputs and then raises ``NotImplementedError``; no synthetic
+result is produced.
 
 References:
     - ASME B31.8S-2022 — Managing System Integrity of Gas Pipelines.
@@ -23,7 +19,7 @@ from pirn.core.knot_config import KnotConfig
 
 
 class PigRunDataProcessor(Knot):
-    """Process raw ILI pig-run data into a feature table reference."""
+    """Process raw ILI pig-run data into a feature table reference; not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -46,23 +42,24 @@ class PigRunDataProcessor(Knot):
         run_path: str,
         **_: Any,
     ) -> dict[str, Any]:
-        """Process the pig-run file path and return a feature table summary for the pipeline.
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             pipeline_id: Non-empty pipeline identifier string.
             run_path: Non-empty file path to the ILI data file.
 
         Returns:
-            Dict with ``pipeline_id``, ``feature_count`` (int number of
-            anomaly features detected), and ``longest_anomaly_in`` (float
-            length of the longest anomaly in inches).
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         if not isinstance(pipeline_id, str) or not pipeline_id:
             raise ValueError("PigRunDataProcessor: pipeline_id must be a non-empty string")
         if not isinstance(run_path, str) or not run_path:
             raise ValueError("PigRunDataProcessor: run_path must be a non-empty string")
-        return {
-            "pipeline_id": pipeline_id,
-            "feature_count": 0,
-            "longest_anomaly_in": 0.0,
-        }
+        raise NotImplementedError(
+            "PigRunDataProcessor: not implemented yet (parsing an ILI pig-run data file (vendor "
+            "feature-list formats) into anomaly counts and lengths); no synthetic result is produced"
+        )

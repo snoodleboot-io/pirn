@@ -77,7 +77,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 initial_velocity_m_s=2200.0,
             )
 
-    async def test_inner_pipeline_runs(self) -> None:
+    async def test_inner_pipeline_surfaces_not_implemented_leaf(self) -> None:
         with Tapestry() as t:
             self._make_knot()
         with (
@@ -91,5 +91,9 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
             ),
         ):
             result = await t.run(RunRequest())
-        assert result.succeeded
-        assert "wf" in result.outputs
+        assert not result.succeeded
+        [failure] = result.exceptions
+        assert failure.knot_id == "wf"
+        assert failure.exc_type == "SubTapestryError"
+        assert "cmp_extract: NotImplementedError: CmpGatherExtractor" in failure.message
+        assert "header_parse: NotImplementedError: SegyHeaderParser" in failure.message

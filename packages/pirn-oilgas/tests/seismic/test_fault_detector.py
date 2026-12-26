@@ -30,8 +30,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, r"\[0, 1\]"):
             await knot.process(attribute_volume=_VOLUME, coherence_threshold=2.0)
 
-    async def test_returns_fault_volume(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(attribute_volume=_VOLUME, coherence_threshold=0.5)
-        assert isinstance(out, SegyVolume)
-        assert out.volume_id.endswith(":faults")
+        with self.assertRaisesRegex(NotImplementedError, "FaultDetector"):
+            await knot.process(attribute_volume=_VOLUME, coherence_threshold=0.5)

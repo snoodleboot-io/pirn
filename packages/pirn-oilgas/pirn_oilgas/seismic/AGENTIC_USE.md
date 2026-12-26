@@ -107,3 +107,24 @@ result = await t.run(RunRequest(parameters={"raw_traces": trace_array}))
 | Detect faults from coherence | `FaultDetector(coherence_volume=coherence)` |
 
 *See also: [oilgas AGENTIC_USE.md](../AGENTIC_USE.md)*
+
+## Not implemented yet
+
+These knots validate their inputs and then raise `NotImplementedError`. They never return a synthetic result, so a pipeline that reaches one fails with a clear error. The real computation each needs is in brackets.
+
+- `AcousticImpedanceInverter` (iterative model-based inversion)
+- `CmpGatherExtractor` (trace extraction with `segyio`)
+- `FaultDetector` (coherence thresholding over trace samples)
+- `FrequencyDecomposer` (spectral decomposition (STFT / CWT))
+- `HorizonPicker` (auto-tracking from a seed pick)
+- `MigrationProcessor` (Kirchhoff / RTM / phase-shift / Stolt migration)
+- `NmoCorrection` (normal-moveout time shifts)
+- `SegyHeaderParser` (trace-header reading with `segyio`)
+- `SeismicAttributeCalculator` (envelope, phase, frequency, coherence, RMS and sweetness attributes)
+- `StackProcessor` (CMP stacking)
+- `StaticCorrection` (elevation and weathering static shifts)
+- `SubvolumeExtractor` (cropping the sample buffer)
+- `VelocityAnalyzer` (semblance velocity picking)
+
+`VelocityModelBuilder` implements only `interpolation_method="idw"`; `kriging` and `natural_neighbor` raise `NotImplementedError`. Every node needs `velocity_m_s`, `inline` and `xline`. `SeismicQCCheck` also fails (`ValueError`) when a trace sample exceeds `max_amplitude`; failures raise, so a returned result always has `passed=True` and empty `issues`.
+

@@ -32,10 +32,9 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "seed_inline"):
             await knot.process(volume=_VOLUME, horizon_name="top_a", seed_inline=-1, seed_xline=0)
 
-    async def test_returns_horizon_volume(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(
-            volume=_VOLUME, horizon_name="niobrara", seed_inline=10, seed_xline=20
-        )
-        assert isinstance(out, SegyVolume)
-        assert "horizon_niobrara" in out.volume_id
+        with self.assertRaisesRegex(NotImplementedError, "HorizonPicker"):
+            await knot.process(
+                volume=_VOLUME, horizon_name="niobrara", seed_inline=10, seed_xline=20
+            )

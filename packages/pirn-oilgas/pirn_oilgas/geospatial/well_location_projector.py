@@ -1,21 +1,8 @@
 """``WellLocationProjector`` — project a well's surface location onto a CRS.
 
-Algorithm:
-    1. Receive ``well_id``, ``longitude_deg``, ``latitude_deg``, and ``target_crs``.
-    2. Validate all inputs (well_id non-empty, coordinates in valid ranges, crs non-empty).
-    3. Reproject (longitude, latitude) from WGS-84 into the target CRS.
-    4. Return a dict with ``well_id``, projected ``x``, ``y``, and ``crs``.
-
-Math:
-    For a UTM projection the easting/northing are computed as:
-
-    $$x = k_0 \\, N \\left(\\lambda + \\cdots \\right) + 500{,}000 \\text{ m}$$
-    $$y = k_0 \\left(M + N \\tan\\phi \\left(\\frac{\\lambda^2}{2} + \\cdots\\right)\\right)$$
-
-    where :math:`\\phi` is latitude, :math:`\\lambda` is longitude offset from the
-    central meridian, :math:`N` is the radius of curvature in the prime vertical,
-    :math:`M` is the meridional arc length, and :math:`k_0 = 0.9996` is the
-    scale factor at the central meridian (Snyder, 1987).
+Not implemented yet. This knot will: project a WGS-84 longitude/latitude into the target CRS
+with PROJ (``pyproj``). ``process()`` validates its inputs and then raises
+``NotImplementedError``; no synthetic result is produced.
 
 References:
     - Snyder, J.P. (1987). *Map Projections — A Working Manual*. USGS
@@ -25,19 +12,14 @@ References:
 
 from __future__ import annotations
 
-import math
-from typing import Any, ClassVar
+from typing import Any
 
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 
 class WellLocationProjector(Knot):
-    """Project a (lon, lat) surface location into a configured CRS."""
-
-    # Equirectangular scale factors (Snyder, 1987, §4).
-    _meters_per_deg_lat: ClassVar[float] = 110_540.0
-    _meters_per_deg_lon_at_equator: ClassVar[float] = 111_320.0
+    """Project a (lon, lat) surface location into a configured CRS; not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -66,7 +48,7 @@ class WellLocationProjector(Knot):
         target_crs: str,
         **_: Any,
     ) -> dict[str, Any]:
-        """Project the (longitude, latitude) coordinates into the target CRS and return the well location record.
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             well_id: Non-empty well identifier string.
@@ -75,8 +57,12 @@ class WellLocationProjector(Knot):
             target_crs: Non-empty CRS identifier string.
 
         Returns:
-            Dict with ``well_id``, projected ``x`` and ``y`` coordinates,
-            and the target ``crs`` string.
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            TypeError: If an input has the wrong type.
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         if not isinstance(well_id, str) or not well_id:
             raise ValueError("WellLocationProjector: well_id must be a non-empty string")
@@ -90,19 +76,8 @@ class WellLocationProjector(Knot):
             raise ValueError("WellLocationProjector: latitude_deg must lie in [-90, 90]")
         if not isinstance(target_crs, str) or not target_crs:
             raise ValueError("WellLocationProjector: target_crs must be a non-empty string")
-
-        # Equirectangular projection: easting scales by cos(lat) to correct for
-        # meridian convergence (Snyder 1987, eq. 4-1).
-        x_m = (
-            float(longitude_deg)
-            * WellLocationProjector._meters_per_deg_lon_at_equator
-            * math.cos(math.radians(float(latitude_deg)))
+        raise NotImplementedError(
+            "WellLocationProjector: not implemented yet (projecting WGS-84 longitude/latitude into "
+            "the target CRS requires 'pyproj' (PROJ), which is not part of any pirn-oilgas extra); no"
+            " synthetic result is produced"
         )
-        y_m = float(latitude_deg) * WellLocationProjector._meters_per_deg_lat
-
-        return {
-            "well_id": well_id,
-            "x": float(x_m),
-            "y": float(y_m),
-            "crs": target_crs,
-        }

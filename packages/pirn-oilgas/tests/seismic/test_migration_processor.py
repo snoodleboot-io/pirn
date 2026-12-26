@@ -25,14 +25,13 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "method"):
             await knot.process(volume=_VOLUME, method="not_a_method")
 
-    async def test_returns_migrated_volume(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(volume=_VOLUME, method="kirchhoff")
-        assert isinstance(out, SegyVolume)
-        assert "migrated_kirchhoff" in out.volume_id
+        with self.assertRaisesRegex(NotImplementedError, "MigrationProcessor"):
+            await knot.process(volume=_VOLUME, method="kirchhoff")
 
-    async def test_accepts_all_valid_methods(self) -> None:
+    async def test_every_valid_method_raises_not_implemented(self) -> None:
         for method in ("kirchhoff", "rtm", "phase_shift", "stolt"):
             knot = self._make_knot(method=method)
-            out = await knot.process(volume=_VOLUME, method=method)
-            assert isinstance(out, SegyVolume)
+            with self.assertRaisesRegex(NotImplementedError, "MigrationProcessor"):
+                await knot.process(volume=_VOLUME, method=method)

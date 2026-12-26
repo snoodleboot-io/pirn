@@ -81,7 +81,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 rw=0.05,
             )
 
-    async def test_inner_pipeline_completes(self) -> None:
+    async def test_inner_pipeline_surfaces_not_implemented_leaf(self) -> None:
         with Tapestry() as t:
             self._make_knot()
         with patch(
@@ -89,5 +89,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
             side_effect=_fake_decode,
         ):
             result = await t.run(RunRequest())
-        assert result.succeeded
-        assert "wf" in result.outputs
+        assert not result.succeeded
+        [failure] = result.exceptions
+        assert failure.knot_id == "wf"
+        assert "NotImplementedError: LogNormalizer" in failure.message

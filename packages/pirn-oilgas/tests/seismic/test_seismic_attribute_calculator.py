@@ -27,8 +27,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "attribute"):
             await knot.process(volume=_VOLUME, attribute="not_real")
 
-    async def test_returns_attribute_volume(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot(attribute="rms_amplitude")
-        out = await knot.process(volume=_VOLUME, attribute="rms_amplitude")
-        assert isinstance(out, SegyVolume)
-        assert "attr_rms_amplitude" in out.volume_id
+        with self.assertRaisesRegex(NotImplementedError, "SeismicAttributeCalculator"):
+            await knot.process(volume=_VOLUME, attribute="rms_amplitude")

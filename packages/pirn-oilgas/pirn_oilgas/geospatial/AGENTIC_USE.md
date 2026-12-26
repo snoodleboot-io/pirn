@@ -80,3 +80,11 @@ result = await t.run(RunRequest(parameters={"well_locations": well_gdf, "lease_b
 | Unify asset spatial layers | `InfrastructureAssetMapper(assets=asset_list)` |
 
 *See also: [oilgas AGENTIC_USE.md](../AGENTIC_USE.md)*
+
+## Not implemented yet
+
+These knots validate their inputs and then raise `NotImplementedError`. They never return a synthetic result, so a pipeline that reaches one fails with a clear error. The real computation each needs is in brackets.
+
+- `CoordinateSystemTransformer` (reprojection with `pyproj` (not in any pirn-oilgas extra))
+- `WellLocationProjector` (WGS-84 to target-CRS projection with `pyproj` (not in any pirn-oilgas extra))
+

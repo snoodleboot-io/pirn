@@ -36,14 +36,12 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 regularization=-1.0,
             )
 
-    async def test_returns_impedance_volume(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(
-            seismic_volume=_SEISMIC,
-            wavelet=_WAVELET,
-            low_frequency_model=_LF_MODEL,
-            regularization=0.01,
-        )
-        assert "impedance_volume" in out
-        assert "misfit" in out
-        assert isinstance(out["misfit"], float)
+        with self.assertRaisesRegex(NotImplementedError, "AcousticImpedanceInverter"):
+            await knot.process(
+                seismic_volume=_SEISMIC,
+                wavelet=_WAVELET,
+                low_frequency_model=_LF_MODEL,
+                regularization=0.01,
+            )

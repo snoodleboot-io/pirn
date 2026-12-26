@@ -30,8 +30,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "method"):
             await knot.process(pressure_series=_SERIES, method="bogus")
 
-    async def test_returns_perm_skin(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(pressure_series=_SERIES, method="horner")
-        assert "permeability_md" in out
-        assert "skin" in out
+        with self.assertRaisesRegex(NotImplementedError, "WellTestAnalyzer"):
+            await knot.process(pressure_series=_SERIES, method="horner")

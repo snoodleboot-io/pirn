@@ -39,13 +39,11 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 replacement_velocity_m_s=0.0,
             )
 
-    async def test_returns_corrected_volume(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(
-            gather=_GATHER,
-            datum_elevation_m=200.0,
-            replacement_velocity_m_s=1800.0,
-        )
-        assert isinstance(out, SegyVolume)
-        assert ":static_" in out.volume_id
-        assert "ms" in out.volume_id
+        with self.assertRaisesRegex(NotImplementedError, "StaticCorrection"):
+            await knot.process(
+                gather=_GATHER,
+                datum_elevation_m=200.0,
+                replacement_velocity_m_s=1800.0,
+            )

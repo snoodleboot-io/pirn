@@ -51,18 +51,15 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 sample_end=10,
             )
 
-    async def test_returns_sub_volume_with_dims(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(
-            volume=_VOLUME,
-            inline_start=0,
-            inline_end=10,
-            xline_start=0,
-            xline_end=20,
-            sample_start=0,
-            sample_end=30,
-        )
-        assert isinstance(out, SegyVolume)
-        assert out.inline_count == 10
-        assert out.xline_count == 20
-        assert out.sample_count == 30
+        with self.assertRaisesRegex(NotImplementedError, "SubvolumeExtractor"):
+            await knot.process(
+                volume=_VOLUME,
+                inline_start=0,
+                inline_end=10,
+                xline_start=0,
+                xline_end=20,
+                sample_start=0,
+                sample_end=30,
+            )

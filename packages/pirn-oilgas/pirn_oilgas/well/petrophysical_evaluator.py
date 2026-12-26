@@ -5,8 +5,10 @@ Algorithm:
     2. Compute volume of shale (VSH) from the gamma-ray curve.
     3. Compute effective porosity (PHIE) from RHOB (preferred) or an existing
        PHI curve, corrected for clay volume.
-    4. Compute water saturation (SW) via the Archie equation using RT if
-       available, otherwise default to fully water-saturated (SW = 1.0).
+    4. Compute water saturation (SW) via the Archie equation using RT; a payload
+       without RT raises ``ValueError`` (no saturation is assumed). The equation
+       uses fixed a = 1, m = n = 2 and Rw = 0.1 ohm.m, and VSH/PHIE use fixed
+       GR_clean = 20, GR_shale = 120, matrix density 2.65 and fluid density 1.0.
     5. Return a LASPayload augmented with VSH, PHIE, and SW curves.
 
 Math:
@@ -83,14 +85,10 @@ class PetrophysicalEvaluator(Knot):
                 raise ValueError("PetrophysicalEvaluator: need GR and either RHOB or a PHI curve")
             phie = phi_curve * (1.0 - vsh)
 
-        depth_count = len(gr)
-        if "RT" in curve_data:
-            rt = curve_data["RT"]
-            sw = np.clip(
-                (1.0 * 0.1 / (phie**2 * rt + PetrophysicalEvaluator._eps)) ** 0.5, 0.0, 1.0
-            )
-        else:
-            sw = np.ones(depth_count, dtype=np.float64)
+        if "RT" not in curve_data:
+            raise ValueError("PetrophysicalEvaluator: need an RT curve to compute water saturation")
+        rt = curve_data["RT"]
+        sw = np.clip((1.0 * 0.1 / (phie**2 * rt + PetrophysicalEvaluator._eps)) ** 0.5, 0.0, 1.0)
 
         return vsh, phie, sw
 
@@ -108,10 +106,14 @@ class PetrophysicalEvaluator(Knot):
 
         Args:
             payload: LASPayload to run the interpretation pass over; must contain
-                a ``GR`` curve and either ``RHOB`` or a ``PHI_*`` curve.
+                a ``GR`` curve, either ``RHOB`` or a ``PHI_*`` curve, and an ``RT`` curve.
 
         Returns:
             LASPayload with ``VSH``, ``PHIE``, and ``SW`` curves appended.
+
+        Raises:
+            ValueError: If ``GR``, a porosity source (``RHOB`` or ``PHI_*``), or ``RT``
+                is missing.
         """
         vsh, phie, sw = await asyncio.to_thread(
             PetrophysicalEvaluator._compute_curves, payload.data

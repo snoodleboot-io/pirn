@@ -1,21 +1,8 @@
 """``CasingDesignEvaluator`` — evaluate a casing design against a load case.
 
-Algorithm:
-    1. Receive a 3-D well path and positive ``burst_limit_psi``,
-       ``collapse_limit_psi``, and ``tension_limit_lbf`` design limits.
-    2. Validate that all three limits are positive numbers.
-    3. Compute the safety factors for burst, collapse, and tension loads
-       along the well path.
-    4. Return a dict with well ID, safety factors, and overall pass/fail.
-
-Math:
-    Burst safety factor:
-
-    $$SF_{burst} = \\frac{p_{burst}^{rating}}{p_{burst}^{design}}$$
-
-    Collapse safety factor:
-
-    $$SF_{collapse} = \\frac{p_{collapse}^{rating}}{p_{collapse}^{design}}$$
+Not implemented yet. This knot will: evaluate burst, collapse and tension safety factors of a
+casing design against the applied loads. ``process()`` validates its inputs and then raises
+``NotImplementedError``; no synthetic result is produced.
 
 References:
     - API Specification 5CT (11th ed., 2018) — Specification for Casing and
@@ -35,7 +22,7 @@ from pirn_oilgas.types.well_path_3d import WellPath3D
 
 
 class CasingDesignEvaluator(Knot):
-    """Evaluate a casing design against burst, collapse, and tension limits."""
+    """Evaluate a casing design against burst, collapse, and tension limits; not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -64,7 +51,7 @@ class CasingDesignEvaluator(Knot):
         tension_limit_lbf: float,
         **_: Any,
     ) -> dict[str, Any]:
-        """Evaluate the well path against configured burst, collapse, and tension limits and return the safety-factor dict.
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             well_path: 3-D well path providing geometry and depth context.
@@ -73,7 +60,12 @@ class CasingDesignEvaluator(Knot):
             tension_limit_lbf: Positive tension load rating in lbf.
 
         Returns:
-            Dict with keys ``well_id``, ``burst_safety_factor``, ``collapse_safety_factor``, ``tension_safety_factor``, and ``passed``.
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            TypeError: If an input has the wrong type.
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         for label, value in (
             ("burst_limit_psi", burst_limit_psi),
@@ -84,17 +76,8 @@ class CasingDesignEvaluator(Knot):
                 raise TypeError(f"CasingDesignEvaluator: {label} must be numeric")
             if value <= 0.0:
                 raise ValueError(f"CasingDesignEvaluator: {label} must be positive")
-        tvd_ft = well_path.point_count * 10.0
-        applied_burst_psi = max(0.052 * 8.6 * tvd_ft, 1e-6)
-        applied_collapse_psi = max(0.052 * 9.0 * tvd_ft, 1e-6)
-        applied_tension_lbf = max(tvd_ft * 20.0, 1e-6)
-        burst_sf = max(burst_limit_psi / applied_burst_psi, 0.01)
-        collapse_sf = max(collapse_limit_psi / applied_collapse_psi, 0.01)
-        tension_sf = max(tension_limit_lbf / applied_tension_lbf, 0.01)
-        return {
-            "well_id": well_path.well_id,
-            "burst_safety_factor": burst_sf,
-            "collapse_safety_factor": collapse_sf,
-            "tension_safety_factor": tension_sf,
-            "passed": burst_sf >= 1.0 and collapse_sf >= 1.0 and tension_sf >= 1.0,
-        }
+        raise NotImplementedError(
+            "CasingDesignEvaluator: not implemented yet (burst, collapse and tension loads computed "
+            "from the true vertical depth, mud weights and string weight of the well path, while a "
+            "WellPath3D reference carries only a point count); no synthetic result is produced"
+        )

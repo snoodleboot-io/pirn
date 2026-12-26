@@ -30,10 +30,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "positive"):
             await knot.process(volume=_VOLUME, center_frequencies_hz=(10.0, -5.0))
 
-    async def test_returns_volume_per_band(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(volume=_VOLUME, center_frequencies_hz=(10.0, 30.0, 60.0))
-        assert isinstance(out, tuple)
-        assert len(out) == 3
-        for v in out:
-            assert isinstance(v, SegyVolume)
+        with self.assertRaisesRegex(NotImplementedError, "FrequencyDecomposer"):
+            await knot.process(volume=_VOLUME, center_frequencies_hz=(10.0, 30.0, 60.0))

@@ -273,20 +273,19 @@ from pirn_oilgas.workflows.wellbore_petrophysics_workflow import WellborePetroph
 
 **Relying on RESQML or WITSML connectors for array data.** Both connectors flatten the XML envelope only. HDF5 sidecar arrays (RESQML grid geometry/properties, WITSML time-depth data) are not decoded — they appear as raw text or are absent.
 
-**Calling geospatial knots without `pyproj`.** `CoordinateSystemTransformer` and dependants raise `ImportError` at runtime without `pyproj`. Install explicitly; it is not bundled in `pirn[oilgas]`.
+**Calling the geospatial projection knots.** `CoordinateSystemTransformer` and `WellLocationProjector` are not implemented yet and raise `NotImplementedError`; the real implementation will need `pyproj`, which is not part of any pirn-oilgas extra.
 
 ---
 
 ## Constraints and gotchas
 
-- **Knots are slim stubs.** All oilgas knots validate inputs and return typed result references. The real computation (segyio, lasio, scipy) is invoked at runtime inside `process()`. The graph imports and type-checks without the extras installed; only `process()` calls fail.
+- **Some knots are not implemented yet.** Knots listed under "Not implemented yet" in each subpackage's `AGENTIC_USE.md` validate their inputs and then raise `NotImplementedError`; they never return a synthetic result. The rest compute real results; the optional SDKs (segyio, lasio, resfo, scipy) are imported at runtime inside `process()`, so the graph imports without the extras installed and only `process()` calls fail.
 - **`LasObjectStoreAssembler` depth unit.** Accepted values are `"m"` and `"ft"` only. Anything else raises `ValueError` at construction time.
 - **SEG-D without `segpy`.** The pure-Python fallback reads only the 32-byte General Header Block 1. Vendor-specific Extended Header Blocks are silently skipped. Install `segpy` for fuller decode.
 - **DLIS corrupt channels.** A channel that cannot be read emits `data=b""` rather than raising. Downstream QC knots must check for empty `data` bytes explicitly.
 - **SEG-Y encode geometry.** Encoded files have `sorting=None` (unsorted). If a downstream consumer requires sorted geometry, call `segyio` directly after pirn writes the file.
 - **`ScadaDatabaseAssembler` receives already-fetched rows.** Pass pre-fetched `list[tuple]` rows plus tag and interval metadata. The assembler performs no I/O and does not require a live connection.
-- **`MonteCarloSimulator` is probabilistic.** Results differ across runs unless the seed is fixed via the knot's configuration. Fix the seed in tests.
-- **`EclipseSmspecParser` / `CmgSsfileParser` are parse-only.** They produce Python dicts from simulator summary files; they do not drive or control the simulators.
+- **`CmgSsfileParser` is parse-only.** It produces Python dicts from simulator summary files; it does not drive or control the simulators. `EclipseSmspecParser` is not implemented yet and raises `NotImplementedError`.
 
 ---
 

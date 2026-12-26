@@ -42,7 +42,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
             las = LasObjectStoreAssembler(
                 body=body,
                 well_id="W",
-                curves=("GR", "RHOB"),
+                curves=("GR", "RHOB", "RT"),
                 depth_unit="m",
                 _config=KnotConfig(id="i"),
             )
@@ -60,3 +60,13 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         assert "VSH" in out.data
         assert "PHIE" in out.data
         assert "SW" in out.data
+
+    async def test_rejects_payload_without_rt(self) -> None:
+        k = PetrophysicalEvaluator.__new__(PetrophysicalEvaluator)
+        object.__setattr__(k, "_config", KnotConfig(id="x"))
+        payload = LASPayload(
+            metadata=LASFile(well_id="W", curves=("GR", "RHOB")),
+            data={"GR": np.full(5, 60.0), "RHOB": np.full(5, 2.3)},
+        )
+        with self.assertRaisesRegex(ValueError, "RT"):
+            await k.process(payload=payload)

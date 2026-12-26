@@ -4,8 +4,10 @@ Algorithm:
     1. Receive a LASPayload, a ``method`` string, formation water
        resistivity ``rw``, and Archie exponents ``a``, ``m``, ``n``.
     2. Validate that ``method`` is supported and all numeric inputs are
-       positive.
-    3. Apply the selected saturation model to the resistivity and porosity
+       positive. ``indonesia`` and ``waxman_smits`` raise ``NotImplementedError``;
+       they are not silently computed with another model.
+    3. Apply the selected saturation model (``archie`` or ``simandoux``; Simandoux
+       requires a ``VSH`` curve and assumes a shale resistivity of 4 ohm.m) to the resistivity and porosity
        curves in ``curve_data``.
     4. Return a LASPayload augmented with the computed water-saturation curve.
 
@@ -149,11 +151,24 @@ class WaterSaturationCalculator(Knot):
 
         Returns:
             LASPayload with a water-saturation curve named ``SW_{method}`` appended.
+
+        Raises:
+            TypeError: If a numeric input is not numeric.
+            ValueError: If ``method`` is unknown, a numeric input is not positive, or a
+                required curve (porosity, ``RT``, and ``VSH`` for simandoux) is missing.
+            NotImplementedError: If ``method`` is ``indonesia`` or ``waxman_smits``.
         """
         _valid_methods = frozenset({"archie", "simandoux", "indonesia", "waxman_smits"})
         if method not in _valid_methods:
             raise ValueError(
                 f"WaterSaturationCalculator: method must be one of {sorted(_valid_methods)}"
+            )
+        if method in ("indonesia", "waxman_smits"):
+            raise NotImplementedError(
+                f"WaterSaturationCalculator: method {method!r} is not implemented yet "
+                "(Indonesia needs Rsh and Vsh in the Poupon-Leveaux form; Waxman-Smits needs "
+                "cation-exchange capacity Qv); only 'archie' and 'simandoux' are available and "
+                "no other model is substituted for it"
             )
         for label, value in (
             ("rw", rw),
@@ -174,7 +189,12 @@ class WaterSaturationCalculator(Knot):
         rt = curve_data["RT"]
 
         if method == "simandoux":
-            vsh = curve_data.get("VSH", np.zeros_like(phi))
+            if "VSH" not in curve_data:
+                raise ValueError(
+                    "WaterSaturationCalculator: 'VSH' curve required in curve_data for simandoux; "
+                    "run VshaleCalculator first"
+                )
+            vsh = curve_data["VSH"]
             sw = WaterSaturationCalculator._simandoux(
                 phi, rt, vsh, tortuosity_factor, rw, cementation_exponent, saturation_exponent
             )

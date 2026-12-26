@@ -30,8 +30,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "positive"):
             await knot.process(gather=_GATHER, stacking_velocity_m_s=0.0)
 
-    async def test_returns_corrected_volume(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(gather=_GATHER, stacking_velocity_m_s=2500.0)
-        assert isinstance(out, SegyVolume)
-        assert out.volume_id.endswith(":nmo")
+        with self.assertRaisesRegex(NotImplementedError, "NmoCorrection"):
+            await knot.process(gather=_GATHER, stacking_velocity_m_s=2500.0)

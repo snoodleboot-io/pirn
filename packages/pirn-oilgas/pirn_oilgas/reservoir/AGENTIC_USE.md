@@ -99,3 +99,15 @@ result = await t.run(RunRequest(parameters={"smspec_bytes": raw_bytes, "pvt_tabl
 | Compute RQI and FZI | `ReservoirQualityIndexer(core_data=core_param)` |
 
 *See also: [oilgas AGENTIC_USE.md](../AGENTIC_USE.md)*
+
+## Not implemented yet
+
+These knots validate their inputs and then raise `NotImplementedError`. They never return a synthetic result, so a pipeline that reaches one fails with a clear error. The real computation each needs is in brackets.
+
+- `EclipseSmspecParser` (reading SMSPEC and UNSMRY with `resfo`)
+- `MaterialBalanceCalculator` (Havlena-Odeh with pressure-dependent PVT lookups)
+- `MonteCarloSimulator` (sampling over per-parameter input distributions)
+- `PressureTransientAnalyzer` (Horner analysis with explicit fluid/test inputs and log-log derivative analysis)
+- `RelativePermeabilityModeler` (fitting kr curves to measured saturation-function data)
+- `ReservesEstimationPipeline` (PRMS reserves categories from a decline fit with uncertainty)
+

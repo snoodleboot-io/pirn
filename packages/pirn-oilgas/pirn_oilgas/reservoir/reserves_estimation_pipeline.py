@@ -1,28 +1,8 @@
 """``ReservesEstimationPipeline`` — estimate proved, probable, and possible reserves using decline curve analysis.
 
-Algorithm:
-    1. Receive a ``production_history`` list, a positive
-       ``economic_limit_bopd``, and a ``royalty_rate`` in [0, 1).
-    2. Validate that ``economic_limit_bopd`` is a positive number and
-       ``royalty_rate`` lies in [0, 1).
-    3. Integrate a simple exponential decline to the economic limit to
-       derive EUR.
-    4. Apply royalty deduction and SPE-PRMS uncertainty factors to
-       compute 1P / 2P / 3P reserves.
-    5. Return a dict with ``proved_reserves_mbo``, ``probable_reserves_mbo``,
-       ``possible_reserves_mbo``, and ``eur_mbo``.
-
-Math:
-    Exponential decline EUR to economic limit :math:`q_{el}`:
-
-    $$\\text{EUR} = q_i \\int_0^{t_{el}} e^{-D t} \\, dt
-      = \\frac{q_i - q_{el}}{D}$$
-
-    Net proved reserves (1P):
-
-    $$N_{1P} = (1 - r) \\cdot \\text{EUR}$$
-
-    where :math:`r` is the royalty rate.
+Not implemented yet. This knot will: estimate proved, probable and possible reserves and EUR
+from production history. ``process()`` validates its inputs and then raises
+``NotImplementedError``; no synthetic result is produced.
 
 References:
     - SPE-PRMS-2018 — Petroleum Resources Management System, Section 2
@@ -35,20 +15,14 @@ References:
 
 from __future__ import annotations
 
-import asyncio
-from typing import Any, ClassVar
+from typing import Any
 
-import numpy as np
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 
 class ReservesEstimationPipeline(Knot):
-    """Estimate 1P/2P/3P reserves and EUR from a production history using decline analysis."""
-
-    # SPE-PRMS uncertainty scalars for 2P and 3P relative to 1P (Section 2.4).
-    _probable_factor: ClassVar[float] = 0.3
-    _possible_factor: ClassVar[float] = 0.1
+    """Estimate 1P/2P/3P reserves and EUR from a production history using decline analysis; not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -74,7 +48,7 @@ class ReservesEstimationPipeline(Knot):
         royalty_rate: float,
         **_: Any,
     ) -> dict[str, Any]:
-        """Estimate reserves categories and EUR from production history.
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             production_history: List of dicts with ``date_iso`` and ``rate_bopd``
@@ -83,9 +57,12 @@ class ReservesEstimationPipeline(Knot):
             royalty_rate: Royalty fraction in [0, 1).
 
         Returns:
-            Dict with ``proved_reserves_mbo`` (float),
-            ``probable_reserves_mbo`` (float), ``possible_reserves_mbo`` (float),
-            and ``eur_mbo`` (float).
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            TypeError: If an input has the wrong type.
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         if not isinstance(economic_limit_bopd, (int, float)):
             raise TypeError("ReservesEstimationPipeline: economic_limit_bopd must be numeric")
@@ -95,48 +72,8 @@ class ReservesEstimationPipeline(Knot):
             raise TypeError("ReservesEstimationPipeline: royalty_rate must be numeric")
         if not (0.0 <= royalty_rate < 1.0):
             raise ValueError("ReservesEstimationPipeline: royalty_rate must be in [0, 1)")
-
-        rates = [float(r["rate_bopd"]) for r in production_history if "rate_bopd" in r]
-
-        if len(rates) < 2:
-            return {
-                "proved_reserves_mbo": 0.0,
-                "probable_reserves_mbo": 0.0,
-                "possible_reserves_mbo": 0.0,
-                "eur_mbo": 0.0,
-            }
-
-        return await asyncio.to_thread(
-            self._arps_integrate,
-            rates,
-            float(economic_limit_bopd),
-            float(royalty_rate),
+        raise NotImplementedError(
+            "ReservesEstimationPipeline: not implemented yet (SEC/PRMS reserves categories need a "
+            "decline-curve fit with uncertainty, not fixed probable/possible fractions of proved "
+            "reserves); no synthetic result is produced"
         )
-
-    @staticmethod
-    def _arps_integrate(rates: list[float], q_el: float, royalty: float) -> dict[str, Any]:
-        time_steps = np.arange(len(rates), dtype=np.float64)
-        log_q = np.log(np.array(rates, dtype=np.float64) + 1e-9)
-
-        slope, intercept = np.polyfit(time_steps, log_q, 1)
-        di_day = float(-slope)  # positive decline rate per time step (daily)
-        qi = float(np.exp(intercept))
-
-        if di_day > 1e-9 and qi > q_el:
-            t_aban = np.log(qi / q_el) / di_day
-            # Arps exponential EUR: integral of qi*exp(-di*t) from 0 to t_aban
-            eur_bbl = qi / di_day * (1.0 - np.exp(-di_day * t_aban))
-        else:
-            # Flat or increasing production: use observed cumulative as proxy
-            eur_bbl = float(np.sum(rates))
-
-        proved = eur_bbl * (1.0 - royalty) / 1000.0
-        probable = proved * ReservesEstimationPipeline._probable_factor
-        possible = proved * ReservesEstimationPipeline._possible_factor
-
-        return {
-            "proved_reserves_mbo": float(proved),
-            "probable_reserves_mbo": float(probable),
-            "possible_reserves_mbo": float(possible),
-            "eur_mbo": float(eur_bbl / 1000.0),
-        }

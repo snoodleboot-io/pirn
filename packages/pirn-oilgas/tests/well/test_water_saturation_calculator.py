@@ -56,6 +56,25 @@ class TestConstruction(unittest.IsolatedAsyncioTestCase):
             )
 
 
+class TestUnimplementedMethods(unittest.IsolatedAsyncioTestCase):
+    async def test_indonesia_and_waxman_smits_raise_instead_of_using_archie(self) -> None:
+        k = WaterSaturationCalculator.__new__(WaterSaturationCalculator)
+        object.__setattr__(k, "_config", KnotConfig(id="x"))
+        for method in ("indonesia", "waxman_smits"):
+            with self.assertRaisesRegex(NotImplementedError, "WaterSaturationCalculator"):
+                await k.process(payload=_LAS, method=method, rw=0.05)
+
+    async def test_simandoux_requires_vsh_curve(self) -> None:
+        k = WaterSaturationCalculator.__new__(WaterSaturationCalculator)
+        object.__setattr__(k, "_config", KnotConfig(id="x"))
+        payload = LASPayload(
+            metadata=LASFile(well_id="W", curves=("PHI_density", "RT")),
+            data={"PHI_density": np.full(5, 0.2), "RT": np.full(5, 20.0)},
+        )
+        with self.assertRaisesRegex(ValueError, "VSH"):
+            await k.process(payload=payload, method="simandoux", rw=0.05)
+
+
 class TestProcess(unittest.IsolatedAsyncioTestCase):
     async def test_appends_sw_curve(self) -> None:
         with Tapestry() as t:

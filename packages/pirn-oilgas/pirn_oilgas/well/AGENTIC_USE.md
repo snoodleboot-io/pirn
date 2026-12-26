@@ -93,3 +93,14 @@ result = await t.run(RunRequest(parameters={"las_curves": curve_dict}))
 | Extract zone averages for reporting | `ZoneStatisticsExtractor(curves=petro, tops=tops)` |
 
 *See also: [oilgas AGENTIC_USE.md](../AGENTIC_USE.md)*
+
+## Not implemented yet
+
+These knots validate their inputs and then raise `NotImplementedError`. They never return a synthetic result, so a pipeline that reaches one fails with a clear error. The real computation each needs is in brackets.
+
+- `CasingDesignEvaluator` (burst/collapse/tension loads from the well path geometry)
+- `DirectionalDrillingPlanner` (a minimum-curvature trajectory solver)
+- `LogNormalizer` (interpolating curves onto a target depth grid)
+
+`WaterSaturationCalculator` implements `archie` and `simandoux`; `indonesia` and `waxman_smits` raise `NotImplementedError`. `PermeabilityEstimator` requires an `SW_*` curve and `PetrophysicalEvaluator` requires an `RT` curve; neither assumes a default.
+

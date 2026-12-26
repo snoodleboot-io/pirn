@@ -19,8 +19,7 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
             _config=KnotConfig(id="st", validate_io=False),
         )
 
-    async def test_returns_stacked_volume(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(gather=_GATHER)
-        assert isinstance(out, SegyVolume)
-        assert out.volume_id.endswith(":stacked")
+        with self.assertRaisesRegex(NotImplementedError, "StackProcessor"):
+            await knot.process(gather=_GATHER)

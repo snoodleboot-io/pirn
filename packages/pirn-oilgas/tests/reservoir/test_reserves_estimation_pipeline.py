@@ -45,15 +45,11 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
                 royalty_rate=1.0,
             )
 
-    async def test_returns_reserves_categories(self) -> None:
+    async def test_raises_not_implemented(self) -> None:
         knot = self._make_knot()
-        out = await knot.process(
-            production_history=_HISTORY,
-            economic_limit_bopd=5.0,
-            royalty_rate=0.2,
-        )
-        assert "proved_reserves_mbo" in out
-        assert "probable_reserves_mbo" in out
-        assert "possible_reserves_mbo" in out
-        assert "eur_mbo" in out
-        assert out["proved_reserves_mbo"] > 0.0
+        with self.assertRaisesRegex(NotImplementedError, "ReservesEstimationPipeline"):
+            await knot.process(
+                production_history=_HISTORY,
+                economic_limit_bopd=5.0,
+                royalty_rate=0.2,
+            )

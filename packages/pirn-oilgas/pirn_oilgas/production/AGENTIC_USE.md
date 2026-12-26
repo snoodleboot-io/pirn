@@ -111,3 +111,14 @@ result = await t.run(RunRequest(parameters={"oil_rows": oil_row_list, "water_row
 | Analyse a well test | `WellTestAnalyzer(pressure_series=..., method=...)` |
 
 *See also: [oilgas AGENTIC_USE.md](../AGENTIC_USE.md)*
+
+## Not implemented yet
+
+These knots validate their inputs and then raise `NotImplementedError`. They never return a synthetic result, so a pipeline that reaches one fails with a clear error. The real computation each needs is in brackets.
+
+- `ArtificialLiftOptimizer` (a nodal-analysis performance model per lift type)
+- `DowntimeEventClassifier` (cause classification from alarm, work-order or regulatory records)
+- `ProductionTestValidator` (per-fluid rate series (a `ScadaPayload` carries one channel))
+- `SeparatorTestProcessor` (shrinkage from stock-tank/separator volumes via a flash calculation)
+- `WellTestAnalyzer` (Horner/MDH/deconvolution with rate history, fluid properties and net pay as inputs)
+

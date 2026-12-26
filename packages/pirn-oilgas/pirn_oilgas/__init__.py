@@ -1,8 +1,9 @@
 """Oil & Gas knot library.
 
-The orchestration knots ship as slim stubs that validate inputs and
-return typed result values. Production deployments that read SEG-Y or
-LAS payloads must install the optional extras::
+Most knots compute real results. Knots whose computation is not implemented yet
+validate their inputs and then raise ``NotImplementedError``; they never return a
+synthetic result. Each subpackage's ``AGENTIC_USE.md`` lists them. Production
+deployments that read SEG-Y or LAS payloads must install the optional extras::
 
     pip install 'pirn-oilgas[oilgas]'
 

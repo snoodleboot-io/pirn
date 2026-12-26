@@ -1,14 +1,8 @@
 """``HorizonPicker`` — auto-pick a seed horizon through a seismic volume.
 
-Algorithm:
-    1. Receive a seismic volume, a non-empty ``horizon_name`` string, and
-       non-negative integer ``seed_inline`` and ``seed_xline`` coordinates.
-    2. Validate all inputs.
-    3. Seed the auto-tracker at (``seed_inline``, ``seed_xline``) and
-       propagate a zero-crossing / peak pick across the survey footprint.
-    4. Return a SegyVolume reference representing the picked horizon surface.
-
-    underlying processing engine).
+Not implemented yet. This knot will: auto-pick a horizon through a seismic volume from a seed
+location. ``process()`` validates its inputs and then raises ``NotImplementedError``; no
+synthetic result is produced.
 
 References:
     - Dalley, R.M. et al. (1989). Dip and azimuth displays for 3D seismic
@@ -28,7 +22,7 @@ from pirn_oilgas.types.segy_volume import SegyVolume
 
 
 class HorizonPicker(Knot):
-    """Auto-pick a horizon through a volume from a seed inline / xline."""
+    """Auto-pick a horizon through a volume from a seed inline / xline; not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -57,7 +51,7 @@ class HorizonPicker(Knot):
         seed_xline: int,
         **_: Any,
     ) -> SegyVolume:
-        """Auto-pick the named horizon through the volume from the seed location and return the horizon SegyVolume.
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             volume: 3-D seismic volume to auto-pick the horizon through.
@@ -66,7 +60,11 @@ class HorizonPicker(Knot):
             seed_xline: Non-negative crossline index for the seed pick.
 
         Returns:
-            SegyVolume representing the picked horizon surface.
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         if not isinstance(horizon_name, str) or not horizon_name:
             raise ValueError("HorizonPicker: horizon_name must be a non-empty string")
@@ -74,6 +72,8 @@ class HorizonPicker(Knot):
             raise ValueError("HorizonPicker: seed_inline must be a non-negative integer")
         if not isinstance(seed_xline, int) or seed_xline < 0:
             raise ValueError("HorizonPicker: seed_xline must be a non-negative integer")
-        return SegyVolume(
-            volume_id=f"{volume.volume_id}:horizon_{horizon_name}",
+        raise NotImplementedError(
+            "HorizonPicker: not implemented yet (auto-tracking a horizon through the trace samples "
+            "from the seed pick, which a SegyVolume reference does not carry); no synthetic result is"
+            " produced"
         )

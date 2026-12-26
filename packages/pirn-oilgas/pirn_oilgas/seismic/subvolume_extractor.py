@@ -1,15 +1,8 @@
 """``SubvolumeExtractor`` — crop a seismic volume to a sub-cube of interest.
 
-Algorithm:
-    1. Receive a parent SegyVolume and six non-negative integer bounds:
-       ``inline_start``, ``inline_end``, ``xline_start``, ``xline_end``,
-       ``sample_start``, ``sample_end``.
-    2. Validate that all bounds are non-negative integers and that each
-       end exceeds its corresponding start.
-    3. Crop the parent volume to the specified inline, xline, and sample
-       ranges.
-    4. Return a SegyVolume reference for the extracted sub-cube.
-
+Not implemented yet. This knot will: crop a seismic volume to inline, crossline and sample
+bounds. ``process()`` validates its inputs and then raises ``NotImplementedError``; no synthetic
+result is produced.
 
 References:
     - Liner, C.L. (2004). *Elements of 3D Seismology*, 2nd ed. PennWell,
@@ -29,7 +22,7 @@ from pirn_oilgas.types.segy_volume import SegyVolume
 
 
 class SubvolumeExtractor(Knot):
-    """Extract a 3-D sub-cube from a parent volume."""
+    """Extract a 3-D sub-cube from a parent volume; not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -67,7 +60,7 @@ class SubvolumeExtractor(Knot):
         sample_end: int,
         **_: Any,
     ) -> SegyVolume:
-        """Crop the input volume to the configured inline, xline, and sample bounds and return the sub-volume.
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             volume: 3-D seismic volume to crop.
@@ -79,7 +72,11 @@ class SubvolumeExtractor(Knot):
             sample_end: Non-negative end sample index (exclusive); must exceed ``sample_start``.
 
         Returns:
-            SegyVolume trimmed to the configured inline, xline, and sample ranges.
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         for label, value in (
             ("inline_start", inline_start),
@@ -97,9 +94,8 @@ class SubvolumeExtractor(Knot):
             raise ValueError("SubvolumeExtractor: xline_end must exceed xline_start")
         if sample_end <= sample_start:
             raise ValueError("SubvolumeExtractor: sample_end must exceed sample_start")
-        return SegyVolume(
-            volume_id=f"{volume.volume_id}:sub",
-            inline_count=inline_end - inline_start,
-            xline_count=xline_end - xline_start,
-            sample_count=sample_end - sample_start,
+        raise NotImplementedError(
+            "SubvolumeExtractor: not implemented yet (cropping the trace sample buffer (a SegyVolume "
+            "reference carries only shape metadata) with 'segyio' (pirn-oilgas[oilgas])); no "
+            "synthetic result is produced"
         )

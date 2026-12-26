@@ -1,16 +1,8 @@
 """``StackProcessor`` — sum traces in a CMP gather to produce a stacked trace.
 
-Algorithm:
-    1. Receive an NMO-corrected CMP gather SegyVolume.
-    2. Sum all offset traces to produce a single zero-offset trace.
-    3. Return the stacked trace as a SegyVolume reference.
-
-Math:
-    Stacked trace sample at time :math:`t`:
-
-    $$s_{stack}(t) = \\frac{1}{N} \\sum_{j=1}^{N} s_j(t)$$
-
-    where :math:`N` is the number of offset traces (fold).
+Not implemented yet. This knot will: stack an NMO-corrected CMP gather into a single trace.
+``process()`` validates its inputs and then raises ``NotImplementedError``; no synthetic result
+is produced.
 
 References:
     - Mayne, W.H. (1962). Common reflection point horizontal data stacking
@@ -30,7 +22,7 @@ from pirn_oilgas.types.segy_volume import SegyVolume
 
 
 class StackProcessor(Knot):
-    """Stack a corrected CMP gather to a single (inline, xline) trace volume."""
+    """Stack a corrected CMP gather to a single (inline, xline) trace volume; not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -42,12 +34,18 @@ class StackProcessor(Knot):
         super().__init__(gather=gather, _config=_config, **kwargs)
 
     async def process(self, gather: SegyVolume, **_: Any) -> SegyVolume:
-        """Sum traces in the CMP gather and return the stacked trace as a SegyVolume.
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             gather: NMO-corrected CMP gather to stack.
 
         Returns:
-            SegyVolume of the stacked trace.
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
-        return SegyVolume(volume_id=f"{gather.volume_id}:stacked")
+        raise NotImplementedError(
+            "StackProcessor: not implemented yet (summing the NMO-corrected traces of a CMP gather, "
+            "which a SegyVolume reference does not carry); no synthetic result is produced"
+        )

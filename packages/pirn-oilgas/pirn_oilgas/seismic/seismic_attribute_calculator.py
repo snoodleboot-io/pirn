@@ -1,24 +1,8 @@
 """``SeismicAttributeCalculator`` — compute a named seismic attribute volume.
 
-Algorithm:
-    1. Receive a seismic volume and an ``attribute`` string naming the
-       attribute to compute.
-    2. Validate that ``attribute`` is one of the supported set.
-    3. Apply the corresponding transform (e.g. envelope for ``envelope``,
-       semblance for ``coherence``, RMS in a rolling window for
-       ``rms_amplitude``).
-    4. Return the attribute volume as a SegyVolume reference.
-
-Math:
-    Envelope (instantaneous amplitude):
-
-    $$A(t) = \\sqrt{s(t)^2 + \\mathcal{H}\\{s(t)\\}^2}$$
-
-    Sweetness attribute:
-
-    $$\\text{Sweetness} = \\frac{A(t)}{\\sqrt{f_i(t)}}$$
-
-    where :math:`f_i(t)` is instantaneous frequency.
+Not implemented yet. This knot will: compute a seismic attribute volume from an input volume.
+``process()`` validates its inputs and then raises ``NotImplementedError``; no synthetic result
+is produced.
 
 References:
     - Taner, M.T., Koehler, F. & Sheriff, R.E. (1979). Complex seismic trace
@@ -38,7 +22,7 @@ from pirn_oilgas.types.segy_volume import SegyVolume
 
 
 class SeismicAttributeCalculator(Knot):
-    """Compute a single attribute volume (envelope, instantaneous freq, ...)."""
+    """Compute a single attribute volume (envelope, instantaneous freq, ...); not implemented yet, raises ``NotImplementedError``."""
 
     def __init__(
         self,
@@ -51,7 +35,7 @@ class SeismicAttributeCalculator(Knot):
         super().__init__(volume=volume, attribute=attribute, _config=_config, **kwargs)
 
     async def process(self, volume: SegyVolume, attribute: str, **_: Any) -> SegyVolume:
-        """Compute the configured seismic attribute on the input volume and return the resulting attribute SegyVolume.
+        """Validate the inputs, then raise ``NotImplementedError`` (not implemented yet).
 
         Args:
             volume: Input seismic volume from which to compute the attribute.
@@ -60,7 +44,11 @@ class SeismicAttributeCalculator(Knot):
                 ``coherence``, ``rms_amplitude``, or ``sweetness``.
 
         Returns:
-            SegyVolume of the computed attribute.
+            Never returns; always raises ``NotImplementedError``.
+
+        Raises:
+            ValueError: If an input value is out of range.
+            NotImplementedError: Always, once inputs validate; no synthetic result is produced.
         """
         valid_attributes: frozenset[str] = frozenset(
             {
@@ -76,4 +64,8 @@ class SeismicAttributeCalculator(Knot):
             raise ValueError(
                 f"SeismicAttributeCalculator: attribute must be one of {sorted(valid_attributes)}"
             )
-        return SegyVolume(volume_id=f"{volume.volume_id}:attr_{attribute}")
+        raise NotImplementedError(
+            "SeismicAttributeCalculator: not implemented yet (computing the attribute (e.g. Hilbert-"
+            "transform envelope and phase, coherence) over the trace samples, which a SegyVolume "
+            "reference does not carry); no synthetic result is produced"
+        )
