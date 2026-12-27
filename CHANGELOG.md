@@ -11,6 +11,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+#### pirn-data writes in batches, reads only the batch's keys and dedups in near-linear time (PIR-904)
+- **Breaking: batched loaders write inside one transaction.** `DimTableLoad`, `FactTableLoad`, the Data Vault hub, link and bridge loaders, `BridgeTableBuilder`, `PartitionedOverwrite`, `ScdType5MiniDimWithCurrent`, `ScdType6Hybrid`, the analytics model knots (staging, intermediate, mart) and `GeoEnricher` now:
+  - fetch the existing keys once and classify rows in memory;
+  - write each statement kind with one `execute_many`, inside one transaction, like `ScdType1` and `ScdType2` already did. They used to make two or three round trips per row.
+  - With 2,000 rows on in-memory SQLite, each is 20–40x faster (for example `DimTableLoad` 0.63 s → 0.016 s). On a networked database the old cost was rows × round-trip latency.
+  - They now require a pool that supports `transaction()`.
+- **Breaking: a batch that would duplicate a natural key raises.** `DimTableLoad`, the Data Vault hub and link loaders, `ScdType5MiniDimWithCurrent` and `ScdType6Hybrid` check the keys they inserted, inside the transaction. If one natural key would end up on two rows, they raise `ValueError` and nothing is written. This happens, for example, with 'abc' and 'ABC' under a case-insensitive collation.
+- **SCD reads.** `ScdType1`, `ScdType2` and `ScdType7` read only the batch's keys instead of the whole current target table. A 100-row batch against a 16,000-row target is now 15x faster, and the time no longer grows with the target. Index the key column.
+- **`FuzzyDeduplicator`** clusters with union-find and skips pairs whose lengths cannot reach the threshold. 400 rows in one block now take 0.03 s instead of 7.5 s. Output is unchanged.
+- **`DaskCompute` and `IbisToTable`** count rows in the engine instead of materialising the result. Dask peak memory is flat (32M rows: 1.7 GB → 268 MB), and `IbisToTable` at 8M rows takes 1.8 s instead of 69 s.
+- **`RowHasher`** skips a strict hash attempt that was bound to fail for rows holding datetimes or decimals. It is about 25% faster, and hashes are unchanged.
 #### The engine's per-run and per-knot costs no longer grow with graph or module size (PIR-904)
 - **Lineage identity is computed once.** A knot's source record, config hash and literal-values hash are cached per class and per config instead of recomputed on every run. On Python 3.11 and 3.12, class-based knots re-read and re-parsed their whole module on every run: a warm run of 100 class knots from a 2,000-line module took 32 ms per knot, now 0.13 ms. Hashes are byte-identical.
 - **Status emitters no longer make wide graphs quadratic.** Pending `on_status` deliveries leave the run's set as they finish instead of being re-scanned on every event. An 8,000-knot flat graph with one emitter went from 16 s to 2.1 s. Drain order and first-failure surfacing are unchanged.
@@ -101,6 +112,9 @@ ADR agents-speaks-core WS6b, enforced by `tests/types/test_types_are_payload_or_
 - **Scrub:** the same command with `--apply` (or `SQLiteHistorySecretScrubber` / `DuckDBHistorySecretScrubber` / `PostgresHistorySecretScrubber` in `pirn.security.history_scrub`, each with `run(apply=...)`). It replaces each JSON object whose only key is `"secret"` with a string value — the shape every backend wrote — by the audit view `RunRecordJson` writes today, in one transaction per database, rewriting only matched rows; it is idempotent. SQLite: `locking_mode=EXCLUSIVE` (refused while any other connection has the file open), then `VACUUM` and a checked `wal_checkpoint(TRUNCATE)` — an incomplete checkpoint is an error. DuckDB: the symlink target is resolved, a hard-linked file is refused, and the database is copied into a fresh file (mode, owner and group kept; `fsync`-ed with its directory) that replaces the original. Postgres: run `VACUUM (FULL) runs, lineage` afterwards. This removes the old bytes from the **database file**; the replaced DuckDB file's unlinked inode, filesystem and SSD remanence, backups, WAL archives and emitter sinks are out of scope — rotate any credential that passed through a recorded run.
 
 ### Fixed
+
+#### `PartitionedOverwrite` replaces a partition atomically
+It deleted the partition and then inserted rows one by one outside a transaction, so a failed insert left the partition deleted or half loaded. The delete and the batched insert now run in one transaction.
 
 #### `MemorySearchRetriever` rejects a store that is not a `MemoryStore`
 `process()` raises `TypeError` for a non-`MemoryStore` `store`. It used to check only `top_k`, so a wrong store failed later inside the search call. Its test had been passing only because it also left out `top_k`.
