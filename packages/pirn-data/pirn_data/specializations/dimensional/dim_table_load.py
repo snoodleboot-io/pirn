@@ -166,13 +166,13 @@ class DimTableLoad(Knot):
         row (``= NULL`` is never true), so each such row is inserted.
         """
         select_q = f"SELECT {', '.join(nk_tuple)} FROM {target_table}"
-        existing = await KeyFilteredFetch.fetch_all(
+        existing = await KeyFilteredFetch.fetch_by_key(
             target_pool,
             select_q,
             nk_tuple,
             [nk for nk, _ in batch if None not in nk],
         )
-        known = {tuple(row) for row in existing}
+        known = set(existing)
         inserts: list[tuple[Any, ...]] = []
         updates: list[tuple[Any, ...]] = []
         for nk_values, non_key_values in batch:
@@ -218,7 +218,7 @@ class DimTableLoad(Knot):
         """
         valid_from_column, valid_to_column, current_flag_column = history_columns
         select_q = f"SELECT {', '.join((*nk_tuple, *non_key_tuple))} FROM {target_table}"
-        existing = await KeyFilteredFetch.fetch_all(
+        stored = await KeyFilteredFetch.fetch_by_key(
             target_pool,
             select_q,
             nk_tuple,
@@ -226,10 +226,6 @@ class DimTableLoad(Knot):
             extra_condition=f"{current_flag_column} = 1",
         )
         key_width = len(nk_tuple)
-        stored: dict[tuple[Any, ...], tuple[Any, ...]] = {}
-        for row in existing:
-            row_t = tuple(row)
-            stored.setdefault(row_t[:key_width], row_t[key_width:])
         value_end = 1 + key_width + len(non_key_tuple)
         pending: dict[tuple[Any, ...], list[Any]] = {}
         inserts: list[list[Any]] = []

@@ -15,7 +15,7 @@ Algorithm:
     4. For each dimension, read the natural-key to surrogate-key map once for
        the keys the batch uses (chunked ``IN`` filters), then resolve every
        row from that map; substitute ``unknown_sk`` when no match is found.
-       Matching is by Python value equality on the keys the dimension returns.
+       The database decides which dimension rows a key matches.
     5. INSERT every fact row (fact columns + resolved FKs) with one
        ``execute_many`` inside one transaction on the target pool.
     6. Return a summary dict with ``succeeded``, ``target_table``,
@@ -92,18 +92,14 @@ class FactTableLoad(Knot):
             f"SELECT {', '.join(nk_cols)}, {spec['surrogate_key_column']} FROM {spec['dim_table']}"
         )
         is_current = spec.get("is_current_column")
-        rows = await KeyFilteredFetch.fetch_all(
+        found = await KeyFilteredFetch.fetch_by_key(
             pool,
             select_q,
             nk_cols,
             [key for key in keys if None not in key],
             extra_condition=f"{is_current} = 1" if is_current else None,
         )
-        surrogate_map: dict[tuple[Any, ...], Any] = {}
-        for row in rows:
-            row_t = tuple(row)
-            surrogate_map.setdefault(row_t[: len(nk_cols)], row_t[len(nk_cols)])
-        return surrogate_map
+        return {key: values[0] for key, values in found.items()}
 
     @staticmethod
     def _build_insert_query(

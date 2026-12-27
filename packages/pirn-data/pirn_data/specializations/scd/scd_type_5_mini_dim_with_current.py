@@ -169,16 +169,15 @@ class ScdType5MiniDimWithCurrent(Knot):
         attr_batch = [tuple(row_dict[k] for k in mini_attr_tuple) for row_dict in row_dicts]
         # An attribute NULL never matches a stored row (``= NULL`` is never true),
         # so such a combination is neither looked up nor remembered.
-        found = await KeyFilteredFetch.fetch_all(
+        found = await KeyFilteredFetch.fetch_by_key(
             mini_pool,
             f"SELECT {', '.join(mini_attr_tuple)}, {mini_dim_key_column} FROM {mini_table}",
             mini_attr_tuple,
             [attrs for attrs in attr_batch if None not in attrs],
         )
-        sk_by_attrs: dict[tuple[Any, ...], Any] = {}
-        for found_row in found:
-            found_t = tuple(found_row)
-            sk_by_attrs.setdefault(found_t[: len(mini_attr_tuple)], found_t[len(mini_attr_tuple)])
+        sk_by_attrs: dict[tuple[Any, ...], Any] = {
+            attrs: values[0] for attrs, values in found.items()
+        }
         mini_dim_reused = 0
         mini_dim_inserted = 0
         main_updates: list[tuple[Any, ...]] = []

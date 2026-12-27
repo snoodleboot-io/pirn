@@ -248,7 +248,7 @@ class ScdType6Hybrid(Knot):
             )
         # A key holding NULL never matches a stored row (``= NULL`` is never
         # true), so it is neither looked up nor tracked: each such row is inserted.
-        existing = await KeyFilteredFetch.fetch_all(
+        stored = await KeyFilteredFetch.fetch_by_key(
             target_pool,
             select_q,
             key_tuple,
@@ -256,10 +256,6 @@ class ScdType6Hybrid(Knot):
             extra_condition=f"{current_flag_column} = 1",
         )
         key_width = len(key_tuple)
-        stored: dict[tuple[Any, ...], tuple[Any, ...]] = {}
-        for stored_row in existing:
-            stored_t = tuple(stored_row)
-            stored.setdefault(stored_t[:key_width], stored_t[key_width:])
         tracked_width = len(tracked_tuple)
         nulls = (None,) * len(previous_col_names)
         pending: dict[tuple[Any, ...], list[Any]] = {}

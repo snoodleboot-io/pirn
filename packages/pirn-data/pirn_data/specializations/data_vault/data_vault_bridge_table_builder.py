@@ -90,16 +90,13 @@ class DataVaultBridgeTableBuilder(Knot):
         hash_key_column = hub_cfg["hub_hash_key_column"]
         bridge_columns = hub_cfg["bridge_columns"]
         hub_fks = [(row[fk_position],) for row in link_rows if row[fk_position] is not None]
-        found = await KeyFilteredFetch.fetch_all(
+        found = await KeyFilteredFetch.fetch_by_key(
             source_pool,
             f"SELECT {hash_key_column}, {', '.join(bridge_columns)} FROM {hub_cfg['hub_table']}",
             (hash_key_column,),
             hub_fks,
         )
-        by_key: dict[Any, tuple[Any, ...]] = {}
-        for found_row in found:
-            by_key.setdefault(found_row[0], tuple(found_row[1:]))
-        return by_key
+        return {key[0]: values for key, values in found.items()}
 
     async def process(
         self,

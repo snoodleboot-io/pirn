@@ -144,13 +144,13 @@ class DataVaultHubLoader(Knot):
         batch_keys = [(row_dict[hash_key_column],) for row_dict in row_dicts]
         # A NULL key never matches a stored row (``= NULL`` is never true), so it
         # is neither looked up nor remembered: every such row is inserted.
-        existing = await KeyFilteredFetch.fetch_all(
+        existing = await KeyFilteredFetch.fetch_by_key(
             target_pool,
             f"SELECT {hash_key_column} FROM {target_table}",
             (hash_key_column,),
             [key for key in batch_keys if key[0] is not None],
         )
-        known = {row[0] for row in existing}
+        known = {key[0] for key in existing}
         insert_q = DataVaultHubLoader._insert_query(
             target_table, source_columns, load_date_column, record_source_column
         )

@@ -70,7 +70,7 @@ class RowHasher:
             UnhashableValueError: If a value has no canonical form (see the
                 module docstring for the supported types).
         """
-        if any(type(value) in RowHasher._always_encoded_types for value in values):
+        if not RowHasher._always_encoded_types.isdisjoint(map(type, values)):
             return RowHasher._hash_encoded(values)
         try:
             return ContentHasher.hash(values, strict=True)

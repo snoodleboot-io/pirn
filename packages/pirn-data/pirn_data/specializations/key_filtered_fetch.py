@@ -92,3 +92,57 @@ class KeyFilteredFetch:
             where = condition if extra_condition is None else f"{extra_condition} AND {condition}"
             rows.extend(await pool.fetch_all(f"{select_sql} WHERE {where}", parameters))
         return rows
+
+    @staticmethod
+    async def fetch_by_key(
+        pool: DatabaseConnectionPool,
+        select_sql: str,
+        key_columns: tuple[str, ...],
+        keys: Sequence[tuple[Any, ...]],
+        extra_condition: str | None = None,
+    ) -> dict[tuple[Any, ...], tuple[Any, ...]]:
+        """Map each requested key to the other columns of the first row matching it.
+
+        The database decides what matches, as it did when each key was looked up
+        with its own ``WHERE key = ?``. When it returns a key that is not equal
+        in Python to any requested one (type coercion, such as ``'1'`` against an
+        integer column, or a case-insensitive collation), every requested key
+        still unmatched is looked up on its own so the answer is filed under the
+        value the caller holds. That costs one query per unmatched key, and only
+        for batches where coercion actually happens.
+
+        Args:
+            pool: Pool (or transaction) to read from.
+            select_sql: ``SELECT <key columns>, <other columns> FROM table``,
+                key columns first, with no WHERE clause.
+            key_columns: The natural-key column names, in key-tuple order.
+            keys: The batch's key tuples, none holding ``None``.
+            extra_condition: Optional fixed condition ANDed with the key filter.
+
+        Returns:
+            ``{requested_key: other_column_values}`` for the keys that matched.
+        """
+        width = len(key_columns)
+        requested = dict.fromkeys(keys)
+        found: dict[tuple[Any, ...], tuple[Any, ...]] = {}
+        coerced = False
+        rows = await KeyFilteredFetch.fetch_all(
+            pool, select_sql, key_columns, list(requested), extra_condition
+        )
+        for row in rows:
+            row_t = tuple(row)
+            key = row_t[:width]
+            if key in requested:
+                found.setdefault(key, row_t[width:])
+            else:
+                coerced = True
+        if coerced:
+            for key in requested:
+                if key in found:
+                    continue
+                matches = await KeyFilteredFetch.fetch_all(
+                    pool, select_sql, key_columns, [key], extra_condition
+                )
+                if matches:
+                    found[key] = tuple(matches[0])[width:]
+        return found
