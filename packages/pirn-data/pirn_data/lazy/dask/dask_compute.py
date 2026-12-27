@@ -19,18 +19,19 @@ Algorithm:
     3. Validate mutual exclusion of ``return_pandas`` and ``target_path``.
     4. If ``target_path`` is set: call ``writer(frame, target_path, **writer_kwargs)``
        and return a :class:`DaskExecutionReceipt` with ``target_path`` recorded.
-    5. Otherwise: call ``frame.compute()`` to materialise the deferred graph.
-    6. If ``return_pandas``: return the computed pandas DataFrame directly.
-    7. Otherwise: return a :class:`DaskExecutionReceipt` with ``row_count``.
+    5. If ``return_pandas``: call ``frame.compute()`` and return the pandas
+       DataFrame directly.
+    6. Otherwise: count rows with ``frame.map_partitions(len).sum().compute()``,
+       which gathers one integer per partition rather than the whole frame, and
+       return a :class:`DaskExecutionReceipt` with ``row_count``.
 
     ```text
     if target_path:
         writer(frame, target_path, **writer_kwargs)
         return DaskExecutionReceipt(target_path=target_path, ...)
-    materialised = frame.compute()
     if return_pandas:
-        return materialised
-    return DaskExecutionReceipt(row_count=len(materialised), ...)
+        return frame.compute()
+    return DaskExecutionReceipt(row_count=frame.map_partitions(len).sum().compute(), ...)
     ```
 
 References:
@@ -135,10 +136,12 @@ class DaskCompute(Sink):
                 executed_at=datetime.now(UTC),
             )
 
-        materialised = batch.frame.compute()
-        row_count = self._row_count(materialised)
         if return_pandas:
-            return materialised
+            return batch.frame.compute()
+        # Count per partition and sum, so only one integer per partition is
+        # gathered instead of the whole frame.
+        frame: Any = batch.frame
+        row_count = int(frame.map_partitions(len).sum().compute())
         return DaskExecutionReceipt(
             backend_name=batch.backend_name,
             target_path=None,
@@ -146,10 +149,3 @@ class DaskCompute(Sink):
             row_count=row_count,
             executed_at=datetime.now(UTC),
         )
-
-    @staticmethod
-    def _row_count(value: Any) -> int | None:
-        try:
-            return len(value)
-        except TypeError:
-            return None

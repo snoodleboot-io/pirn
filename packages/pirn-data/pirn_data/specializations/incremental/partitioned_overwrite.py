@@ -8,9 +8,11 @@ pipeline run reprocesses exactly one partition.
 Algorithm:
     1. Receive all resolved inputs in ``process()`` and validate.
     2. Fetch all rows from the source via ``source_pool.fetch_all``.
-    3. Issue a DELETE on the target for all rows where
+    3. Inside one transaction on the target, DELETE all rows where
        ``partition_column = partition_value``.
-    4. INSERT each source row into the target.
+    4. INSERT every source row with one ``execute_many`` in the same
+       transaction, so a failure part-way through rolls the DELETE back and the
+       old partition is left intact.
     5. Return a summary dict with ``succeeded``, ``target_table``,
        ``partition_column``, ``partition_value``, and ``rows_inserted``.
 
@@ -97,17 +99,17 @@ class PartitionedOverwrite(Knot):
         column_tuple = tuple(source_columns)
         IdentifierValidator.validate_columns("source_columns", column_tuple)
         source_rows = await source_pool.fetch_all(source_query)
-        await target_pool.execute(
-            PartitionedOverwrite._delete_query(target_table, partition_column),
-            (partition_value,),
-        )
-        rows_inserted = 0
-        for row in source_rows:
-            await target_pool.execute(
-                PartitionedOverwrite._insert_query(target_table, column_tuple),
-                tuple(row),
+        insert_rows = [tuple(row) for row in source_rows]
+        async with target_pool.transaction() as transaction:
+            await transaction.execute(
+                PartitionedOverwrite._delete_query(target_table, partition_column),
+                (partition_value,),
             )
-            rows_inserted += 1
+            if insert_rows:
+                await transaction.execute_many(
+                    PartitionedOverwrite._insert_query(target_table, column_tuple), insert_rows
+                )
+        rows_inserted = len(insert_rows)
         return {
             "succeeded": True,
             "target_table": target_table,

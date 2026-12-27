@@ -18,8 +18,9 @@ Algorithm:
     3. Build a blocking index: group row indices by the first
        ``blocking_key_length`` characters of their normalised match value.
     4. For each pair of indices in the same block, score similarity.
-    5. Merge pairs above ``threshold`` into clusters via union-find
-       (root = min index).
+    5. Merge pairs above ``threshold`` into clusters via union-find with path
+       compression (root = min index); pairs already in one set are skipped, and
+       a length-only bound skips pairs that cannot reach ``threshold``.
     6. Emit the first row (lowest original index) of each cluster.
 
 Math:
@@ -132,6 +133,47 @@ class FuzzyDeduplicator(Knot):
         return jaro + prefix * 0.1 * (1.0 - jaro)
 
     @staticmethod
+    def _find(parent: list[int], idx: int) -> int:
+        """Return ``idx``'s root in the union-find forest, compressing the path."""
+        root = idx
+        while parent[root] != root:
+            root = parent[root]
+        while parent[idx] != root:
+            parent[idx], idx = root, parent[idx]
+        return root
+
+    @staticmethod
+    def _cannot_reach(metric: str, len_a: int, len_b: int, threshold: float) -> bool:
+        """Report whether two strings of these lengths provably score below ``threshold``.
+
+        Only the lengths are used, so the bound is cheap and never changes a
+        result: it returns ``True`` only when the best score any strings of
+        these lengths could reach is still under the threshold.
+
+        Levenshtein: the edit distance is at least ``|len_a - len_b|`` (each
+        length difference needs one insert or delete), so the score is at most
+        ``1 - |len_a - len_b| / max(len_a, len_b)``.
+
+        Jaro-Winkler: the match count ``m`` is at most ``n = min(len_a, len_b)``
+        and ``(m - t/2) / m <= 1``, so ``J <= (n/len_a + n/len_b + 1) / 3``.
+        The prefix bonus is at most ``min(4, n) * 0.1 * (1 - J)``, which grows
+        with ``J``, so the same ``J`` bound gives the score bound. A ``1e-12``
+        slack absorbs float rounding so a borderline pair is always scored.
+
+        An empty string is left to the scorer, as is any pair of equal length
+        under Levenshtein (the bound is 1.0 there).
+        """
+        shortest = min(len_a, len_b)
+        if shortest == 0:
+            return False
+        longest = max(len_a, len_b)
+        if metric == "levenshtein":
+            return 1.0 - (longest - shortest) / longest < threshold
+        jaro_bound = (shortest / len_a + shortest / len_b + 1.0) / 3.0
+        bound = jaro_bound + min(4, shortest) * 0.1 * (1.0 - jaro_bound)
+        return bound + 1e-12 < threshold
+
+    @staticmethod
     def _score(metric: str, str_a: str, str_b: str) -> float:
         if metric == "levenshtein":
             return FuzzyDeduplicator._levenshtein(str_a, str_b)
@@ -164,28 +206,29 @@ class FuzzyDeduplicator(Knot):
             key = token[:blocking_key_length]
             blocks.setdefault(key, []).append(idx)
 
-        cluster_of: dict[int, int] = {}
+        parent = list(range(len(tokens)))
         for indices in blocks.values():
             for i_pos in range(len(indices)):
                 for j_pos in range(i_pos + 1, len(indices)):
                     idx_left, idx_right = indices[i_pos], indices[j_pos]
-                    score = FuzzyDeduplicator._score(
-                        similarity_metric, tokens[idx_left], tokens[idx_right]
-                    )
+                    root_left = FuzzyDeduplicator._find(parent, idx_left)
+                    root_right = FuzzyDeduplicator._find(parent, idx_right)
+                    if root_left == root_right:
+                        continue
+                    token_left, token_right = tokens[idx_left], tokens[idx_right]
+                    if FuzzyDeduplicator._cannot_reach(
+                        similarity_metric, len(token_left), len(token_right), threshold
+                    ):
+                        continue
+                    score = FuzzyDeduplicator._score(similarity_metric, token_left, token_right)
                     if score >= threshold:
-                        root_i = cluster_of.get(idx_left, idx_left)
-                        root_j = cluster_of.get(idx_right, idx_right)
-                        merged = min(root_i, root_j)
-                        cluster_of[idx_left] = merged
-                        cluster_of[idx_right] = merged
-                        for member_idx, member_cluster in cluster_of.items():
-                            if member_cluster == max(root_i, root_j):
-                                cluster_of[member_idx] = merged
+                        # The lower index stays the root so cluster ids are stable.
+                        parent[max(root_left, root_right)] = min(root_left, root_right)
 
         seen_clusters: set[int] = set()
         result: list[dict[str, Any]] = []
         for idx, row in enumerate(rows):
-            cluster = cluster_of.get(idx, idx)
+            cluster = FuzzyDeduplicator._find(parent, idx)
             if cluster not in seen_clusters:
                 seen_clusters.add(cluster)
                 result.append(row)

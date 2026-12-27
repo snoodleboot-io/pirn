@@ -18,12 +18,18 @@ Algorithm:
     2. Validate all inputs: pool types, non-empty strings, identifier safety,
        and column disjointness against the envelope columns.
     3. Fetch all rows from the source via ``source_pool.fetch_all``.
-    4. For each row, check whether the link hash key already exists in the target.
+    4. Read which of the batch's link hash keys already exist in the target once (chunked
+       ``IN`` filters).
     5. If present, skip (insert-only; no updates ever).
-    6. Otherwise, INSERT the new link row with current UTC ``load_date`` and
-       the supplied ``record_source``.
+    6. Otherwise, queue the new link row with current UTC ``load_date`` and
+       the supplied ``record_source``; a key repeated in the batch is queued once.
+       All queued rows go in one ``execute_many`` inside one transaction.
     7. Return a summary dict with ``succeeded``, ``target_table``,
        and ``rows_inserted``.
+
+Before the transaction commits, ``DuplicateKeyGuard`` checks that no inserted
+natural key is on more than one row (current rows for history tables) and
+raises ``ValueError``, rolling the batch back, if one is.
 
 References:
     [1] Linstedt & Olschimke — *Building a Scalable Data Warehouse with Data Vault 2.0*
@@ -45,6 +51,8 @@ from pirn.core.knot_config import KnotConfig
 
 from pirn_data.identifier_validator import IdentifierValidator
 from pirn_data.pool_validator import PoolValidator
+from pirn_data.specializations.duplicate_key_guard import DuplicateKeyGuard
+from pirn_data.specializations.key_filtered_fetch import KeyFilteredFetch
 
 
 class DataVaultLinkLoader(Knot):
@@ -78,10 +86,6 @@ class DataVaultLinkLoader(Knot):
             _config=_config,
             **kwargs,
         )
-
-    @staticmethod
-    def _exists_query(target_table: str, link_hash_key_column: str) -> str:
-        return f"SELECT 1 FROM {target_table} WHERE {link_hash_key_column} = ?"
 
     @staticmethod
     def _insert_query(
@@ -144,24 +148,41 @@ class DataVaultLinkLoader(Knot):
         source_columns = (link_hash_key_column, *hub_hk_tuple)
         source_rows = await source_pool.fetch_all(source_query)
         load_date = datetime.now(UTC).isoformat()
-        rows_inserted = 0
-        for row in source_rows:
-            row_dict = dict(zip(source_columns, row, strict=False))
+        row_dicts = [dict(zip(source_columns, row, strict=False)) for row in source_rows]
+        batch_keys = [(row_dict[link_hash_key_column],) for row_dict in row_dicts]
+        # A NULL key never matches a stored row (``= NULL`` is never true), so it
+        # is neither looked up nor remembered: every such row is inserted.
+        existing = await KeyFilteredFetch.fetch_by_key(
+            target_pool,
+            f"SELECT {link_hash_key_column} FROM {target_table}",
+            (link_hash_key_column,),
+            [key for key in batch_keys if key[0] is not None],
+        )
+        known = {key[0] for key in existing}
+        insert_q = DataVaultLinkLoader._insert_query(
+            target_table, source_columns, load_date_column, record_source_column
+        )
+        new_rows: list[tuple[Any, ...]] = []
+        for row_dict in row_dicts:
             link_hk = row_dict[link_hash_key_column]
-            existing = await target_pool.fetch_all(
-                DataVaultLinkLoader._exists_query(target_table, link_hash_key_column),
-                (link_hk,),
-            )
-            if existing:
+            if link_hk in known:
                 continue
+            if link_hk is not None:
+                known.add(link_hk)
             values = tuple(row_dict[c] for c in source_columns)
-            await target_pool.execute(
-                DataVaultLinkLoader._insert_query(
-                    target_table, source_columns, load_date_column, record_source_column
-                ),
-                (*values, load_date, record_source),
-            )
-            rows_inserted += 1
+            new_rows.append((*values, load_date, record_source))
+        if new_rows:
+            async with target_pool.transaction() as transaction:
+                await transaction.execute_many(insert_q, new_rows)
+                # The hash key is the first column of every queued row.
+                await DuplicateKeyGuard.check(
+                    transaction,
+                    "DataVaultLinkLoader",
+                    target_table,
+                    (link_hash_key_column,),
+                    [(row[0],) for row in new_rows],
+                )
+        rows_inserted = len(new_rows)
         return {
             "succeeded": True,
             "target_table": target_table,

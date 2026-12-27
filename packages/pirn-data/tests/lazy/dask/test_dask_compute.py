@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 try:
     import dask.dataframe as dd
@@ -31,6 +31,18 @@ def _dask_batch() -> DaskDataFrame:
 @KnotFactory.knot
 async def emit_batch() -> DaskDataFrame:
     return _dask_batch()
+
+
+@KnotFactory.knot
+async def emit_large_batch() -> DaskDataFrame:
+    frame = dd.from_pandas(pd.DataFrame({"x": range(1000)}), npartitions=4)
+    return DaskDataFrame(frame=frame)
+
+
+@KnotFactory.knot
+async def emit_empty_batch() -> DaskDataFrame:
+    frame = dd.from_pandas(pd.DataFrame({"x": []}), npartitions=1)
+    return DaskDataFrame(frame=frame)
 
 
 class TestDaskCompute(unittest.IsolatedAsyncioTestCase):
@@ -126,3 +138,27 @@ class TestValidation(unittest.IsolatedAsyncioTestCase):
                 writer_kwargs=None,
                 return_pandas=True,
             )
+
+
+class TestDaskComputeRowCount(unittest.IsolatedAsyncioTestCase):
+    async def test_row_count_does_not_materialise_the_frame(self) -> None:
+        with Tapestry() as t:
+            batch = emit_large_batch(_config=KnotConfig(id="batch"))
+            DaskCompute(batch=batch, _config=KnotConfig(id="sink"))
+        frame_type = type(dd.from_pandas(pd.DataFrame({"x": [1]}), npartitions=1))
+        with patch.object(
+            frame_type, "compute", autospec=True, side_effect=frame_type.compute
+        ) as compute:
+            result = await t.run(RunRequest())
+        receipt = result.outputs["sink"]
+        assert receipt.row_count == 1000
+        assert isinstance(receipt.row_count, int)
+        # The frame itself is never computed; only the per-partition lengths are.
+        compute.assert_not_called()
+
+    async def test_row_count_of_an_empty_frame_is_zero(self) -> None:
+        with Tapestry() as t:
+            batch = emit_empty_batch(_config=KnotConfig(id="batch"))
+            DaskCompute(batch=batch, _config=KnotConfig(id="sink"))
+        result = await t.run(RunRequest())
+        assert result.outputs["sink"].row_count == 0

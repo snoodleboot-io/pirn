@@ -21,12 +21,15 @@ class ScdType2Queries:
         current_flag_column: str,
         row_hash_column: str | None = None,
     ) -> str:
-        """Select the current row per key, with the stored hash as a trailing column."""
+        """Select columns (and the stored hash, trailing) with no WHERE clause.
+
+        The merge adds the current-row condition and a key filter itself.
+        """
         selected = [*column_names]
         if row_hash_column is not None:
             selected.append(row_hash_column)
         column_list = ", ".join(selected)
-        return f"SELECT {column_list} FROM {target_table} WHERE {current_flag_column} = 1"
+        return f"SELECT {column_list} FROM {target_table}"
 
     @staticmethod
     def insert_query(

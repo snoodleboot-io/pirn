@@ -19,13 +19,21 @@ For each row from ``source_query``:
 Algorithm:
     1. Receive all resolved inputs in ``process()`` and validate.
     2. Fetch all source rows via ``source_pool.fetch_all``.
-    3. For each source row, look up the mini-dim table by attribute values.
+    3. Look up the batch's attribute combinations in the mini-dim table once
+       (chunked ``IN`` filters).
     4. If found, reuse the existing surrogate key.
     5. If not found, insert a new mini-dim row and retrieve the surrogate via
-       ``last_insert_rowid()``.
-    6. Update the main-dim row's ``fact_fk_column`` and
-       ``current_mini_dim_sk_column`` with the resolved surrogate key.
+       ``last_insert_rowid()``. The key is database-generated, so these inserts
+       stay one per new combination, in one transaction; a combination repeated
+       in the batch is reused after its first insert.
+    6. Update the main-dim rows' ``fact_fk_column`` and
+       ``current_mini_dim_sk_column`` with the resolved surrogate keys, one
+       ``execute_many`` inside one transaction.
     7. Return a summary dict with ``mini_dim_reused`` and ``mini_dim_inserted``.
+
+Before the transaction commits, ``DuplicateKeyGuard`` checks that no inserted
+natural key is on more than one row (current rows for history tables) and
+raises ``ValueError``, rolling the batch back, if one is.
 
 References:
     [1] Kimball Group — SCD Type 5 (mini-dimension + current outrigger):
@@ -46,6 +54,8 @@ from pirn.core.knot_config import KnotConfig
 
 from pirn_data.identifier_validator import IdentifierValidator
 from pirn_data.pool_validator import PoolValidator
+from pirn_data.specializations.duplicate_key_guard import DuplicateKeyGuard
+from pirn_data.specializations.key_filtered_fetch import KeyFilteredFetch
 
 
 class ScdType5MiniDimWithCurrent(Knot):
@@ -85,13 +95,6 @@ class ScdType5MiniDimWithCurrent(Knot):
             _config=_config,
             **kwargs,
         )
-
-    @staticmethod
-    def _lookup_mini_dim_query(
-        mini_table: str, mini_dim_attributes: tuple[str, ...], mini_dim_key_column: str
-    ) -> str:
-        where = " AND ".join(f"{c} = ?" for c in mini_dim_attributes)
-        return f"SELECT {mini_dim_key_column} FROM {mini_table} WHERE {where}"
 
     @staticmethod
     def _insert_mini_dim_query(mini_table: str, mini_dim_attributes: tuple[str, ...]) -> str:
@@ -160,9 +163,6 @@ class ScdType5MiniDimWithCurrent(Knot):
         )
         IdentifierValidator.validate_columns("source_key_columns", src_key_tuple)
         source_columns = src_key_tuple + mini_attr_tuple
-        lookup_q = ScdType5MiniDimWithCurrent._lookup_mini_dim_query(
-            mini_table, mini_attr_tuple, mini_dim_key_column
-        )
         insert_mini_q = ScdType5MiniDimWithCurrent._insert_mini_dim_query(
             mini_table, mini_attr_tuple
         )
@@ -170,25 +170,53 @@ class ScdType5MiniDimWithCurrent(Knot):
             main_table, fact_fk_column, current_mini_dim_sk_column, main_key_tuple
         )
         source_rows = await source_pool.fetch_all(source_query)
+        row_dicts = [dict(zip(source_columns, row, strict=False)) for row in source_rows]
+        attr_batch = [tuple(row_dict[k] for k in mini_attr_tuple) for row_dict in row_dicts]
+        # An attribute NULL never matches a stored row (``= NULL`` is never true),
+        # so such a combination is neither looked up nor remembered.
+        found = await KeyFilteredFetch.fetch_by_key(
+            mini_pool,
+            f"SELECT {', '.join(mini_attr_tuple)}, {mini_dim_key_column} FROM {mini_table}",
+            mini_attr_tuple,
+            [attrs for attrs in attr_batch if None not in attrs],
+        )
+        sk_by_attrs: dict[tuple[Any, ...], Any] = {
+            attrs: values[0] for attrs, values in found.items()
+        }
         mini_dim_reused = 0
         mini_dim_inserted = 0
-        for row in source_rows:
-            row_dict = dict(zip(source_columns, row, strict=False))
-            key_values = tuple(row_dict[k] for k in src_key_tuple)
-            attr_values = tuple(row_dict[k] for k in mini_attr_tuple)
-            existing = await mini_pool.fetch_all(lookup_q, attr_values)
-            if existing:
-                mini_sk = existing[0][0]
-                mini_dim_reused += 1
-            else:
-                await mini_pool.execute(insert_mini_q, attr_values)
-                rowid_rows = await mini_pool.fetch_all("SELECT last_insert_rowid()")
-                mini_sk = rowid_rows[0][0]
-                mini_dim_inserted += 1
-            main_key_values = tuple(
-                row_dict.get(k, key_values[i]) for i, k in enumerate(main_key_tuple)
+        main_updates: list[tuple[Any, ...]] = []
+        inserted_attrs: list[tuple[Any, ...]] = []
+        async with mini_pool.transaction() as mini_transaction:
+            for row_dict, attr_values in zip(row_dicts, attr_batch, strict=True):
+                if attr_values in sk_by_attrs and None not in attr_values:
+                    mini_sk = sk_by_attrs[attr_values]
+                    mini_dim_reused += 1
+                else:
+                    # The surrogate key is database-generated, so each new
+                    # combination is inserted on its own to read it back.
+                    await mini_transaction.execute(insert_mini_q, attr_values)
+                    rowid_rows = await mini_transaction.fetch_all("SELECT last_insert_rowid()")
+                    mini_sk = rowid_rows[0][0]
+                    mini_dim_inserted += 1
+                    inserted_attrs.append(attr_values)
+                    if None not in attr_values:
+                        sk_by_attrs[attr_values] = mini_sk
+                key_values = tuple(row_dict[k] for k in src_key_tuple)
+                main_key_values = tuple(
+                    row_dict.get(k, key_values[i]) for i, k in enumerate(main_key_tuple)
+                )
+                main_updates.append((mini_sk, mini_sk, *main_key_values))
+            await DuplicateKeyGuard.check(
+                mini_transaction,
+                "ScdType5MiniDimWithCurrent",
+                mini_table,
+                mini_attr_tuple,
+                inserted_attrs,
             )
-            await main_pool.execute(update_main_q, (mini_sk, mini_sk, *main_key_values))
+        if main_updates:
+            async with main_pool.transaction() as main_transaction:
+                await main_transaction.execute_many(update_main_q, main_updates)
         return {
             "succeeded": True,
             "main_table": main_table,

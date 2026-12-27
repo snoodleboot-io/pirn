@@ -10,7 +10,8 @@ Algorithm:
     2. Validate all inputs: pool types, non-empty strings, identifier safety,
        and non-empty metric expressions.
     3. Build and execute the aggregation query against ``source_pool``.
-    4. For each result row, INSERT into ``target_table`` via ``target_pool``.
+    4. INSERT all result rows into ``target_table`` via ``target_pool`` with one
+       ``execute_many`` inside one transaction.
     5. Return a summary dict with ``succeeded``, ``target_table``, and
        ``rows_written``.
 
@@ -115,10 +116,9 @@ class MartModelKnot(Knot):
         col_count = len(rows[0])
         placeholders = ", ".join(["?"] * col_count)
         insert_sql = f"INSERT INTO {target_table} VALUES ({placeholders})"
-        rows_written = 0
-        for row in rows:
-            await target_pool.execute(insert_sql, tuple(row))
-            rows_written += 1
+        async with target_pool.transaction() as transaction:
+            await transaction.execute_many(insert_sql, [tuple(row) for row in rows])
+        rows_written = len(rows)
         return {
             "succeeded": True,
             "target_table": target_table,

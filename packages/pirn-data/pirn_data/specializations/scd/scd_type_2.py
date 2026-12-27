@@ -76,12 +76,18 @@ from pirn.core.knot_config import KnotConfig
 
 from pirn_data.pool_validator import PoolValidator
 from pirn_data.row_hasher import RowHasher
+from pirn_data.specializations.key_filtered_fetch import KeyFilteredFetch
 from pirn_data.specializations.pool_merge_knot import PoolMergeKnot
 from pirn_data.specializations.scd.scd_type_2_queries import ScdType2Queries
 
 
 class ScdType2(PoolMergeKnot):
-    """Perform a Type 2 SCD merge: expire changed rows, insert new versions."""
+    """Perform a Type 2 SCD merge: expire changed rows, insert new versions.
+
+    The key columns should be indexed: the batch read filters on them and the
+    expire UPDATE matches on them, so without an index each is a scan of the
+    target (O(batch x target) for the UPDATE).
+    """
 
     def __init__(
         self,
@@ -178,8 +184,14 @@ class ScdType2(PoolMergeKnot):
         expire_q = ScdType2Queries.expire_query(
             target_table, primary_key_tuple, expiry_date_column, current_flag_column
         )
-        existing_rows = await target_pool.fetch_all(select_q)
         key_indices = tuple(column_tuple.index(k) for k in primary_key_tuple)
+        existing_rows = await KeyFilteredFetch.fetch_all(
+            target_pool,
+            select_q,
+            primary_key_tuple,
+            [tuple(row[i] for i in key_indices) for row in source_rows],
+            extra_condition=f"{current_flag_column} = 1",
+        )
         ScdType2._reject_duplicate_keys(source_rows, key_indices)
         non_key_columns = tuple(c for c in column_tuple if c not in primary_key_tuple)
         non_key_indices = tuple(column_tuple.index(c) for c in non_key_columns)
