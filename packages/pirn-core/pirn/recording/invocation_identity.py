@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from pirn.core.content_hasher import ContentHasher
+from pirn.core.identity_weak_memo import IdentityWeakMemo
 
 if TYPE_CHECKING:
     from pirn.core.knot import Knot
+    from pirn.core.knot_config import KnotConfig
 
 
 class InvocationIdentity:
@@ -68,6 +70,25 @@ class InvocationIdentity:
     #: instance of such a type shares it, so it can never establish identity.
     uncomparable_marker: ClassVar[str] = ":unhashable:"
 
+    # The last ``config_values_hash`` computed for a knot, per live ``KnotConfig``
+    # (the object every run-scoped copy of the knot shares), with the literal
+    # items it was computed from.  The engine asks for this hash for every knot
+    # on every run (PIR-904).  An entry is served only when the knot's literals
+    # are the *same objects* it was computed from, and only literals whose
+    # canonical form cannot change are remembered at all: a list could be
+    # mutated in place, and a ``DeclarableResource`` hashes differently once its
+    # identity is declared, so those are hashed afresh every time.
+    _values_hashes: ClassVar[
+        IdentityWeakMemo[KnotConfig, tuple[tuple[tuple[str, Any], ...], str]]
+    ] = IdentityWeakMemo()
+
+    # Exact types whose canonical form is fixed by the value alone.  Exact, not
+    # ``isinstance``: a ``str`` or ``int`` subclass may carry its own
+    # ``__pirn_canonical__`` or identity token.
+    _immutable_leaf_types: ClassVar[frozenset[type]] = frozenset(
+        {type(None), bool, int, float, str, bytes}
+    )
+
     @staticmethod
     def config_values_hash(knot: Knot) -> str | None:
         """Return a content hash of ``knot``'s literal constructor arguments.
@@ -86,7 +107,38 @@ class InvocationIdentity:
         values = dict(knot.config_values)
         if not values:
             return None
-        return ContentHasher.hash(values)
+        items = tuple(values.items())
+        config = knot.config
+        cached = InvocationIdentity._values_hashes.get(config)
+        if cached is not None and InvocationIdentity._same_objects(cached[0], items):
+            return cached[1]
+        digest = ContentHasher.hash(values)
+        if all(InvocationIdentity._is_immutable(value) for _, value in items):
+            InvocationIdentity._values_hashes.put(config, (items, digest))
+        return digest
+
+    @staticmethod
+    def _same_objects(
+        remembered: tuple[tuple[str, Any], ...], current: tuple[tuple[str, Any], ...]
+    ) -> bool:
+        """Whether *current* holds exactly the names and value objects of *remembered*."""
+        if len(remembered) != len(current):
+            return False
+        return all(
+            old_name == new_name and old_value is new_value
+            for (old_name, old_value), (new_name, new_value) in zip(
+                remembered, current, strict=True
+            )
+        )
+
+    @classmethod
+    def _is_immutable(cls, value: Any) -> bool:
+        """Whether *value*'s canonical form is fixed for the life of the object."""
+        if type(value) in cls._immutable_leaf_types:
+            return True
+        if type(value) is tuple:
+            return all(cls._is_immutable(item) for item in value)  # pyright: ignore[reportUnknownVariableType]  # an exact tuple's items are untyped by construction
+        return False
 
     @classmethod
     def is_comparable(cls, config_values_hash: str | None) -> bool:

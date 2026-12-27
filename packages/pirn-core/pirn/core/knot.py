@@ -38,7 +38,7 @@ import inspect
 import json
 import types as _types
 import weakref
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Union, cast, get_args, get_origin, get_type_hints
 
 from pydantic import TypeAdapter, ValidationError
@@ -46,6 +46,7 @@ from pydantic import TypeAdapter, ValidationError
 from pirn.core.annotation_import import AnnotationImport
 from pirn.core.dict_map import DictMap
 from pirn.core.err import Err
+from pirn.core.fan_out_window import FanOutWindow
 from pirn.core.json_schema_type_builder import JsonSchemaTypeBuilder
 from pirn.core.knot_config import KnotConfig
 from pirn.core.map import Map
@@ -134,6 +135,28 @@ class Knot:
     _engines_present: ClassVar[weakref.WeakSet[type[Knot]]] = weakref.WeakSet()
     _coercible_param_cache: ClassVar[
         weakref.WeakKeyDictionary[type[Knot], dict[str, tuple[Any, Any]]]
+    ] = weakref.WeakKeyDictionary()
+    # ``_signature_cache``: class -> ``inspect.signature(cls.process)``, and
+    # ``_adapter_cache``: class -> the ``TypeAdapter``s ``_build_adapters`` made
+    # for it.  Neither depends on the instance, and rebuilding them for every
+    # construction was ~80% of ``Knot.__init__`` (PIR-904).  Each entry records
+    # what it was built from (``process``, through a weak reference so the entry
+    # cannot keep a generated class alive; and the input schema and signature
+    # objects) and is rebuilt if any of them is no longer the class's.
+    _signature_cache: ClassVar[
+        weakref.WeakKeyDictionary[type[Knot], tuple[weakref.ref[Any], inspect.Signature]]
+    ] = weakref.WeakKeyDictionary()
+    _adapter_cache: ClassVar[
+        weakref.WeakKeyDictionary[
+            type[Knot],
+            tuple[
+                weakref.ref[Any],
+                Mapping[str, Any] | None,
+                inspect.Signature,
+                dict[str, TypeAdapter[Any]],
+                TypeAdapter[Any] | None,
+            ],
+        ]
     ] = weakref.WeakKeyDictionary()
 
     # A JSON object schema declaring the inputs of a knot that has no Python
@@ -1006,7 +1029,13 @@ class Knot:
 
     @classmethod
     def _process_signature(cls) -> inspect.Signature:
-        return inspect.signature(cls.process)
+        process = cls.process
+        cached = Knot._signature_cache.get(cls)
+        if cached is not None and cached[0]() is process:
+            return cached[1]
+        sig = inspect.signature(process)
+        Knot._signature_cache[cls] = (weakref.ref(process), sig)
+        return sig
 
     @classmethod
     def _has_var_keyword(cls, sig: inspect.Signature) -> bool:
@@ -1161,9 +1190,37 @@ class Knot:
         parameter -- or, for a schema-declared knot, from the declared
         schema's properties (``JsonSchemaTypeBuilder``).  The output adapter
         comes from the return hint either way.
+
+        Built once per class and reused (see ``_adapter_cache``); each call
+        returns its own copy of the input-adapter mapping.  A build that raises
+        caches nothing, so every construction raises again.
         """
+        cls = type(self)
+        process = cls.process
+        schema = cls._input_schema_override
+        cached = Knot._adapter_cache.get(cls)
+        if (
+            cached is not None
+            and cached[0]() is process
+            and cached[1] is schema
+            and cached[2] is sig
+        ):
+            return dict(cached[3]), cached[4]
+        input_adapters, output_adapter = self._fresh_adapters(sig, schema)
+        Knot._adapter_cache[cls] = (
+            weakref.ref(process),
+            schema,
+            sig,
+            dict(input_adapters),
+            output_adapter,
+        )
+        return input_adapters, output_adapter
+
+    def _fresh_adapters(
+        self, sig: inspect.Signature, schema: Mapping[str, Any] | None
+    ) -> tuple[dict[str, TypeAdapter[Any]], TypeAdapter[Any] | None]:
+        """Build the adapters ``_build_adapters`` caches, from the class's hints or schema."""
         hints = self._process_hints(sig)
-        schema = type(self)._input_schema_override
         input_adapters: dict[str, TypeAdapter[Any]]
         if schema is not None:
             input_adapters = JsonSchemaTypeBuilder.input_adapters(schema)
@@ -1256,9 +1313,15 @@ class Knot:
                     f"or tuple, got {type(collection).__name__!r}. "
                     "To use a set, sort it into a list upstream."
                 )
-            calls = [{**kwargs, input_name: element} for element in collection]
+            # Snapshot the elements (one reference each) so a ``process()`` that
+            # mutates the input list cannot change which elements run; each
+            # element's kwargs are built only when it starts (PIR-904).
+            elements = tuple(collection)
+            calls: Iterator[Mapping[str, Any]] = (
+                {**kwargs, input_name: element} for element in elements
+            )
             map_type = "map"
-            element_count = len(collection)
+            element_count = len(elements)
 
         elif sole_type is ZipMap:
             names = list(mapped.keys())
@@ -1269,12 +1332,13 @@ class Knot:
                         f"{type(self).__name__}({self.knot_id!r}): ZipMap input "
                         f"{n!r} requires a list or tuple, got {type(coll).__name__!r}"
                     )
-            calls = [
-                {**kwargs, **dict(zip(names, elements, strict=False))}
-                for elements in zip(*collections, strict=False)
-            ]
+            columns = [tuple(coll) for coll in collections]  # pyright: ignore[reportUnknownArgumentType]  # list-or-tuple narrowed by the isinstance check above, items untyped
+            calls = (
+                {**kwargs, **dict(zip(names, row, strict=False))}
+                for row in zip(*columns, strict=False)
+            )
             map_type = "zip_map"
-            element_count = len(calls)
+            element_count = min(len(column) for column in columns)
 
         else:  # DictMap
             (key_name, val_name) = mapped.keys()
@@ -1285,32 +1349,37 @@ class Knot:
                     f"dict, got {type(the_dict).__name__!r}"
                 )
             dict_keys = list(the_dict.keys())
-            calls = [{**kwargs, key_name: k, val_name: v} for k, v in the_dict.items()]
+            entries = list(the_dict.items())
+            calls = ({**kwargs, key_name: k, val_name: v} for k, v in entries)
             map_type = "dict_map"
-            element_count = len(the_dict)
+            element_count = len(entries)
 
-        results = await self._run_fan_out_elements(calls)
+        results = await self._run_fan_out_elements(calls, element_count)
         fan_out_extra: dict[str, Any] = {"map_type": map_type, "element_count": element_count}
         if dict_keys is not None:
             fan_out_extra["dict_keys"] = dict_keys
         self._mutable_fan_out_extra = fan_out_extra
         return list(results)
 
-    async def _run_fan_out_elements(self, calls: Sequence[Mapping[str, Any]]) -> list[Any]:
+    async def _run_fan_out_elements(
+        self, calls: Iterator[Mapping[str, Any]], count: int
+    ) -> list[Any]:
         """Run one ``process()`` per entry of *calls*, bounded, timed and retried.
 
+        A ``FanOutWindow`` does the running: at most the fan-out limit of
+        elements hold a slot at once, and an element's kwargs are drawn from
+        *calls* and its task created only when it can start, so a bounded
+        fan-out holds O(limit) elements rather than all of them (PIR-904).
+
         Cancellation of the knot's own task is not a failure of any element:
-        it winds the whole fan-out down.  ``asyncio.wait`` does not cancel
-        what it was waiting on when the waiter is cancelled, so every element
-        still running would be left orphaned on the loop, running ``process()``
-        to completion long after the run that started it raised (PIR-849).
-        The elements are therefore cancelled and drained on the way out, which
-        is the same contract the engine's own abort path keeps for the knots it
-        has in flight: nothing is still running when the cancellation reaches
-        the caller.
+        it winds the whole fan-out down.  The elements still running are
+        cancelled and drained on the way out, which is the same contract the
+        engine's own abort path keeps for the knots it has in flight: nothing
+        is still running when the cancellation reaches the caller (PIR-849).
 
         Args:
             calls: The ``process()`` kwargs for each element, in element order.
+            count: How many elements *calls* yields.
 
         Returns:
             Each element's output, in the same order.
@@ -1321,111 +1390,8 @@ class Knot:
                 documented.  Or the cancellation of this knot's own task,
                 re-raised once every element has wound down.
         """
-        if not calls:
-            return []
-        limit = self._fan_out_limit()
-        semaphore = asyncio.Semaphore(limit) if limit is not None else None
-        tasks = [asyncio.ensure_future(self._fan_out_element(call, semaphore)) for call in calls]
-        try:
-            await self._join_fan_out(tasks)
-        except BaseException:
-            # The knot's task was cancelled while the elements ran.
-            await self._drain_fan_out_elements(tasks)
-            raise
-        failure = self._first_fan_out_failure(tasks)
-        if failure is None:
-            return [task.result() for task in tasks]
-        await self._drain_fan_out_elements(tasks)
-        raise failure
-
-    @staticmethod
-    async def _join_fan_out(tasks: Sequence[asyncio.Future[Any]]) -> None:
-        """Wait until one element fails or is cancelled, or every element is done.
-
-        ``asyncio.wait(..., return_when=FIRST_EXCEPTION)`` cannot do this: it
-        counts a failure only for a future that is *not* cancelled, so it never
-        wakes for an element whose own ``process()`` raised ``CancelledError``
-        and waits for every sibling to run to completion instead (PIR-849).
-        Waking per completion through ``asyncio.wait`` can, but it registers a
-        fresh callback on every element still pending each time it is called:
-        O(n^2) callback churn on the event-loop thread, 0.37 s of CPU for a
-        2000-element fan-out finishing one element per tick against 0.06 s for
-        a single pass.  One done-callback per element costs one pass and wakes
-        on either condition.
-
-        Args:
-            tasks: One future per element.
-
-        Raises:
-            asyncio.CancelledError: If the knot's own task is cancelled while
-                the elements run; cancelling and draining them is the caller's
-                to do.
-        """
-        settled = asyncio.get_running_loop().create_future()
-        remaining = len(tasks)
-
-        # ``add_done_callback`` takes a one-argument callable, and the counter
-        # and the future to resolve can only reach it by closure; the same
-        # shape as ``MapAgent._signal_run_over``.
-        # design-decision-override
-        def _element_settled(task: asyncio.Future[Any]) -> None:
-            nonlocal remaining
-            remaining -= 1
-            if settled.done():
-                return
-            if remaining == 0 or task.cancelled() or task.exception() is not None:
-                settled.set_result(None)
-
-        for task in tasks:
-            task.add_done_callback(_element_settled)
-        try:
-            await settled
-        finally:
-            for task in tasks:
-                task.remove_done_callback(_element_settled)
-
-    @staticmethod
-    def _first_fan_out_failure(tasks: Sequence[asyncio.Future[Any]]) -> BaseException | None:
-        """The exception of the earliest element, in element order, that failed.
-
-        An element whose own ``process()`` raised ``asyncio.CancelledError``
-        ends as a *cancelled* task, and ``Future.exception()`` re-raises that
-        cancellation rather than returning it.  Reading it here would throw
-        mid-scan and leave the surviving elements running, so a cancelled
-        element is reported as a fresh ``CancelledError`` instead: an element
-        reporting its own cancellation is a failure like any other, and
-        ``Knot._is_task_cancellation`` still records it as ``Err`` because no
-        cancel is pending on the knot's task (PIR-849).
-
-        Args:
-            tasks: One future per element, in element order.
-
-        Returns:
-            The first failure found, or ``None`` when no element has failed.
-        """
-        for task in tasks:
-            if not task.done():
-                continue
-            if task.cancelled():
-                return asyncio.CancelledError()
-            exc = task.exception()
-            if exc is not None:
-                return exc
-        return None
-
-    @staticmethod
-    async def _drain_fan_out_elements(tasks: Sequence[asyncio.Future[Any]]) -> None:
-        """Cancel every element still running and wait for all of them to wind down.
-
-        Args:
-            tasks: One future per element; those already settled are left
-                alone.
-        """
-        outstanding = [task for task in tasks if not task.done()]
-        for task in outstanding:
-            task.cancel()
-        if outstanding:
-            await asyncio.wait(outstanding)
+        window = FanOutWindow(calls, count, self._fan_out_limit(), self._fan_out_element)
+        return await window.run()
 
     def _fan_out_limit(self) -> int | None:
         """The most elements of this knot that may run at once, or ``None`` for no cap.
@@ -1443,14 +1409,14 @@ class Knot:
         limit = plane.gate.current_limit(group) if group is not None else None
         return limit if limit is not None else plane.gate.current_limit(None)
 
-    async def _fan_out_element(
-        self, call: Mapping[str, Any], semaphore: asyncio.Semaphore | None
-    ) -> Any:
+    async def _fan_out_element(self, call: Mapping[str, Any], window: FanOutWindow) -> Any:
         """Run one element under this knot's retry policy.
 
-        The slot is reacquired per attempt, so an element sleeping between
-        attempts does not hold capacity a sibling could use -- the same
-        property ``GovernedDispatch`` gives a knot-level retry.
+        The first attempt runs in the slot *window* started the element with.
+        The slot is released after every attempt and reacquired before the
+        next, so an element sleeping between attempts does not hold capacity a
+        sibling could use -- the same property ``GovernedDispatch`` gives a
+        knot-level retry.
         """
         config = self._mutable_config
         policy = config.retry
@@ -1458,7 +1424,12 @@ class Knot:
         while True:
             attempts += 1
             try:
-                return await self._fan_out_attempt(call, config.timeout, semaphore)
+                if attempts > 1:
+                    await window.hold_retry_slot()
+                try:
+                    return await self._fan_out_call(call, config.timeout)
+                finally:
+                    window.release_slot()
             except BaseException as exc:
                 if self._is_task_cancellation(exc):
                     raise
@@ -1468,18 +1439,6 @@ class Knot:
                 if not policy.should_retry(attempts, record):
                     raise
                 await asyncio.sleep(policy.delay_before_retry(attempts - 1, record))
-
-    async def _fan_out_attempt(
-        self,
-        call: Mapping[str, Any],
-        timeout: float | None,
-        semaphore: asyncio.Semaphore | None,
-    ) -> Any:
-        """Run one attempt of one element, holding a slot of *semaphore* while it runs."""
-        if semaphore is None:
-            return await self._fan_out_call(call, timeout)
-        async with semaphore:
-            return await self._fan_out_call(call, timeout)
 
     async def _fan_out_call(self, call: Mapping[str, Any], timeout: float | None) -> Any:
         """Call ``process()`` for one element, turning an expiry into ``KnotTimeoutError``."""

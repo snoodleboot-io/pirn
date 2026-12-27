@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
+from pirn.engine.shed.shed_error import ShedError
+
 if TYPE_CHECKING:
     from pirn.engine.shed.shed import Shed
 
@@ -44,6 +46,13 @@ class DependencyTracker:
 
     The tracker reads edges from the shed it was built over and never writes
     to it.  Knots merged into the shed mid-run are announced with ``merge``.
+
+    ``merge`` does not re-sort the shed.  A merged knot has parents but no
+    children outside its own batch, so adding it cannot change the relative
+    order of the knots already placed: it is spliced into the existing order at
+    exactly the position ``Shed.topological_order()`` would give it (see
+    ``_splice``).  A loop that merges one knot per iteration therefore costs
+    O(1) per merge in the usual case instead of a whole-graph sort (PIR-904).
     """
 
     def __init__(self, shed: Shed) -> None:
@@ -61,9 +70,10 @@ class DependencyTracker:
         self._sequence: dict[str, int] = {}
         self._topo_index: dict[str, int] = {}
         self._resolved: set[str] = set()
-        order = shed.topological_order()
-        self._reindex(order)
-        for knot_id in order:
+        # The shed's topological order; ``_topo_index`` is each knot's position in it.
+        self._order: list[str] = shed.topological_order()
+        self._reindex_from(0)
+        for knot_id in self._order:
             self._track_static(knot_id)
 
     def initially_ready(self) -> list[str]:
@@ -121,21 +131,24 @@ class DependencyTracker:
 
         Returns:
             The merged knots that are ready at once, in topological order.
+
+        Raises:
+            ShedError: A merged knot names a parent the shed does not hold, or
+                the merged knots' edges among themselves form a cycle -- the
+                same error ``Shed.topological_order()`` raises for either.
         """
-        new_ids = [knot_id for knot_id in added if knot_id not in self._unresolved]
+        new_ids = list(
+            dict.fromkeys(knot_id for knot_id in added if knot_id not in self._unresolved)
+        )
         for knot_id in new_ids:
             self._sequence.setdefault(knot_id, len(self._sequence))
-        pending = set(new_ids)
-        order = self._shed.topological_order()
-        self._reindex(order)
         ready: list[str] = []
-        for knot_id in order:
-            if knot_id not in pending:
-                continue
+        for knot_id in self._batch_order(new_ids):
+            self._splice(knot_id)
             self._track_newcomer(knot_id, registrars.get(knot_id))
             if self._unresolved[knot_id] == 0:
                 ready.append(knot_id)
-        return ready
+        return self._in_topo_order(ready)
 
     def is_tracked(self, knot_id: str) -> bool:
         """Return whether *knot_id* belongs to the tracked shed."""
@@ -222,8 +235,74 @@ class DependencyTracker:
             default=-1,
         )
 
-    def _reindex(self, order: list[str]) -> None:
-        self._topo_index = {knot_id: index for index, knot_id in enumerate(order)}
+    def _batch_order(self, new_ids: list[str]) -> list[str]:
+        """Order a merge batch parents-first, using only the batch's own edges.
+
+        Every parent outside the batch is already placed.  Kahn's algorithm
+        over the batch costs O(batch + its edges).
+        """
+        pending = set(new_ids)
+        in_batch_parents: dict[str, int] = {}
+        for knot_id in new_ids:
+            in_batch_parents[knot_id] = sum(
+                1 for e in self._shed.edges_by_child.get(knot_id, []) if e.parent_id in pending
+            )
+        frontier = [knot_id for knot_id in new_ids if in_batch_parents[knot_id] == 0]
+        order: list[str] = []
+        while frontier:
+            knot_id = frontier.pop()
+            order.append(knot_id)
+            for child_id in self._shed.children_by_parent.get(knot_id, []):
+                if child_id not in pending:
+                    continue
+                in_batch_parents[child_id] -= 1
+                if in_batch_parents[child_id] == 0:
+                    frontier.append(child_id)
+        if len(order) != len(new_ids):
+            raise ShedError("cycle detected during topological sort")
+        return order
+
+    def _splice(self, knot_id: str) -> None:
+        """Insert *knot_id* where ``Shed.topological_order()`` would place it.
+
+        ``topological_order`` is Kahn's algorithm taking the smallest ready id
+        next.  *knot_id* has no children among the placed knots, so placing it
+        never changes when any of them becomes ready: the placed knots keep
+        their relative order, and the only question is the step at which
+        *knot_id* itself is taken.  It becomes ready right after its last
+        parent, at position ``p``; from then on, at each step the sort takes
+        whichever is smaller of *knot_id* and the placed knot it would have
+        taken at that step.  So *knot_id* goes immediately before the first
+        placed knot after ``p`` whose id is greater than its own, or last if
+        there is none.
+
+        The scan stops at the first greater id, so it is short in practice
+        (zero steps for a knot chained onto the end of the order, the loop
+        case); positions after the insertion point are then shifted by one.
+
+        Raises:
+            ShedError: A parent of *knot_id* is not in the shed.
+        """
+        after = -1
+        for edge in self._shed.edges_by_child.get(knot_id, []):
+            parent_index = self._topo_index.get(edge.parent_id)
+            if parent_index is None:
+                raise ShedError("cycle detected during topological sort")
+            after = max(after, parent_index)
+        order = self._order
+        position = after + 1
+        while position < len(order) and order[position] < knot_id:
+            position += 1
+        if position == len(order):
+            order.append(knot_id)
+            self._topo_index[knot_id] = position
+            return
+        order.insert(position, knot_id)
+        self._reindex_from(position)
+
+    def _reindex_from(self, start: int) -> None:
+        order = self._order
+        self._topo_index.update(zip(order[start:], range(start, len(order)), strict=True))
 
     def _in_topo_order(self, knot_ids: list[str]) -> list[str]:
         if len(knot_ids) < 2:

@@ -29,6 +29,7 @@ terminals and runs.
 
 from __future__ import annotations
 
+import heapq
 import importlib
 from collections.abc import Callable, Mapping
 from typing import Any, TypeGuard
@@ -179,17 +180,20 @@ class PipelineLoader:
                 in_degree[child] += 1
                 children[p].append(child)
 
-        ready = sorted(nid for nid, d in in_degree.items() if d == 0)
+        # The ready set is a heap, so each step takes the smallest ready id in
+        # O(log ready); re-sorting the whole list every step made a wide
+        # pipeline O(n^2) (PIR-904).  A heap pops the same minimum a sorted
+        # list would, so the order is unchanged.
+        ready = [nid for nid, d in in_degree.items() if d == 0]
+        heapq.heapify(ready)
         out: list[Any] = []
         while ready:
-            nid = ready.pop(0)
+            nid = heapq.heappop(ready)
             out.append(by_id[nid])
-            new_ready: list[str] = []
             for c in children[nid]:
                 in_degree[c] -= 1
                 if in_degree[c] == 0:
-                    new_ready.append(c)
-            ready = sorted(ready + new_ready)
+                    heapq.heappush(ready, c)
         if len(out) != len(by_id):
             raise PipelineLoadError("cycle in YAML pipeline definition")
         return out

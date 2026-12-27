@@ -15,6 +15,12 @@ two knot shapes:
 Returns ``None`` when source is unavailable (compiled extensions, dynamic
 ``exec``-created classes, etc.) — callers must treat ``None`` as "source
 not recorded" rather than an error.
+
+The record is captured once per ``(knot class, pirn_version)`` and reused: the
+engine asks for it for every knot on every run, and ``inspect.getsource`` on a
+class re-reads and re-parses its whole module on Python 3.11/3.12 (PIR-904).  A
+class's code cannot change after it is defined, so the first capture is the
+answer for the life of the class.
 """
 
 from __future__ import annotations
@@ -22,7 +28,8 @@ from __future__ import annotations
 import hashlib
 import inspect
 import textwrap
-from typing import TYPE_CHECKING
+import weakref
+from typing import TYPE_CHECKING, ClassVar
 
 from pydantic import BaseModel, ConfigDict
 
@@ -52,6 +59,13 @@ class KnotSourceRecord(BaseModel):
     knot_class: str
     pirn_version: str
 
+    # Per knot class, per ``pirn_version``: the record ``from_knot`` returned the
+    # first time, ``None`` included.  Weak keys, so a class ``KnotFactory``
+    # generates at run time does not outlive its last reference because of it.
+    _captured: ClassVar[weakref.WeakKeyDictionary[type, dict[str, KnotSourceRecord | None]]] = (
+        weakref.WeakKeyDictionary()
+    )
+
     @classmethod
     def from_knot(cls, knot: Knot, pirn_version: str) -> KnotSourceRecord | None:
         """Extract the source code of *knot* and return an immutable record.
@@ -64,6 +78,14 @@ class KnotSourceRecord(BaseModel):
             A ``KnotSourceRecord``, or ``None`` if source is unavailable.
         """
         knot_cls = type(knot)
+        by_version = cls._captured.setdefault(knot_cls, {})
+        if pirn_version not in by_version:
+            by_version[pirn_version] = cls._capture(knot_cls, pirn_version)
+        return by_version[pirn_version]
+
+    @classmethod
+    def _capture(cls, knot_cls: type, pirn_version: str) -> KnotSourceRecord | None:
+        """Read *knot_cls*'s source and build its record; ``None`` if unavailable."""
         try:
             process = getattr(knot_cls, "process", None)
             if process is not None and hasattr(process, "__wrapped__"):

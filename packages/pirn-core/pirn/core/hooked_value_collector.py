@@ -384,8 +384,7 @@ class HookedValueCollector:
             if key_found or item_found:
                 entries.append([HookedValueCollector._key_label(key), key_found, item_found])
         if entries:
-            entries.sort(key=HookedValueCollector._sort_key)
-            self._found.append({"__map__": entries})
+            self._found.append({"__map__": HookedValueCollector._sorted_by_label(entries)})
 
     def _sub(self, value: object) -> list[object]:
         """What ``value`` alone contributes, sharing this walk's cycle guard."""
@@ -486,3 +485,35 @@ class HookedValueCollector:
     @staticmethod
     def _sort_key(entry: list[object]) -> str:
         return json.dumps(entry, separators=(",", ":"), sort_keys=True, default=repr)
+
+    @staticmethod
+    def _sorted_by_label(entries: list[list[object]]) -> list[list[object]]:
+        """Mapping entries in exactly the order ``sort(key=_sort_key)`` gives, cheaper.
+
+        An entry is ``[label, key_found, item_found]``, so its sort key is
+        ``"[" + dumps(label) + "," + ...``.  ``dumps(label)`` is one complete JSON
+        value, and no complete JSON value is a proper prefix of another, so two
+        entries with different labels are ordered by their labels' dumps alone,
+        at the same character the whole-entry comparison would decide on.  Only
+        entries whose labels tie -- every non-leaf key labels ``None``, and two
+        ``nan`` keys share a label -- need the whole entry dumped, and get it.
+        Dumping just the label skips serialising every contribution, which was
+        a fifth of hashing a mapping of hooked values (PIR-904).  The order, and
+        so the hash, is byte-identical.  Both sorts are stable, as the single
+        sort was.
+        """
+        sort_key = HookedValueCollector._sort_key
+        labelled = [(sort_key([entry[0]]), entry) for entry in entries]
+        labelled.sort(key=operator.itemgetter(0))
+        ordered: list[list[object]] = []
+        start = 0
+        while start < len(labelled):
+            end = start + 1
+            while end < len(labelled) and labelled[end][0] == labelled[start][0]:
+                end += 1
+            group = [entry for _, entry in labelled[start:end]]
+            if len(group) > 1:
+                group.sort(key=sort_key)
+            ordered.extend(group)
+            start = end
+        return ordered

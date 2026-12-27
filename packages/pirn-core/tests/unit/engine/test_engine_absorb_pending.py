@@ -9,6 +9,7 @@ dropped (PIR-841).
 from __future__ import annotations
 
 import unittest
+import unittest.mock
 from collections.abc import Iterator
 from typing import Any, SupportsIndex, overload
 
@@ -18,7 +19,9 @@ from pirn.core.parameter import Parameter
 from pirn.core.run_context import RunContext
 from pirn.engine.engine import Engine
 from pirn.engine.scheduling.dependency_tracker import DependencyTracker
+from pirn.engine.shed.cycle_detector import CycleDetector
 from pirn.engine.shed.shed import Shed
+from pirn.engine.shed.shed_error import ShedError
 
 
 def _param(knot_id: str) -> Parameter:
@@ -78,3 +81,58 @@ class TestAbsorbPendingDrain(unittest.TestCase):
         self.assertEqual(ready, ["first"])
         self.assertEqual(list.__iter__(pending).__next__(), racer)
         self.assertEqual(len(pending), 1)
+
+
+class TestAbsorbPendingIsProportionalToTheBatch(unittest.TestCase):
+    """PIR-904: each merge re-bound, re-checked and re-sorted the whole shed."""
+
+    @staticmethod
+    def _run_over(knot_ids: list[str]) -> tuple[Shed, DependencyTracker, RunContext]:
+        shed = Shed.from_terminals([_param(knot_id) for knot_id in knot_ids])
+        ctx = RunContext(
+            run_id="run-a", terminals_requested=knot_ids, dispatcher_name="test", vcs_commit=""
+        )
+        Engine()._bind_parameters(shed, ctx)
+        return shed, DependencyTracker(shed), ctx
+
+    def test_only_the_newcomer_is_bound_and_cycle_checked(self) -> None:
+        # Arrange
+        shed, tracker, ctx = self._run_over([f"p{i}" for i in range(50)])
+        bound: list[str] = []
+        roots: list[list[str]] = []
+        real_bound_copy = Parameter.bound_copy
+        real_detect = CycleDetector.detect
+        late = _param("late")
+
+        # design-decision-override: a spy that wraps the real method needs its closure.
+        def spy_bound_copy(self_: Parameter, value: Any) -> Parameter:
+            bound.append(self_.knot_id)
+            return real_bound_copy(self_, value)
+
+        # design-decision-override: a spy that wraps the real method needs its closure.
+        def spy_detect(knot_ids: list[str], children_by_parent: dict[str, list[str]]) -> bool:
+            roots.append(list(knot_ids))
+            return real_detect(knot_ids, children_by_parent)
+
+        # Act
+        with (
+            unittest.mock.patch.object(Parameter, "bound_copy", spy_bound_copy),
+            unittest.mock.patch.object(CycleDetector, "detect", staticmethod(spy_detect)),
+        ):
+            ready = Engine()._absorb_pending(shed, [late], {}, {}, ctx, tracker)
+
+        # Assert
+        self.assertEqual(ready, ["late"])
+        self.assertEqual(bound, ["late"])
+        self.assertEqual(roots, [["late"]])
+        self.assertIsNot(shed.knots["late"], late)
+
+    def test_a_newcomer_already_named_as_a_parent_is_refused(self) -> None:
+        # Arrange: the shed claims `ghost` already has a child, which the
+        # batch-local cycle check relies on never happening.
+        shed, tracker, ctx = self._run_over(["root"])
+        shed.children_by_parent["ghost"] = ["root"]
+
+        # Act / Assert
+        with self.assertRaisesRegex(ShedError, "'ghost' arrived mid-run but knots already"):
+            Engine()._absorb_pending(shed, [_param("ghost")], {}, {}, ctx, tracker)

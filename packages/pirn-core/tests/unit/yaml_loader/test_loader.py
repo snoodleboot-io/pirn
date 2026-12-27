@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import unittest
 
 from pirn.yaml_loader.pipeline_loader import PipelineLoader
@@ -109,6 +110,55 @@ class TestPipelineLoaderTopoOrder(unittest.TestCase):
         spec = PipelineSpec()
         ordered = PipelineLoader._topo_order_specs(spec)
         self.assertEqual(ordered, [])
+
+    @staticmethod
+    def _reference_order(spec: PipelineSpec) -> list[str]:
+        """The order before PIR-904: smallest ready id first, by re-sorting."""
+        parents = {n.id: list(getattr(n, "parents", {}).values()) for n in spec.nodes}
+        in_degree = {nid: len(ps) for nid, ps in parents.items()}
+        children: dict[str, list[str]] = {nid: [] for nid in parents}
+        for nid, ps in parents.items():
+            for parent in ps:
+                children[parent].append(nid)
+        ready = sorted(nid for nid, d in in_degree.items() if d == 0)
+        out: list[str] = []
+        while ready:
+            nid = ready.pop(0)
+            out.append(nid)
+            for child in children[nid]:
+                in_degree[child] -= 1
+                if in_degree[child] == 0:
+                    ready.append(child)
+            ready.sort()
+        return out
+
+    def test_order_is_smallest_ready_id_first_on_random_pipelines(self) -> None:
+        # Arrange
+        rng = random.Random(904)
+        for _ in range(30):
+            ids = [f"n{rng.randrange(1000):03d}_{i}" for i in range(rng.randrange(1, 40))]
+            nodes: list[dict[str, object]] = []
+            for i, nid in enumerate(ids):
+                picked = rng.sample(ids[:i], k=min(i, rng.randrange(0, 3)))
+                if picked:
+                    nodes.append(
+                        {
+                            "id": nid,
+                            "type": "knot",
+                            "callable": "fn",
+                            "parents": {f"in{j}": p for j, p in enumerate(picked)},
+                        }
+                    )
+                else:
+                    nodes.append({"id": nid, "type": "source", "callable": "fn"})
+            rng.shuffle(nodes)
+            spec = PipelineSpec.model_validate({"nodes": nodes})
+
+            # Act
+            ordered = [n.id for n in PipelineLoader._topo_order_specs(spec)]
+
+            # Assert
+            self.assertEqual(ordered, self._reference_order(spec))
 
 
 class TestAllowlistMerge(unittest.TestCase):
