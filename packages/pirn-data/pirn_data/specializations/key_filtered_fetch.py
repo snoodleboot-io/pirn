@@ -68,6 +68,7 @@ class KeyFilteredFetch:
         keys: Sequence[tuple[Any, ...]],
         extra_condition: str | None = None,
         max_parameters: int = 500,
+        suffix: str = "",
     ) -> list[Any]:
         """Run ``select_sql`` once per chunk of ``keys`` and return all rows.
 
@@ -78,6 +79,7 @@ class KeyFilteredFetch:
             keys: The batch's key tuples; duplicates are collapsed.
             extra_condition: Optional fixed condition ANDed with the key filter.
             max_parameters: Bind values per statement; stay under the backend limit.
+            suffix: Fixed SQL appended after the WHERE clause, e.g. ``GROUP BY``.
 
         Returns:
             The matching rows, chunk by chunk.
@@ -90,7 +92,7 @@ class KeyFilteredFetch:
                 key_columns, unique_keys[start : start + chunk_size]
             )
             where = condition if extra_condition is None else f"{extra_condition} AND {condition}"
-            rows.extend(await pool.fetch_all(f"{select_sql} WHERE {where}", parameters))
+            rows.extend(await pool.fetch_all(f"{select_sql} WHERE {where}{suffix}", parameters))
         return rows
 
     @staticmethod

@@ -39,6 +39,10 @@ Algorithm:
     7. Apply one ``execute_many`` per statement kind in one transaction.
     8. Return a summary dict with ``rows_inserted`` and ``rows_closed``.
 
+Before the transaction commits, ``DuplicateKeyGuard`` checks that no inserted
+natural key is on more than one row (current rows for history tables) and
+raises ``ValueError``, rolling the batch back, if one is.
+
 References:
     [1] Kimball Group — SCD Type 6 (hybrid):
         https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/type-6/
@@ -60,6 +64,7 @@ from pirn.core.knot_config import KnotConfig
 
 from pirn_data.identifier_validator import IdentifierValidator
 from pirn_data.pool_validator import PoolValidator
+from pirn_data.specializations.duplicate_key_guard import DuplicateKeyGuard
 from pirn_data.specializations.key_filtered_fetch import KeyFilteredFetch
 from pirn_data.value_shape import ValueShape
 
@@ -307,6 +312,14 @@ class ScdType6Hybrid(Knot):
                     backfill_q,
                     [(*tracked_values, *key) for key, tracked_values in backfills.items()],
                 )
+            await DuplicateKeyGuard.check(
+                transaction,
+                "ScdType6Hybrid",
+                target_table,
+                key_tuple,
+                [tuple(row[:key_width]) for row in inserts],
+                extra_condition=f"{current_flag_column} = 1",
+            )
         rows_inserted = len(inserts)
         return {
             "succeeded": True,

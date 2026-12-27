@@ -25,6 +25,10 @@ Algorithm:
     7. Return a summary dict with ``succeeded``, ``target_table``,
        and ``rows_inserted``.
 
+Before the transaction commits, ``DuplicateKeyGuard`` checks that no inserted
+natural key is on more than one row (current rows for history tables) and
+raises ``ValueError``, rolling the batch back, if one is.
+
 References:
     [1] Linstedt & Olschimke — *Building a Scalable Data Warehouse with Data Vault 2.0*
         (2015), Chapter 4: Hub tables.
@@ -45,6 +49,7 @@ from pirn.core.knot_config import KnotConfig
 
 from pirn_data.identifier_validator import IdentifierValidator
 from pirn_data.pool_validator import PoolValidator
+from pirn_data.specializations.duplicate_key_guard import DuplicateKeyGuard
 from pirn_data.specializations.key_filtered_fetch import KeyFilteredFetch
 
 
@@ -166,6 +171,14 @@ class DataVaultHubLoader(Knot):
         if new_rows:
             async with target_pool.transaction() as transaction:
                 await transaction.execute_many(insert_q, new_rows)
+                # The hash key is the first column of every queued row.
+                await DuplicateKeyGuard.check(
+                    transaction,
+                    "DataVaultHubLoader",
+                    target_table,
+                    (hash_key_column,),
+                    [(row[0],) for row in new_rows],
+                )
         rows_inserted = len(new_rows)
         return {
             "succeeded": True,

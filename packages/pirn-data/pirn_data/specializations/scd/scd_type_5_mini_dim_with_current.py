@@ -31,6 +31,10 @@ Algorithm:
        ``execute_many`` inside one transaction.
     7. Return a summary dict with ``mini_dim_reused`` and ``mini_dim_inserted``.
 
+Before the transaction commits, ``DuplicateKeyGuard`` checks that no inserted
+natural key is on more than one row (current rows for history tables) and
+raises ``ValueError``, rolling the batch back, if one is.
+
 References:
     [1] Kimball Group — SCD Type 5 (mini-dimension + current outrigger):
         https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/type-5/
@@ -50,6 +54,7 @@ from pirn.core.knot_config import KnotConfig
 
 from pirn_data.identifier_validator import IdentifierValidator
 from pirn_data.pool_validator import PoolValidator
+from pirn_data.specializations.duplicate_key_guard import DuplicateKeyGuard
 from pirn_data.specializations.key_filtered_fetch import KeyFilteredFetch
 
 
@@ -181,6 +186,7 @@ class ScdType5MiniDimWithCurrent(Knot):
         mini_dim_reused = 0
         mini_dim_inserted = 0
         main_updates: list[tuple[Any, ...]] = []
+        inserted_attrs: list[tuple[Any, ...]] = []
         async with mini_pool.transaction() as mini_transaction:
             for row_dict, attr_values in zip(row_dicts, attr_batch, strict=True):
                 if attr_values in sk_by_attrs and None not in attr_values:
@@ -193,6 +199,7 @@ class ScdType5MiniDimWithCurrent(Knot):
                     rowid_rows = await mini_transaction.fetch_all("SELECT last_insert_rowid()")
                     mini_sk = rowid_rows[0][0]
                     mini_dim_inserted += 1
+                    inserted_attrs.append(attr_values)
                     if None not in attr_values:
                         sk_by_attrs[attr_values] = mini_sk
                 key_values = tuple(row_dict[k] for k in src_key_tuple)
@@ -200,6 +207,13 @@ class ScdType5MiniDimWithCurrent(Knot):
                     row_dict.get(k, key_values[i]) for i, k in enumerate(main_key_tuple)
                 )
                 main_updates.append((mini_sk, mini_sk, *main_key_values))
+            await DuplicateKeyGuard.check(
+                mini_transaction,
+                "ScdType5MiniDimWithCurrent",
+                mini_table,
+                mini_attr_tuple,
+                inserted_attrs,
+            )
         if main_updates:
             async with main_pool.transaction() as main_transaction:
                 await main_transaction.execute_many(update_main_q, main_updates)

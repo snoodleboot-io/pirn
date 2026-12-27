@@ -29,6 +29,10 @@ Algorithm:
        ``rows_inserted``, and ``rows_updated`` (Type 1) or ``rows_closed``
        (Type 2).
 
+Before the transaction commits, ``DuplicateKeyGuard`` checks that no inserted
+natural key is on more than one row (current rows for history tables) and
+raises ``ValueError``, rolling the batch back, if one is.
+
 References:
     [1] pirn — DatabaseConnectionPool interface:
         pirn/connectors/database_connection_pool.py
@@ -47,6 +51,7 @@ from pirn.core.knot_config import KnotConfig
 
 from pirn_data.identifier_validator import IdentifierValidator
 from pirn_data.pool_validator import PoolValidator
+from pirn_data.specializations.duplicate_key_guard import DuplicateKeyGuard
 from pirn_data.specializations.key_filtered_fetch import KeyFilteredFetch
 
 
@@ -196,6 +201,13 @@ class DimTableLoad(Knot):
                     DimTableLoad._update_type1_query(target_table, nk_tuple, non_key_tuple),
                     updates,
                 )
+            await DuplicateKeyGuard.check(
+                transaction,
+                "DimTableLoad",
+                target_table,
+                nk_tuple,
+                [row[1 : 1 + len(nk_tuple)] for row in inserts],
+            )
         return {"rows_inserted": len(inserts), "rows_updated": len(updates)}
 
     @staticmethod
@@ -272,6 +284,14 @@ class DimTableLoad(Knot):
                     ),
                     [tuple(row) for row in inserts],
                 )
+            await DuplicateKeyGuard.check(
+                transaction,
+                "DimTableLoad",
+                target_table,
+                nk_tuple,
+                [tuple(row[1 : 1 + key_width]) for row in inserts],
+                extra_condition=f"{current_flag_column} = 1",
+            )
         return {"rows_inserted": len(inserts), "rows_closed": rows_closed}
 
     async def process(
