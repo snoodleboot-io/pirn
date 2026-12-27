@@ -127,3 +127,26 @@ class TestSinglePassMatchesRepeatedOldestRemoval(unittest.IsolatedAsyncioTestCas
         ]
         result = await knot.process(messages=ConversationPayload(messages), token_budget=2100)
         assert list(result.data) == self._reference(messages, 2100)
+
+
+class TestPrunerDoesNotRescan(unittest.IsolatedAsyncioTestCase):
+    """PIR-904: leading system messages must not be rescanned for every removal."""
+
+    async def test_reads_each_role_a_bounded_number_of_times(self) -> None:
+        reads: list[None] = []
+
+        class CountingMessage(AgentMessage):
+            def __getattribute__(self, name: str) -> object:
+                if name == "role":
+                    reads.append(None)
+                return super().__getattribute__(name)
+
+        messages = [CountingMessage(role="system", content="s") for _ in range(500)] + [
+            CountingMessage(role="user", content="u" * 10) for _ in range(50)
+        ]
+        knot = _make_knot()
+        payload = ConversationPayload(messages)
+        reads.clear()
+        result = await knot.process(messages=payload, token_budget=510)
+        assert len(result.data) == 501
+        assert len(reads) <= len(messages)

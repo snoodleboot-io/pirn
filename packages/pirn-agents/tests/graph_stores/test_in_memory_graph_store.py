@@ -99,3 +99,28 @@ class TestInMemoryGraphStoreDetach(unittest.IsolatedAsyncioTestCase):
         assert order == survivors
         await store.delete_nodes(["n0"])
         assert await store.neighbors("n5", direction="in") == []
+
+
+class TestInMemoryGraphStoreDetachCost(unittest.IsolatedAsyncioTestCase):
+    """PIR-904: removing a hub's edge must not compare it against its siblings."""
+
+    async def test_deleting_hub_edges_does_not_scan_the_adjacency_list(self) -> None:
+        comparisons: list[None] = []
+
+        class CountingId(str):
+            __hash__ = str.__hash__
+
+            def __eq__(self, other: object) -> bool:
+                comparisons.append(None)
+                return super().__eq__(other)
+
+        ids = [CountingId(f"e{i}") for i in range(300)]
+        store = InMemoryGraphStore()
+        await store.upsert_nodes([GraphNode.create(id="hub", type="T")])
+        await store.upsert_edges(
+            [GraphEdge(id=i, source_id="hub", target_id="hub", type="R") for i in ids]
+        )
+        comparisons.clear()
+        await store.delete_edges(list(reversed(ids)))
+        assert len(comparisons) <= len(ids)
+        assert await store.neighbors("hub") == []

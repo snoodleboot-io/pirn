@@ -8,6 +8,7 @@ behaviour, and input validation.
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -168,3 +169,19 @@ class TestInMemoryVectorStoreMatchesDenseScan(unittest.IsolatedAsyncioTestCase):
         await store.delete(["a"])
         await store.upsert([VectorRecord.create(id="b", vector=[1.0, 0.0, 0.0])])
         assert [m.id for m in await store.query([1.0, 0.0, 0.0], top_k=3)] == ["b"]
+
+
+class TestInMemoryVectorStoreReusesItsMatrix(unittest.IsolatedAsyncioTestCase):
+    """PIR-904: a query must not rebuild the matrix or recompute row norms."""
+
+    async def test_query_computes_only_the_query_norm(self) -> None:
+        store = InMemoryVectorStore()
+        await store.upsert(
+            [VectorRecord.create(id=f"r{i}", vector=[float(i), 1.0]) for i in range(100)]
+        )
+        with (
+            mock.patch.object(np, "array", side_effect=AssertionError("matrix rebuilt")),
+            mock.patch.object(np.linalg, "norm", wraps=np.linalg.norm) as norm,
+        ):
+            await store.query([1.0, 0.0], top_k=3)
+        assert norm.call_count == 1
