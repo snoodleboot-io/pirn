@@ -126,12 +126,14 @@ class VADDetector(Knot):
         if frame_size is None:
             frame_size = VADDetector._default_frame_size
         signal_length = len(x)
-        voiced: list[bool] = []
         threshold_linear = 10.0 ** (threshold_db / 20.0)
-        for start in range(0, signal_length, frame_size):
-            frame = x[start : start + frame_size]
-            rms = float(np.sqrt(np.mean(frame**2)))
-            voiced.append(rms >= threshold_linear)
+        full_frames = signal_length // frame_size
+        full_end = full_frames * frame_size
+        framed = x[:full_end].reshape(full_frames, frame_size)
+        voiced = (np.sqrt(np.mean(framed**2, axis=1)) >= threshold_linear).tolist()
+        if full_end < signal_length:
+            tail_rms = float(np.sqrt(np.mean(x[full_end:] ** 2)))
+            voiced.append(tail_rms >= threshold_linear)
         return voiced
 
     @staticmethod

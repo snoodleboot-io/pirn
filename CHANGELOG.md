@@ -11,6 +11,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+#### Signal estimators and propensity matching no longer loop in Python (PIR-904)
+- **pirn-signal:** `SampleEntropy`, approximate entropy (`EntropyEstimator`) and `CorrelationDimensionEstimator` count template matches with blocked numpy broadcasting instead of a Python loop over every pair: about 30–90x faster at 800 samples, with peak memory bounded by a block size. They are still O(N²); only the constant dropped. `RecurrenceAnalyzer` extracts diagonal and vertical lines by run-length encoding (8x on an 800×800 matrix), `SSADecomposer` averages anti-diagonals by convolution, `ARModelEstimator` (`yule_walker`) computes residuals by convolution, `PitchEstimator` autocorrelates by FFT in batches (7x), and `VADDetector` computes frame energy in one pass (38x). Results match the previous implementations; `ARModelEstimator` residuals are now computed in floating point for integer-typed signals, which the old copy truncated.
+- **pirn-health:** `PropensityScoreMatcherPipeline` sorts controls by propensity once and searches only the caliper window around each treated record, instead of scanning and sorting every control per treated record: about 270x faster at 8,000 records. Greedy order, tie-breaking and matches are unchanged.
+
 #### Placeholder knots raise instead of returning made-up results (PIR-872)
 Knots that returned fabricated output (hash-derived scores, constants, renamed inputs, a different algorithm than the one asked for) now validate their inputs and raise `NotImplementedError` naming what the real implementation needs. There is no switch that brings the old output back. Knots whose output was real keep it; several partial knots are now implemented.
 

@@ -30,7 +30,7 @@ References:
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 from pirn.core.knot import Knot
@@ -44,6 +44,8 @@ from pirn_signal.types.signal_payload import SignalPayload
 
 class PitchEstimator(Knot):
     """Estimate fundamental frequency over time using ``librosa.yin`` or ``librosa.pyin``."""
+
+    _block_elements: ClassVar[int] = 1 << 20
 
     def __init__(
         self,
@@ -134,15 +136,19 @@ class PitchEstimator(Knot):
         frame_size = 2048
         hop = 512
         frames = librosa.util.frame(mono, frame_length=frame_size, hop_length=hop)
-        f0_frames: list[float] = []
-        for frame in frames.T:
-            ac = np.correlate(frame, frame, mode="full")[frame_size - 1 :]
-            ac = ac / (ac[0] + 1e-10)
-            min_lag = max(1, int(sr / fmax))
-            max_lag = min(len(ac) - 1, int(sr / fmin))
-            if min_lag >= max_lag:
-                f0_frames.append(0.0)
-                continue
-            peak = int(np.argmax(ac[min_lag:max_lag])) + min_lag
-            f0_frames.append(float(sr) / peak if peak > 0 else 0.0)
-        return np.array(f0_frames, dtype=np.float32)
+        min_lag = max(1, int(sr / fmax))
+        max_lag = min(frame_size - 1, int(sr / fmin))
+        frame_count = frames.shape[1]
+        if min_lag >= max_lag:
+            return np.zeros(frame_count, dtype=np.float32)
+        peaks = np.empty(frame_count, dtype=np.int64)
+        block_frames = max(1, PitchEstimator._block_elements // frame_size)
+        for start in range(0, frame_count, block_frames):
+            block = np.ascontiguousarray(frames[:, start : start + block_frames].T)
+            # Autocorrelation by FFT (zero-padded to avoid circular wrap), batched over frames.
+            spectrum = np.fft.rfft(block, n=2 * frame_size, axis=1)
+            autocorr = np.fft.irfft(spectrum.real**2 + spectrum.imag**2, axis=1)
+            peaks[start : start + len(block)] = (
+                np.argmax(autocorr[:, min_lag:max_lag], axis=1) + min_lag
+            )
+        return (float(sr) / peaks).astype(np.float32)

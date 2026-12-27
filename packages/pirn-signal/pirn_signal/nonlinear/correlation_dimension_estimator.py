@@ -30,7 +30,7 @@ References:
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -45,6 +45,8 @@ from pirn_signal.types.signal_payload import SignalPayload
 
 class CorrelationDimensionEstimator(Knot):
     """Correlation-dimension estimator (Grassberger-Procaccia)."""
+
+    _block_elements: ClassVar[int] = 1 << 22
 
     def __init__(
         self,
@@ -134,22 +136,26 @@ class CorrelationDimensionEstimator(Knot):
         n_pts = len(embedded)
         if n_pts < 4:
             return 0.0
-        # Compute pairwise distances (upper triangle only)
-        dists: list[float] = []
-        for i in range(n_pts):
-            for j in range(i + 1, n_pts):
-                separation: NDArray[np.float64] = embedded[i] - embedded[j]
-                dists.append(float(np.linalg.norm(separation)))
-        dists_arr: NDArray[np.float64] = np.array(dists)
-        n_pairs = len(dists_arr)
-        if n_pairs == 0:
-            return 0.0
+        n_pairs = n_pts * (n_pts - 1) // 2
         radii: NDArray[np.float64] = np.logspace(float(np.log10(r_min)), float(np.log10(r_max)), 20)
+        # Pairwise distances (upper triangle only) are never materialised in full: each block of
+        # rows is compared with the whole embedding, its upper-triangle distances are sorted, and
+        # the count of pairs closer than each radius is read off with a binary search.
+        pair_counts = np.zeros(len(radii), dtype=np.int64)
+        block_rows = max(
+            1, CorrelationDimensionEstimator._block_elements // (n_pts * embedded.shape[1])
+        )
+        column_index = np.arange(n_pts)
+        for start in range(0, n_pts, block_rows):
+            block = embedded[start : start + block_rows]
+            separation = block[:, None, :] - embedded[None, :, :]
+            block_dists = np.sqrt(np.sum(separation * separation, axis=2))
+            upper = column_index[None, :] > (start + np.arange(len(block)))[:, None]
+            pair_counts += np.searchsorted(np.sort(block_dists[upper]), radii, side="left")
         log_r: list[float] = []
         log_c: list[float] = []
-        for radius in radii.tolist():
-            within_radius: NDArray[np.bool_] = dists_arr < radius
-            correlation_integral = float(np.sum(within_radius)) / n_pairs
+        for radius, within_count in zip(radii.tolist(), pair_counts.tolist(), strict=True):
+            correlation_integral = float(within_count) / n_pairs
             if correlation_integral > 0:
                 log_r.append(float(np.log(radius)))
                 log_c.append(float(np.log(correlation_integral)))

@@ -39,6 +39,7 @@ from numpy.typing import NDArray
 from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
+from pirn_signal.nonlinear._chebyshev_match_count import ChebyshevMatchCount
 from pirn_signal.nonlinear._ordinal_pattern_entropy import OrdinalPatternEntropy
 from pirn_signal.nonlinear._sample_entropy import SampleEntropy
 from pirn_signal.types.feature_frame import FeatureFrame
@@ -120,18 +121,12 @@ class EntropyEstimator(Knot):
         signal_array: NDArray[np.float64], m_val: int, tolerance: float
     ) -> float:
         """Mean log frequency of self-inclusive template matches of length ``m_val``."""
-        signal_length = len(signal_array)
-        counts: list[float] = []
-        for template_idx in range(signal_length - m_val + 1):
-            template = signal_array[template_idx : template_idx + m_val]
-            match_count = sum(
-                1
-                for compare_idx in range(signal_length - m_val + 1)
-                if np.max(np.abs(signal_array[compare_idx : compare_idx + m_val] - template))
-                <= tolerance
-            )
-            counts.append(float(match_count) / (signal_length - m_val + 1))
-        return float(np.mean(np.log(counts)))
+        n_templates = len(signal_array) - m_val + 1
+        match_counts = ChebyshevMatchCount.per_template(
+            signal_array, m_val, n_templates, tolerance, inclusive=True, exclude_self=False
+        )
+        frequencies = match_counts.astype(np.float64) / n_templates
+        return float(np.mean(np.log(frequencies)))
 
     @staticmethod
     def _approx_entropy(

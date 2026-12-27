@@ -131,45 +131,42 @@ class RecurrenceAnalyzer(Knot):
         return recurrence_matrix
 
     @staticmethod
+    def _run_lengths(mask: NDArray[np.bool_]) -> NDArray[np.int_]:
+        """Lengths (>= 2) of the runs of True down each column of mask."""
+        padded = np.zeros((mask.shape[0] + 2, mask.shape[1]), dtype=np.int8)
+        padded[1:-1] = mask
+        edges = np.diff(padded, axis=0).T
+        run_starts = np.nonzero(edges == 1)
+        run_ends = np.nonzero(edges == -1)
+        lengths = run_ends[1] - run_starts[1]
+        return lengths[lengths >= 2]
+
+    @staticmethod
+    def _diagonal_shear(recurrence_mat: NDArray[np.bool_]) -> NDArray[np.bool_]:
+        """Re-index so that column k of row i holds recurrence_mat[i, i + k].
+
+        Entries past the matrix edge are False, so each diagonal of recurrence_mat at
+        offset k >= 0 becomes column k of the result.
+        """
+        size = len(recurrence_mat)
+        padded = np.zeros((size, 2 * size), dtype=bool)
+        padded[:, :size] = recurrence_mat
+        flat = np.concatenate([padded.ravel(), np.zeros(size, dtype=bool)])
+        return flat.reshape(size, 2 * size + 1)[:, :size]
+
+    @staticmethod
     def _diagonal_line_lengths(recurrence_mat: NDArray[np.bool_]) -> NDArray[np.int_]:
         """Extract diagonal line lengths from recurrence matrix (excluding main diagonal)."""
-        matrix_size = len(recurrence_mat)
-        lengths: list[int] = []
-        for offset in range(-(matrix_size - 1), matrix_size):
-            if offset == 0:
-                continue
-            diag = np.diag(recurrence_mat, offset)
-            count = 0
-            for val in diag:
-                if val:
-                    count += 1
-                elif count >= 2:
-                    lengths.append(count)
-                    count = 0
-                else:
-                    count = 0
-            if count >= 2:
-                lengths.append(count)
-        return np.array(lengths)
+        upper = RecurrenceAnalyzer._diagonal_shear(recurrence_mat)[:, 1:]
+        lower = RecurrenceAnalyzer._diagonal_shear(np.ascontiguousarray(recurrence_mat.T))[:, 1:]
+        return np.concatenate(
+            [RecurrenceAnalyzer._run_lengths(upper), RecurrenceAnalyzer._run_lengths(lower)]
+        )
 
     @staticmethod
     def _vertical_line_lengths(recurrence_mat: NDArray[np.bool_]) -> NDArray[np.int_]:
         """Extract vertical line lengths from recurrence matrix."""
-        matrix_size = len(recurrence_mat)
-        lengths: list[int] = []
-        for col in range(matrix_size):
-            count = 0
-            for row in range(matrix_size):
-                if recurrence_mat[row, col]:
-                    count += 1
-                elif count >= 2:
-                    lengths.append(count)
-                    count = 0
-                else:
-                    count = 0
-            if count >= 2:
-                lengths.append(count)
-        return np.array(lengths)
+        return RecurrenceAnalyzer._run_lengths(recurrence_mat)
 
     @staticmethod
     def _compute_rqa(
