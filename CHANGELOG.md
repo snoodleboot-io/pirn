@@ -11,6 +11,20 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+#### pirn-agents memory, retrieval and conversation knots scale with their inputs (PIR-904)
+- **Near-duplicate grouping** scores only candidate pairs, using an inverted index and a size bound, instead of every pair. `MemoryConsolidator` runs it off the event loop. With 3,200 records it is 7–75x faster depending on vocabulary, and the groups are unchanged.
+- **Breaking: `KeyedLineageStore.put` writes its lineage row directly** instead of running a one-knot `Tapestry`. A put takes 0.09 ms instead of 3.5 ms. The run record keeps `run_path` and `actor` as before, and a write made inside a run now records that run as `parent_run_id`, so `RunHistory.children_of` returns it. The record has `dispatcher="KeyedLineageStore"` and no source snapshot, status events, environment or runtime info.
+- **Breaking: `InMemoryVectorStore`** keeps vectors in one numpy matrix with cached norms and selects the top k with `argpartition`.
+  - A top-10 query over 16,000 384-dimension vectors takes 2.4 ms instead of 196 ms.
+  - Retained memory is 53 MB instead of 201 MB.
+  - Mixed vector dimensions now raise at upsert instead of at query.
+  - Equal scores come back in insertion order.
+- **`Bm25Index`** keeps postings, so a query visits only documents containing its terms. A rare-term search over 16,000 documents takes 0.01 ms instead of 8.5 ms.
+- **`ConversationMemoryPruner`** prunes in a single pass. 8,000 messages behind 8,000 system messages took 3.6 s and now take 3.1 ms.
+- **`InputMessageScrubber`** makes one thread hop per window instead of two per message, and returns unchanged messages as-is.
+- **`InMemoryGraphStore`** deletes a hub's edges in time linear in its degree. A 16,000-edge hub took 3.1 s and now takes 9.7 ms.
+- **`TokenCounter` caches** at most `max_cache_entries` texts (default 4,096), evicting the least recently used.
+
 #### pirn-data writes in batches, reads only the batch's keys and dedups in near-linear time (PIR-904)
 - **Breaking: batched loaders write inside one transaction.** `DimTableLoad`, `FactTableLoad`, the Data Vault hub, link and bridge loaders, `BridgeTableBuilder`, `PartitionedOverwrite`, `ScdType5MiniDimWithCurrent`, `ScdType6Hybrid`, the analytics model knots (staging, intermediate, mart) and `GeoEnricher` now:
   - fetch the existing keys once and classify rows in memory;
@@ -112,6 +126,9 @@ ADR agents-speaks-core WS6b, enforced by `tests/types/test_types_are_payload_or_
 - **Scrub:** the same command with `--apply` (or `SQLiteHistorySecretScrubber` / `DuckDBHistorySecretScrubber` / `PostgresHistorySecretScrubber` in `pirn.security.history_scrub`, each with `run(apply=...)`). It replaces each JSON object whose only key is `"secret"` with a string value — the shape every backend wrote — by the audit view `RunRecordJson` writes today, in one transaction per database, rewriting only matched rows; it is idempotent. SQLite: `locking_mode=EXCLUSIVE` (refused while any other connection has the file open), then `VACUUM` and a checked `wal_checkpoint(TRUNCATE)` — an incomplete checkpoint is an error. DuckDB: the symlink target is resolved, a hard-linked file is refused, and the database is copied into a fresh file (mode, owner and group kept; `fsync`-ed with its directory) that replaces the original. Postgres: run `VACUUM (FULL) runs, lineage` afterwards. This removes the old bytes from the **database file**; the replaced DuckDB file's unlinked inode, filesystem and SSD remanence, backups, WAL archives and emitter sinks are out of scope — rotate any credential that passed through a recorded run.
 
 ### Fixed
+
+#### `InputMessageScrubber` keeps multimodal blocks
+It rebuilt each message from its text and dropped `AgentMessage.blocks`, so images, audio, files and tool results were lost. Blocks are now kept. The text inside them (text, alt text, transcripts, file names and tool-result bodies) is redacted and checked against the deny patterns, so a message whose blocks contain denied content is now rejected.
 
 #### `PartitionedOverwrite` replaces a partition atomically
 It deleted the partition and then inserted rows one by one outside a transaction, so a failed insert left the partition deleted or half loaded. The delete and the batched insert now run in one transaction.
