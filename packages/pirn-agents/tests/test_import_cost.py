@@ -106,8 +106,10 @@ _MAX_SPECIALIZATION_MODULES = 430
 # adds ``HookedValueCollector`` and ``IdentityFieldPlan``; the run's commit moves
 # to ``VcsCommitResolver``. Combined measured 1430. PIR-872 adds ``CodeResult`` and
 # ``CodeResultFrame`` so ``CodeAgent`` reports ``tests_run=False`` as a real field:
-# measured 1432.
-_MAX_REGISTRY_ENTRIES = 1432
+# measured 1432. PIR-904 (core-engine performance): net +2, both in core.
+# ``FanOutWindow`` starts a bounded fan-out's elements lazily and
+# ``IdentityWeakMemo`` holds the per-config lineage hash caches: measured 1434.
+_MAX_REGISTRY_ENTRIES = 1434
 
 # Linear in the entry ceiling, not quadratic. sweet_tea >= 0.2.65 keys the
 # duplicate check off a set, so a bare import performs *zero* Entry comparisons;
