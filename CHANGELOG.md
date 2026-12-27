@@ -11,6 +11,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+#### The engine's per-run and per-knot costs no longer grow with graph or module size (PIR-904)
+- **Lineage identity is computed once.** A knot's source record, config hash and literal-values hash are cached per class and per config instead of recomputed on every run. On Python 3.11 and 3.12, class-based knots re-read and re-parsed their whole module on every run: a warm run of 100 class knots from a 2,000-line module took 32 ms per knot, now 0.13 ms. Hashes are byte-identical.
+- **Status emitters no longer make wide graphs quadratic.** Pending `on_status` deliveries leave the run's set as they finish instead of being re-scanned on every event. An 8,000-knot flat graph with one emitter went from 16 s to 2.1 s. Drain order and first-failure surfacing are unchanged.
+- **Knots added mid-run cost the batch, not the graph.** Absorbing newcomers (extensible runs, `LoopSubTapestry`) checks cycles and binds parameters for the newcomers only, and inserts them into the existing topological order instead of re-sorting. `LoopSubTapestry` iterations went from 7–9 ms to 1.8 ms each, flat in loop length. Reported order is unchanged.
+- **A capped `Map` fan-out creates work only when it can run.** With `max_in_flight`, each element's inputs and task are created when a slot frees: 100,000 elements under a cap of 4 peak at 9.6 MiB instead of 184 MiB. Retry, timeout, ordering and first-failure-cancels-the-rest are unchanged.
+- **Knot construction reuses its class's pydantic adapters and `process()` signature,** 6–13x faster.
+- **The YAML pipeline loader orders nodes with a heap** instead of re-sorting each step. A 16,000-node wide pipeline loads in 49 ms instead of 2.9 s.
+- Hashing a mapping of hooked values sorts entries by key label first. Hashes are byte-identical.
+
 #### Signal estimators and propensity matching no longer loop in Python (PIR-904)
 - **pirn-signal:** `SampleEntropy`, approximate entropy (`EntropyEstimator`) and `CorrelationDimensionEstimator` count template matches with blocked numpy broadcasting instead of a Python loop over every pair: about 30–90x faster at 800 samples, with peak memory bounded by a block size. They are still O(N²); only the constant dropped. `RecurrenceAnalyzer` extracts diagonal and vertical lines by run-length encoding (8x on an 800×800 matrix), `SSADecomposer` averages anti-diagonals by convolution, `ARModelEstimator` (`yule_walker`) computes residuals by convolution, `PitchEstimator` autocorrelates by FFT in batches (7x), and `VADDetector` computes frame energy in one pass (38x). Results match the previous implementations; `ARModelEstimator` residuals are now computed in floating point for integer-typed signals, which the old copy truncated.
 - **pirn-health:** `PropensityScoreMatcherPipeline` sorts controls by propensity once and searches only the caliper window around each treated record, instead of scanning and sorting every control per treated record: about 270x faster at 8,000 records. Greedy order, tie-breaking and matches are unchanged.
