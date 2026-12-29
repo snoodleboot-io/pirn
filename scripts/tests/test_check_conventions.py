@@ -39,7 +39,8 @@ pytestmark = pytest.mark.skipif(
 
 
 def _framework(repo: Path) -> Path:
-    """A miniature pirn-core: ``Knot``, ``Gate``, ``Aggregator``, ``Payload``, a Check."""
+    """A miniature pirn-core: ``Knot``, ``Gate``, ``Aggregator``, ``Payload``, a Check,
+    the ``Map`` marker and ``KnotConfig``."""
     core = repo / "packages" / "pirn-core" / "pirn"
     for package in ("", "core", "nodes", "nodes/gate"):
         directory = core / package if package else core
@@ -66,6 +67,12 @@ def _framework(repo: Path) -> Path:
     )
     (core / "check.py").write_text(
         "from pirn.core.knot import Knot\n\n\nclass Check(Knot): ...\n", encoding="utf-8"
+    )
+    (core / "core" / "map.py").write_text(
+        "class Map:\n    def __init__(self, source: object) -> None: ...\n", encoding="utf-8"
+    )
+    (core / "core" / "knot_config.py").write_text(
+        "class KnotConfig:\n    def __init__(self, *, id: str) -> None: ...\n", encoding="utf-8"
     )
     return core
 
@@ -268,6 +275,94 @@ def test_knot_super_init_argument_sees_work_inside_the_parentheses(tmp_path: Pat
         "        super().__init__(**{f'model_{i}': m for i, m in enumerate(models)})\n"
     )
     assert _source_rules(tmp_path / "b", numbered) == []
+
+
+def _wired_with(call: str, imports: str = "") -> str:
+    """A knot whose only work is ``super().__init__(**{call})``."""
+    return (
+        f"{imports}from pirn.core.knot import Knot\n\n\n"
+        "class Widget(Knot):\n"
+        "    def __init__(self, *, source: object) -> None:\n"
+        f"        super().__init__(source={call})\n"
+    )
+
+
+def test_a_class_named_like_a_config_is_not_wiring_unless_it_is_a_knot_config(
+    tmp_path: Path,
+) -> None:
+    """The old test was ``name.endswith("Config")``: any ``FooConfig`` was trusted."""
+    _framework(tmp_path / "a")
+    _write(
+        tmp_path / "a",
+        "packages/pirn-widgets/pirn_widgets/foo_config.py",
+        "class FooConfig:\n    def __init__(self, *, id: str) -> None: ...\n",
+    )
+    impostor = _wired_with("FooConfig(id='w')", "from pirn_widgets.foo_config import FooConfig\n")
+    assert "knot_super_init_argument" in _source_rules(tmp_path / "a", impostor)
+
+    _framework(tmp_path / "b")
+    _write(
+        tmp_path / "b",
+        "packages/pirn-widgets/pirn_widgets/widget_config.py",
+        "from pirn.core.knot_config import KnotConfig\n\n\nclass WidgetConfig(KnotConfig): ...\n",
+    )
+    subclass = _wired_with(
+        "WidgetConfig(id='w')", "from pirn_widgets.widget_config import WidgetConfig\n"
+    )
+    assert _source_rules(tmp_path / "b", subclass) == []
+    direct = _wired_with("KnotConfig(id='w')", "from pirn.core.knot_config import KnotConfig\n")
+    assert _source_rules(tmp_path / "c", direct) == []
+
+
+def test_a_class_named_map_is_not_wiring_unless_it_is_pirns_map(tmp_path: Path) -> None:
+    """The old test was the callee's *name*: a user ``Map`` that did I/O passed."""
+    _framework(tmp_path / "a")
+    _write(
+        tmp_path / "a",
+        "packages/pirn-widgets/pirn_widgets/map.py",
+        "class Map:\n    def __init__(self, source: object) -> None: ...\n",
+    )
+    impostor = _wired_with("Map(source)", "from pirn_widgets.map import Map\n")
+    assert "knot_super_init_argument" in _source_rules(tmp_path / "a", impostor)
+
+    aliased = _wired_with("FanOut(source)", "from pirn.core.map import Map as FanOut\n")
+    assert _source_rules(tmp_path / "b", aliased) == []
+
+    unresolved = _wired_with("Map(source)")
+    assert "knot_super_init_argument" in _source_rules(tmp_path / "c", unresolved)
+
+
+def test_a_shadowed_builtin_is_not_wiring(tmp_path: Path) -> None:
+    """``sorted`` is structural only while it still names the builtin."""
+    shadowed = _wired_with("sorted(source)", "from shutil import copy as sorted\n")
+    assert "knot_super_init_argument" in _source_rules(tmp_path / "a", shadowed)
+    builtin = _wired_with("sorted(source)")
+    assert _source_rules(tmp_path / "b", builtin) == []
+
+
+def test_the_bootstrap_seam_is_not_an_exemption(tmp_path: Path) -> None:
+    """Only ``framework_root_ids`` may bypass ``super().__init__``.
+
+    The removed criterion exempted any ``pirn.``-prefixed knot whose ``__init__``
+    mentioned ``self._bootstrap`` at all, an attribute assignment included.
+    """
+    seam = (
+        "from pirn.core.knot import Knot\n\n\n"
+        "class Widget(Knot):\n"
+        "    def __init__(self, *, path: str) -> None:\n"
+        "        rows = open(path).read()\n"
+        "        self._bootstrap(parents={'rows': rows})\n"
+    )
+    assert "knot_init_impure" in _rules(tmp_path / "a", "packages/pirn-core/pirn/widget.py", seam)
+    stored = (
+        "from pirn.core.knot import Knot\n\n\n"
+        "class Widget(Knot):\n"
+        "    def __init__(self, *, servers: str) -> None:\n"
+        "        self._bootstrap = servers\n"
+        "        self._rows = open(servers).read()\n"
+        "        super().__init__()\n"
+    )
+    assert "knot_init_impure" in _rules(tmp_path / "b", "packages/pirn-core/pirn/widget.py", stored)
 
 
 def test_knot_property_and_process_kwargs(tmp_path: Path) -> None:
@@ -538,6 +633,12 @@ def test_test_code_keeps_the_meaning_rules_and_is_spared_the_layout_rules(
     assert _source_rules(tmp_path / "b", messy, "test_widget.py") != rules
 
 
+def test_test_code_is_not_spared_the_reexport_rule(tmp_path: Path) -> None:
+    """Decision 2 (PIR-872) spares tests two layout rules; re-exports were never one."""
+    forwarding = '"""Old home."""\n\nfrom pirn.core.knot import Knot\n\n__all__ = ["Knot"]\n'
+    assert "reexport_module" in _test_rules(tmp_path, forwarding, "helpers.py")
+
+
 def test_conftest_counts_as_test_code(tmp_path: Path) -> None:
     messy = "def fixture_one() -> None: ...\n\n\ndef fixture_two() -> None: ...\n"
     assert _rules(tmp_path, "packages/pirn-widgets/pirn_widgets/conftest.py", messy) == []
@@ -551,7 +652,6 @@ def test_the_deferred_rule_sets_are_exactly_the_two_families() -> None:
             "module_level_function",
             "multi_class_file",
             "nested_def_missing_override",
-            "reexport_module",
         }
     )
     assert ConventionScan.knot_design_rules == frozenset(

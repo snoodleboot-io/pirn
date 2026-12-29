@@ -15,9 +15,10 @@ class ScanTarget:
     first path segment otherwise (``examples``, ``scripts``).
 
     ``is_test_code`` is true for anything under a ``tests`` directory and for every
-    ``conftest.py``. Test code is held to the rules that are about *meaning* —
-    suppressions, deprecation, aliases, knot design — and not (yet) to the structural
-    rules about file layout; see ``CheckConventions``' module docstring.
+    ``conftest.py``. Test code is held to the suppression, deprecation, alias and
+    re-export rules, and not (yet) to the rest of the layout and knot-design rules; see
+    ``CheckConventions``' module docstring for which of those exemptions are meant to
+    stay and what the others hide.
     """
 
     __slots__ = ("is_test_code", "package", "relative_posix", "source_file")
