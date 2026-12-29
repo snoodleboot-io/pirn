@@ -13,6 +13,7 @@ from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
 )
 from pirn.connectors.file_formats.nifti_format import NiftiFormat
+from pirn.exceptions.backend_capability_error import BackendCapabilityError
 from pirn.exceptions.data_loss_error import DataLossError
 from tests.unit.domains.connectors.file_formats._format_round_trip import (
     FormatRoundTrip,
@@ -199,6 +200,24 @@ class TestNiftiFormatNoDataLoss(unittest.IsolatedAsyncioTestCase):
             assert [e["code"] for e in record["extensions"]] == [6]
             assert record["extensions"][0]["content"].rstrip(b"\x00") == b"sidecar"
             assert record["header"]["descrip"] == b"session 7"
+
+    async def test_nibabel_without_extension_bytes_raises_capability_error(self) -> None:
+        import nibabel as nib
+        import numpy as np
+
+        class _OldExtension:
+            """The nibabel 5.2 extension surface: no ``content``."""
+
+            def get_code(self) -> int:
+                return 6
+
+        image = nib.Nifti1Image(np.zeros((2, 2, 2), np.int16), np.eye(4))
+        payload = self._save(image)
+        loaded = nib.Nifti1Image.from_bytes(payload)
+        loaded.header.extensions = [_OldExtension()]
+        with patch("nibabel.load", return_value=loaded):
+            with self.assertRaisesRegex(BackendCapabilityError, "nibabel>=5.3"):
+                await _decode_bytes(NiftiFormat(), payload)
 
     async def test_structured_voxels_raise(self) -> None:
         import nibabel as nib

@@ -145,13 +145,53 @@ class TestGribFormatNoDataLoss(unittest.IsolatedAsyncioTestCase):
             await FormatRoundTrip.decode(GribFormat(), good + good[:-30])
 
     async def test_payload_without_messages_raises(self) -> None:
-        with self.assertRaisesRegex(DataLossError, "not part of any readable GRIB message"):
+        with self.assertRaisesRegex(DataLossError, "no GRIB message"):
             await FormatRoundTrip.decode(GribFormat(), b"not a grib file")
+
+    async def test_gts_bulletin_wrapping_is_reported_not_rejected(self) -> None:
+        good = _make_grib_payload()
+        # The sequence number 7777 must not read as a GRIB end section.
+        header = b"\x01\r\r\n7777\r\r\nHHXA50 ECMF 281200\r\r\n"
+        trailer = b"\r\r\n\x03"
+
+        records = await FormatRoundTrip.decode(GribFormat(), header + good + trailer)
+
+        assert [record["shortName"] for record in records] == ["t"]
+        assert records[0]["skipped_bytes"] == [
+            {"offset": 0, "length": len(header), "format": "unknown"},
+            {"offset": len(header) + len(good), "length": len(trailer), "format": "unknown"},
+        ]
+
+    async def test_bufr_messages_are_reported_not_rejected(self) -> None:
+        import eccodes
+
+        handle = eccodes.codes_bufr_new_from_samples("BUFR4")
+        bufr = eccodes.codes_get_message(handle)
+        eccodes.codes_release(handle)
+        good = _make_grib_payload()
+
+        records = await FormatRoundTrip.decode(GribFormat(), good + bufr + good)
+
+        assert len(records) == 2
+        assert records[0]["skipped_bytes"] == [
+            {"offset": len(good), "length": len(bufr), "format": "BUFR"}
+        ]
+
+    async def test_payload_holding_only_bufr_raises(self) -> None:
+        import eccodes
+
+        handle = eccodes.codes_bufr_new_from_samples("BUFR4")
+        bufr = eccodes.codes_get_message(handle)
+        eccodes.codes_release(handle)
+
+        with self.assertRaisesRegex(DataLossError, "no GRIB message"):
+            await FormatRoundTrip.decode(GribFormat(), bufr)
 
     async def test_zero_padding_between_messages_is_accepted(self) -> None:
         good = _make_grib_payload()
         records = await FormatRoundTrip.decode(GribFormat(), good + bytes(16) + good + bytes(3))
         assert len(records) == 2
+        assert records[0]["skipped_bytes"] == []
 
     async def test_missing_points_are_nan_and_grid_is_reported(self) -> None:
         import io

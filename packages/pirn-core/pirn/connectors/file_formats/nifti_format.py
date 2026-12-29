@@ -20,7 +20,10 @@ Records are emitted as ONE record per file with shape::
 (``scl_slope``/``scl_inter``) it holds the scaled values in the floating dtype
 ``nibabel`` produces. Structured (RGB/RGBA) images raise
 :exc:`~pirn.exceptions.data_loss_error.DataLossError`, as does encoding more
-than one record into the single image a file holds.
+than one record into the single image a file holds. A file with header
+extensions needs ``nibabel>=5.3`` and raises
+:exc:`~pirn.exceptions.backend_capability_error.BackendCapabilityError` on older
+releases.
 
 Install: ``pip install "pirn-health[health]"``.
 """
@@ -36,6 +39,7 @@ from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
 )
 from pirn.core.optional_dependency import OptionalDependency
+from pirn.exceptions.backend_capability_error import BackendCapabilityError
 from pirn.exceptions.data_loss_error import DataLossError
 
 if TYPE_CHECKING:
@@ -69,10 +73,7 @@ class NiftiFormat(BatchFileFormat):
                 "affine": img.affine.tolist(),
                 "header": self._extract_header(img.header),
                 "data": array.tobytes(),
-                "extensions": [
-                    {"code": int(ext.get_code()), "content": bytes(ext.content)}
-                    for ext in img.header.extensions
-                ],
+                "extensions": [self._extension_entry(ext) for ext in img.header.extensions],
             }
         return [record]
 
@@ -110,6 +111,15 @@ class NiftiFormat(BatchFileFormat):
             path = Path(tmpdir) / "image.nii"
             nib.save(img, str(path))
             return path.read_bytes()
+
+    @staticmethod
+    def _extension_entry(extension: Any) -> dict[str, Any]:
+        # nibabel declares no floor in pirn-core, and only 5.3+ exposes the raw bytes.
+        if not hasattr(extension, "content"):
+            raise BackendCapabilityError(
+                "NiftiFormat: reading NIfTI header extensions requires nibabel>=5.3"
+            )
+        return {"code": int(extension.get_code()), "content": bytes(extension.content)}
 
     @staticmethod
     def _extract_header(header: Any) -> dict[str, Any]:

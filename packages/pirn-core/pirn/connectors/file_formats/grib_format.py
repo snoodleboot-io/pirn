@@ -15,12 +15,19 @@ several fields yields one record for each)::
         "stepRange":    str,
         "values":       bytes,    # float64; points the bitmap marks missing are NaN
         "header":       dict,     # ls, geography, time and mars namespace keys
+        "skipped_bytes": list[dict],  # {"offset": int, "length": int, "format": str}
     }
 
-Decoding never returns a partial file: a corrupt or truncated message, bytes
-outside the messages other than zero padding (including a message with a damaged
-indicator section, another format such as BUFR, or a payload that is not GRIB),
-or a field whose keys or values cannot be read raises
+Operational WMO feeds wrap messages in GTS bulletin headers and mix in BUFR.
+Those bytes are not GRIB data, so they are not decoded; every record carries the
+same ``skipped_bytes`` list of the ranges outside the GRIB messages (zero
+padding excepted), with ``format`` ``"BUFR"`` for a whole BUFR message and
+``"unknown"`` otherwise.
+
+Decoding never returns partial GRIB data. A corrupt or truncated message, a
+damaged one the decoder stepped over (skipped bytes holding a ``GRIB``
+indicator, or binary bytes holding a ``7777`` end section), a payload with no
+GRIB message, or a field whose keys or values cannot be read raises
 :exc:`~pirn.exceptions.data_loss_error.DataLossError`.
 
 Encode is not supported because producing GRIB messages requires the
@@ -86,8 +93,13 @@ class GribFormat(BatchFileFormat):
             eccodes.codes_grib_multi_support_off()
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
-        self._require_full_coverage(payload, spans)
-        return records
+        skipped = self._scan_uncovered(payload, spans)
+        if skipped and not records:
+            raise DataLossError(
+                f"GribFormat: no GRIB message found; {len(payload)} bytes are not part of "
+                "any readable GRIB message"
+            )
+        return [{**record, "skipped_bytes": skipped} for record in records]
 
     async def _encode_full(self, records: Iterable[Mapping[str, Any]]) -> bytes:
         raise NotImplementedError(
@@ -95,15 +107,44 @@ class GribFormat(BatchFileFormat):
         )
 
     @staticmethod
-    def _require_full_coverage(payload: bytes, spans: list[tuple[int, int]]) -> None:
-        """Raise if eccodes skipped over any non-padding bytes of *payload*."""
+    def _scan_uncovered(payload: bytes, spans: list[tuple[int, int]]) -> list[dict[str, Any]]:
+        """Describe the bytes outside *spans*, raising if they hold GRIB data."""
+        skipped: list[dict[str, Any]] = []
         end = 0
         for offset, length in [*sorted(spans), (len(payload), 0)]:
-            if payload[end:offset].strip(b"\x00"):
-                raise DataLossError(
-                    f"GribFormat: bytes {end}-{offset} are not part of any readable GRIB message"
-                )
+            start = end
+            while (bufr := GribFormat._find_bufr(payload, start, offset)) is not None:
+                GribFormat._add_unknown(payload, start, bufr[0], skipped)
+                skipped.append({"offset": bufr[0], "length": bufr[1], "format": "BUFR"})
+                start = bufr[0] + bufr[1]
+            GribFormat._add_unknown(payload, start, offset, skipped)
             end = max(end, offset + length)
+        return skipped
+
+    @staticmethod
+    def _find_bufr(payload: bytes, start: int, end: int) -> tuple[int, int] | None:
+        """Return ``(offset, length)`` of the first whole BUFR message in the range."""
+        position = start
+        while (found := payload.find(b"BUFR", position, end)) >= 0:
+            length = int.from_bytes(payload[found + 4 : found + 7], "big")
+            if 8 <= length <= end - found and payload[found : found + length].endswith(b"7777"):
+                return found, length
+            position = found + 4
+        return None
+
+    @staticmethod
+    def _add_unknown(payload: bytes, start: int, end: int, skipped: list[dict[str, Any]]) -> None:
+        chunk = payload[start:end]
+        if not chunk.strip(b"\x00"):
+            return
+        # Bulletin wrappers are text; a message eccodes stepped over is binary.
+        text = bytes((0, 1, 3, 9, 10, 13, *range(32, 127)))
+        if b"GRIB" in chunk or (b"7777" in chunk and chunk.translate(None, text)):
+            raise DataLossError(
+                f"GribFormat: bytes {start}-{end} hold a damaged GRIB message that is "
+                "not part of any readable GRIB message"
+            )
+        skipped.append({"offset": start, "length": end - start, "format": "unknown"})
 
     @staticmethod
     def _message_length(payload: bytes, offset: int, msg: Any, eccodes: Any) -> int:
