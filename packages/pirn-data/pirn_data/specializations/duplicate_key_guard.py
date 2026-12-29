@@ -72,6 +72,7 @@ class DuplicateKeyGuard:
             offending = [tuple(row) for row in duplicates[:5]]
             raise ValueError(
                 f"{knot_name}: the batch would leave more than one row in {target_table} "
-                f"for natural key(s) {offending}; the database treats values as equal that "
-                "differ in the source (collation or type coercion), so nothing was written"
+                f"for natural key(s) {offending}: either the batch repeats a key, or the "
+                "database treats values as equal that differ in the source (collation or "
+                "type coercion); nothing was written"
             )
