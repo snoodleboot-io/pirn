@@ -32,7 +32,10 @@ Algorithm:
        non-key value differs, skip when nothing changed.
     5. Inside one transaction on ``target_pool``, issue one ``execute_many`` for
        the inserts and one for the updates, so a failure part-way through
-       leaves the dimension exactly as it was.
+       leaves the dimension exactly as it was. Before committing,
+       :class:`~pirn_data.specializations.duplicate_key_guard.DuplicateKeyGuard`
+       refuses the batch if an inserted key is now on more than one row — keys
+       the database treats as equal but Python does not.
     6. Return ``succeeded``, ``target_table``, ``rows_inserted`` and
        ``rows_updated``.
 
@@ -54,6 +57,7 @@ from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 from pirn_data.pool_validator import PoolValidator
+from pirn_data.specializations.duplicate_key_guard import DuplicateKeyGuard
 from pirn_data.specializations.key_filtered_fetch import KeyFilteredFetch
 from pirn_data.specializations.pool_merge_knot import PoolMergeKnot
 from pirn_data.specializations.scd.scd_type_1_queries import ScdType1Queries
@@ -131,6 +135,13 @@ class ScdType1(PoolMergeKnot):
                 await transaction.execute_many(insert_q, inserts)
             if updates and non_key_columns:
                 await transaction.execute_many(update_q, updates)
+            await DuplicateKeyGuard.check(
+                transaction,
+                "ScdType1",
+                target_table,
+                primary_key_tuple,
+                [tuple(row[i] for i in key_indices) for row in inserts],
+            )
         return {"rows_inserted": len(inserts), "rows_updated": len(updates)}
 
     async def process(

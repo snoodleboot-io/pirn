@@ -12,12 +12,17 @@ from pirn.core.knot_config import KnotConfig
 from pirn_data.specializations.data_vault.data_vault_hub_loader import DataVaultHubLoader
 from pirn_data.specializations.data_vault.data_vault_link_loader import DataVaultLinkLoader
 from pirn_data.specializations.dimensional.dim_table_load import DimTableLoad
+from pirn_data.specializations.scd.scd_type_1 import ScdType1
+from pirn_data.specializations.scd.scd_type_2 import ScdType2
 from pirn_data.specializations.scd.scd_type_5_mini_dim_with_current import (
     ScdType5MiniDimWithCurrent,
 )
 from pirn_data.specializations.scd.scd_type_6_hybrid import ScdType6Hybrid
+from pirn_data.specializations.scd.scd_type_7 import ScdType7
 
 _BOTH_CASINGS = "SELECT 'abc', 'one' UNION ALL SELECT 'ABC', 'two'"
+# Also changes the seeded key, so a refusal must undo that write as well.
+_CHANGE_AND_BOTH_CASINGS = f"SELECT 'keep', 'changed' UNION ALL {_BOTH_CASINGS}"
 
 
 class TestDuplicateKeyGuard(unittest.IsolatedAsyncioTestCase):
@@ -63,6 +68,41 @@ class TestDuplicateKeyGuard(unittest.IsolatedAsyncioTestCase):
 
     async def test_dim_table_load_type2(self) -> None:
         await self._dim(2)
+
+    async def _scd_merge(self, cls: Any, table: str) -> None:
+        await self._assert_refused(
+            cls,
+            table,
+            {
+                "source_pool": self.pool,
+                "source_query": _CHANGE_AND_BOTH_CASINGS,
+                "target_pool": self.pool,
+                "target_table": table,
+                "primary_keys": ("code",),
+                "column_names": ("code", "name"),
+            },
+        )
+
+    async def test_scd_type_1(self) -> None:
+        await self.pool.execute("CREATE TABLE d (code TEXT COLLATE NOCASE, name TEXT)")
+        await self.pool.execute("INSERT INTO d VALUES ('keep', 'k')")
+        await self._scd_merge(ScdType1, "d")
+
+    async def test_scd_type_2(self) -> None:
+        await self.pool.execute(
+            "CREATE TABLE d (code TEXT COLLATE NOCASE, name TEXT, "
+            "valid_from TEXT, valid_to TEXT, is_current INTEGER)"
+        )
+        await self.pool.execute("INSERT INTO d VALUES ('keep', 'k', 'x', NULL, 1)")
+        await self._scd_merge(ScdType2, "d")
+
+    async def test_scd_type_7(self) -> None:
+        await self.pool.execute(
+            "CREATE TABLE d (scd_id INTEGER, code TEXT COLLATE NOCASE, name TEXT, "
+            "valid_from TEXT, valid_to TEXT, is_current INTEGER)"
+        )
+        await self.pool.execute("INSERT INTO d VALUES (1, 'keep', 'k', 'x', NULL, 1)")
+        await self._scd_merge(ScdType7, "d")
 
     async def test_hub_loader(self) -> None:
         await self.pool.execute(

@@ -33,7 +33,11 @@ Algorithm:
     5. Inside one transaction on ``target_pool``, issue one ``execute_many`` for
        the expiries, one for the inserts and — when mirroring — one backfill, so
        a failure part-way cannot leave a key expired with no new version, or a
-       new version whose mirror columns disagree with the history's.
+       new version whose mirror columns disagree with the history's. Before
+       committing,
+       :class:`~pirn_data.specializations.duplicate_key_guard.DuplicateKeyGuard`
+       refuses the batch if an inserted key now has more than one current row —
+       keys the database treats as equal but Python does not.
     6. Return ``succeeded``, ``target_table``, ``rows_inserted`` and
        ``rows_expired``.
 
@@ -55,6 +59,7 @@ from pirn.core.knot import Knot
 from pirn.core.knot_config import KnotConfig
 
 from pirn_data.pool_validator import PoolValidator
+from pirn_data.specializations.duplicate_key_guard import DuplicateKeyGuard
 from pirn_data.specializations.key_filtered_fetch import KeyFilteredFetch
 from pirn_data.specializations.pool_merge_knot import PoolMergeKnot
 from pirn_data.specializations.scd.scd_type_7_queries import ScdType7Queries
@@ -199,6 +204,16 @@ class ScdType7(PoolMergeKnot):
                     target_table, primary_key_tuple, mirror_columns
                 )
                 await transaction.execute_many(backfill_q, backfills)
+            # Expired versions share their key by design, so only current rows
+            # count. Every queued row starts with the surrogate key.
+            await DuplicateKeyGuard.check(
+                transaction,
+                "ScdType7",
+                target_table,
+                primary_key_tuple,
+                [tuple(row[1 + i] for i in key_indices) for row in inserts],
+                extra_condition=f"{current_flag_column} = 1",
+            )
         return {"rows_inserted": len(inserts), "rows_expired": len(expires)}
 
     async def process(

@@ -354,7 +354,11 @@ class TestRowHashModeVersionsDriverTypedValues(unittest.IsolatedAsyncioTestCase)
     @staticmethod
     def _pool(current_rows: list[tuple[Any, ...]]) -> MagicMock:
         pool = MagicMock(spec=DatabaseConnectionPool)
-        pool.fetch_all = AsyncMock(return_value=current_rows)
+        # The duplicate-key guard's grouped read finds nothing; every other read
+        # returns the current rows.
+        pool.fetch_all = AsyncMock(
+            side_effect=lambda query, *_: [] if "HAVING" in query else current_rows
+        )
         pool.execute_many = AsyncMock(return_value=None)
 
         @asynccontextmanager
