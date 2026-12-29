@@ -33,13 +33,39 @@ hash alike, while the audit view persisted to run history stays small.
 The hash is sha256 over the canonical bytes, encoded as hex.  Hex (not
 base64) because hashes appear in logs and JSON often, where hex is the
 universal-readable form.
+
+Canonical-form version
+----------------------
+:attr:`ContentHasher.canonical_version` names the canonical form in force, and
+every run records it (``RunResult.runtime_info["pirn_canonical_version"]``), so
+a hash in lineage can always be traced to the form that produced it.  Any
+change to a value's canonical form bumps it here, in this one place.
+
+A changed form must be structurally distinct from the one it replaces, so an
+old hash can never equal a new one for a different value; a form that does
+not change keeps its hash.  The version is deliberately *not* mixed into every
+digest: hashes outlive the process — ``RowHasher`` row hashes stored in user
+tables drive SCD change detection, idempotency keys go to remote backends —
+and moving all of them would make every stored row look changed.
+
+Version 2 (PIR-904) changed exactly these forms, and nothing else:
+
+* ``bytes`` longer than :attr:`ContentHasher._inline_bytes_max` are identified
+  by length and SHA-256, taken directly over the bytes, instead of being
+  hex-encoded into the JSON (``{"__bytes__": {"length": n, "sha256": h}}``
+  rather than ``{"__bytes__": "<hex>"}``).  Shorter ones keep their form.
+* ``AgentMessage`` (pirn-agents) declares ``__pirn_canonical__``.
+* ``ConversationPayload`` digests its data as a chain of per-message digests
+  (:meth:`ContentHasher.chain_digest`).
+
+The JSON is also streamed into the hash rather than built as one string; that
+changes no hash.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import hashlib
-import json
 import logging
 import pickle
 from collections.abc import Callable
@@ -48,6 +74,7 @@ from typing import Any, ClassVar
 
 from pydantic import BaseModel, TypeAdapter
 
+from pirn.core.canonical_json_stream import CanonicalJsonStream
 from pirn.core.columnar_canonicaliser import ColumnarCanonicaliser
 from pirn.core.hooked_value_collector import HookedValueCollector
 from pirn.core.shape_guard import ShapeGuard
@@ -63,6 +90,17 @@ class ContentHasher:
     """
 
     _logger: ClassVar[logging.Logger] = logging.getLogger(__name__)
+
+    #: Version of the canonical form.  Bump it — and only here — whenever a
+    #: value's canonical form changes (see the module docstring).  1 was every
+    #: release before PIR-904; each run records it in ``runtime_info``.
+    canonical_version: ClassVar[int] = 2
+
+    #: Longest ``bytes`` hex-encoded into the canonical JSON.  A longer one is
+    #: identified by its length and SHA-256 (canonical form 2): the hex form
+    #: cost 6x its size in memory and a full rendering pass.  Part of the
+    #: canonical form — changing it changes hashes.
+    _inline_bytes_max: ClassVar[int] = 64 * 1024
 
     #: Cache to avoid rebuilding ``TypeAdapter`` per ``_canonicalise`` call.
     #: Constructing a TypeAdapter walks the type and builds a schema/validator
@@ -101,8 +139,10 @@ class ContentHasher:
                rather get one than crash.
             3. Otherwise, JSON-encode the canonical form with tight
                separators and no key sorting (canonicalisation already
-               sorted mapping keys) and take its UTF-8 SHA-256 hex digest,
-               prefixed ``sha256:``.
+               sorted mapping keys), streamed in chunks into SHA-256, and
+               return its hex digest prefixed ``sha256:``.  Containers are walked with an explicit
+               stack, so nesting depth is not limited by the interpreter's
+               recursion limit.
 
         Stability rules
         ---------------
@@ -128,11 +168,14 @@ class ContentHasher:
           lowest setting), so a huge int would otherwise raise ``ValueError``.
         * numpy / pandas / polars / Arrow values: dtype, shape and a digest of
           the raw bytes (:class:`~pirn.core.columnar_canonicaliser.ColumnarCanonicaliser`).
-        * Bytes: hex-encoded then JSON-wrapped (so they round-trip).
+        * Bytes: hex-encoded then JSON-wrapped up to
+          :attr:`_inline_bytes_max`; past it, their length and SHA-256.
         * Anything else has no canonical form: the ``sha256:unhashable:<type>``
           sentinel, or :class:`~pirn.exceptions.unhashable_value_error.UnhashableValueError`
           when ``strict=True``.  That includes a model holding an object whose
-          only rendering is a ``repr`` carrying its address.
+          only rendering is a ``repr`` carrying its address, and a value whose
+          own hook or pydantic dump recurses past the recursion limit (plain
+          nesting of containers never does).
 
         Args:
             value: The value to hash.
@@ -148,7 +191,13 @@ class ContentHasher:
                 contains a leaf with no canonical form.
         """
         try:
-            return ContentHasher._hash_canonical(value, strict=strict, by_content=False)
+            try:
+                return ContentHasher._hash_canonical(value, strict=strict, by_content=False)
+            except RecursionError as exc:
+                # Containers are walked iteratively; only a hook, a pydantic
+                # dump or a set element's recursion can get here.  No canonical
+                # form could be built, which is what "unhashable" means.
+                raise UnhashableError(type_name=type(value).__name__) from exc
         except UnhashableError as exc:
             if strict:
                 raise UnhashableValueError(type_name=exc.type_name) from exc
@@ -194,19 +243,56 @@ class ContentHasher:
             try:
                 return ContentHasher._hash_canonical(value, strict=True, by_content=True)
             except RecursionError:
-                return ContentHasher._hash_canonical(
-                    ContentHasher._pickle_digest(value), strict=True, by_content=True
-                )
+                try:
+                    whole = ContentHasher._pickle_digest(value)
+                except RecursionError as exc:
+                    # Pickle recurses too; past its limit there is no content
+                    # form, and the caller falls back to an identity token.
+                    raise UnhashableError(type_name=type(value).__name__) from exc
+                return ContentHasher._hash_canonical(whole, strict=True, by_content=True)
         except UnhashableError as exc:
             raise UnhashableValueError(type_name=exc.type_name) from exc
 
     @staticmethod
     def _hash_canonical(value: object, *, strict: bool, by_content: bool) -> str:
-        """Canonicalise ``value`` and return the ``sha256:`` digest of its JSON."""
-        canonical = ContentHasher._canonicalise(value, strict=strict, by_content=by_content)
-        payload = json.dumps(canonical, separators=(",", ":"), sort_keys=False).encode("utf-8")
-        digest = hashlib.sha256(payload).hexdigest()
-        return f"sha256:{digest}"
+        """Stream ``value``'s canonical JSON into SHA-256 and return the ``sha256:`` digest.
+
+        The JSON is never built as one string: :class:`CanonicalJsonStream`
+        writes it in chunks, walking containers with an explicit stack, so a
+        large value costs no full-size copy and a deeply nested one cannot hit
+        the recursion limit.  The bytes hashed are exactly ``json.dumps`` of the
+        canonical form, so streaming changes no hash.
+        """
+        digest = hashlib.sha256()
+        CanonicalJsonStream(
+            digest.update, ContentHasher._stream_step, ContentHasher._max_plain_int_bits
+        ).feed(value, by_content)
+        return f"sha256:{digest.hexdigest()}"
+
+    @staticmethod
+    def chain_digest(previous: str | None, digest: str) -> str:
+        """Extend a hash chain by one element's digest.
+
+        ``chain_digest(None, d1)`` starts a chain; ``chain_digest(c1, d2)``
+        extends it.  A sequence identified by the chain of its elements' own
+        (cached) digests can append an element at the cost of one short hash,
+        where re-hashing the whole sequence would cost a pass over all of it —
+        ``ConversationPayload`` keys a conversation this way (PIR-904).
+
+        Args:
+            previous: The chain so far, or ``None`` for an empty chain.
+            digest: The next element's digest.
+
+        Returns:
+            The extended chain, as hex.
+        """
+        start = previous if previous is not None else "pirn:chain"
+        return hashlib.sha256(f"{start}|{digest}".encode()).hexdigest()
+
+    @staticmethod
+    def _stream_step(value: object, by_content: bool) -> tuple[Any, ...]:
+        """:meth:`_step` for the stream, which carries no ``strict`` flag."""
+        return ContentHasher._step(value, strict=False, by_content=by_content)
 
     @staticmethod
     def _opaque_fallback(opaque_value: Any) -> Any:
@@ -248,7 +334,12 @@ class ContentHasher:
 
     @staticmethod
     def _canonicalise(value: object, *, strict: bool = False, by_content: bool = False) -> object:
-        """Recursively convert ``value`` into a JSON-serialisable canonical form.
+        """Convert ``value`` into its JSON-serialisable canonical form, as a tree.
+
+        :meth:`hash` does not build this tree: it streams the same form's JSON
+        (:meth:`_hash_canonical`).  The tree is what the recursion callbacks of
+        :class:`ColumnarCanonicaliser` and :class:`HookedValueCollector` embed,
+        and it shares :meth:`_step` with the stream, so the two never differ.
 
         We use prefixed type tags ("__bytes__", "__set__", etc.) to ensure
         distinguishable hashes for values that would otherwise collide once
@@ -295,33 +386,70 @@ class ContentHasher:
             if value.bit_length() > ContentHasher._max_plain_int_bits:
                 return {"__bigint__": hex(value)}
             return value
-        if isinstance(value, bytes):
-            return {"__bytes__": value.hex()}
-        # Exact builtin dicts, lists and tuples — the bulk of every small
-        # value — cannot carry the hook and are never array data, so they go
-        # straight to their container form.
         value_type = type(value)
         if value_type is dict or value_type is list or value_type is tuple:
             return ContentHasher._container_form(value, strict=strict, by_content=by_content)
+        step = ContentHasher._step(value, strict=strict, by_content=by_content)
+        kind = step[0]
+        canonicalise = ContentHasher._canonicalise
+        if kind == "node":
+            return step[1]
+        if kind == "seq":
+            return {
+                "__seq__": [canonicalise(e, strict=strict, by_content=step[2]) for e in step[1]]
+            }
+        if kind == "map":
+            mapping, keys, mode = step[1], step[2], step[3]
+            return {
+                "__map__": [
+                    [
+                        canonicalise(k, strict=strict, by_content=mode),
+                        canonicalise(mapping[k], strict=strict, by_content=mode),
+                    ]
+                    for k in keys
+                ]
+            }
+        if kind == "wrap":
+            form: dict[str, object] = dict(step[1])
+            form[step[2]] = canonicalise(step[3], strict=strict, by_content=step[4])
+            form.update(step[5])
+            return form
+        return canonicalise(step[1], strict=strict, by_content=step[2])
+
+    @staticmethod
+    def _step(value: object, *, strict: bool, by_content: bool) -> tuple[Any, ...]:
+        """Classify one value that is not a primitive or an exact builtin container.
+
+        Returns one of the step shapes :class:`CanonicalJsonStream` documents
+        (``node``, ``seq``, ``map``, ``redirect``, ``wrap``).  Containers come
+        back unwalked, so the caller decides how to walk them: the stream
+        iteratively, :meth:`_canonicalise` as a tree.
+        """
+        if isinstance(value, bytes):
+            if len(value) <= ContentHasher._inline_bytes_max:
+                return ("node", {"__bytes__": value.hex()})
+            # Canonical form 2: digested directly, one pass and no hex rendering.
+            return (
+                "node",
+                {"__bytes__": {"length": len(value), "sha256": hashlib.sha256(value).hexdigest()}},
+            )
         # Sanctioned hook — types control their canonical form explicitly
         # when this is defined.
         # A dynamic hook by design: any type may declare it, so it is looked up
         # by name rather than through a base class.
         canonical_hook = getattr(value, "__pirn_canonical__", None)
         if canonical_hook is not None:
-            return ContentHasher._canonicalise(
-                canonical_hook(), strict=strict, by_content=by_content
-            )
+            return ("redirect", canonical_hook(), by_content)
         recurse = partial(ContentHasher._canonicalise, strict=strict, by_content=by_content)
         # Builtin containers are never array data: skip the library probes.
         if not ContentHasher._is_builtin_container(value):
             columnar = ColumnarCanonicaliser.canonical(value, recurse)
             if columnar is not None:
-                return columnar
+                return ("node", columnar)
         if by_content:
             by_fields = ContentHasher._fields_by_content(value, recurse)
             if by_fields is not None:
-                return by_fields
+                return ("node", by_fields)
         elif isinstance(value, BaseModel):
             # Model JSON, then re-canonicalise the resulting dict so nested
             # non-Pydantic values are handled consistently.
@@ -330,20 +458,20 @@ class ContentHasher:
             # dataclasses with np.ndarray fields) that pydantic's runtime
             # dict[str, Any] serialiser cannot reach via __get_pydantic_core_schema__
             # alone; see _opaque_fallback for what it renders and what it refuses.
-            form: dict[str, object] = {
-                "__model__": value.__class__.__name__,
-                "data": ContentHasher._canonicalise(
-                    value.model_dump(mode="json", fallback=ContentHasher._opaque_fallback),
-                    strict=strict,
-                ),
-            }
+            dumped_model = value.model_dump(mode="json", fallback=ContentHasher._opaque_fallback)
             # The dump renders a hook-bearing value as its audit view; add the
             # identities it left out.  Only when there are any, so every other
-            # model keeps the hash it always had.
+            # model keeps the form it always had.
             hooked = HookedValueCollector.of_model(value, recurse)
-            if hooked:
-                form["hooked"] = hooked
-            return form
+            tail: list[tuple[str, object]] = [("hooked", hooked)] if hooked else []
+            return (
+                "wrap",
+                [("__model__", value.__class__.__name__)],
+                "data",
+                dumped_model,
+                False,
+                tail,
+            )
         # Pydantic-aware fallback for non-``BaseModel`` types declaring a
         # custom core schema. Excludes containers so the dedicated branches
         # below remain authoritative. ``TypeAdapter`` instances are cached
@@ -368,15 +496,12 @@ class ContentHasher:
                     exc_info=True,
                 )
             else:
-                dumped_form = ContentHasher._canonicalise(dumped, strict=strict)
                 # A wrapper's audit view may embed a connector's audit view;
                 # add the identities of the hook-bearing values it holds.
                 hooked = HookedValueCollector.of_opaque(value, recurse)
                 if hooked:
-                    return {"__opaque__": dumped_form, "hooked": hooked}
-                return dumped_form
-        if ShapeGuard.is_mapping(value):
-            return ContentHasher._container_form(value, strict=strict, by_content=by_content)
+                    return ("wrap", [], "__opaque__", dumped, False, [("hooked", hooked)])
+                return ("redirect", dumped, False)
         if ShapeGuard.is_abstract_set(value):
             # Hash each element separately, then sort element-hashes for an
             # order-independent canonical form. ``_hash_canonical`` does not
@@ -387,13 +512,26 @@ class ContentHasher:
                 ContentHasher._hash_canonical(e, strict=strict, by_content=by_content)
                 for e in value
             )
-            return {"__set__": element_hashes}
-        if ShapeGuard.is_sequence(value) and not isinstance(value, (str, bytes)):
-            return ContentHasher._container_form(value, strict=strict, by_content=by_content)
+            return ("node", {"__set__": element_hashes})
+        if ShapeGuard.is_mapping(value) or (
+            ShapeGuard.is_sequence(value) and not isinstance(value, (str, bytes))
+        ):
+            return ContentHasher._container_step(value, by_content)
         if by_content:
-            return ContentHasher._pickle_digest(value)
+            return ("node", ContentHasher._pickle_digest(value))
         # Opaque type — bail.  Caller produces the UNHASHABLE marker (or, in
         # strict mode, UnhashableValueError naming this exact type).
+        raise UnhashableError(type_name=type(value).__name__)
+
+    @staticmethod
+    def _container_step(value: object, by_content: bool) -> tuple[Any, ...]:
+        """The ``map`` step of a mapping, the ``seq`` step of any other sequence."""
+        if ShapeGuard.is_mapping(value):
+            # Sort by str(key) for determinism.  Keys must serialise to strings
+            # in JSON anyway.
+            return ("map", value, sorted(value.keys(), key=str), by_content)
+        if ShapeGuard.is_sequence(value):
+            return ("seq", value, by_content)
         raise UnhashableError(type_name=type(value).__name__)
 
     @staticmethod
