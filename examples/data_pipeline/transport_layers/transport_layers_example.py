@@ -4,10 +4,12 @@ Run with:
     uv run python -m examples.data_pipeline.transport_layers
 """
 
+import secrets
 import tempfile
 from pathlib import Path
 from typing import Any, ClassVar
 
+from pirn.backends.signer import Signer
 from pirn.backends.sqlite.sqlite_history import SQLiteHistory
 from pirn.core.knot_config import KnotConfig
 from pirn.core.parameter import Parameter
@@ -63,14 +65,13 @@ class TransportLayersExample:
     @classmethod
     async def run_filesystem(cls, history, tmp_dir: Path) -> None:
         print("\n── FilesystemTransport ────────────────────────────────────────")
-        transport = FilesystemTransport(
-            base_dir=tmp_dir / "fs_transport",
-            sweep_on_startup=True,
-            min_free_gb=None,
-        )
+        # No base_dir: the transport keeps its files in a private 0700
+        # directory of its own, which no other user can write to, so it needs
+        # no signer.
+        transport = FilesystemTransport(sweep_on_startup=True, min_free_gb=None)
         t = cls.build_tapestry(history=history, transport=transport)
         result = await t.run(RunRequest(parameters=cls._params))
-        cls._print_result(result, transport_label=f"filesystem ({tmp_dir / 'fs_transport'})")
+        cls._print_result(result, transport_label=f"filesystem (private: {transport.base_dir})")
 
         # After end_run the per-run directory is cleaned up.  Demonstrate that
         # a second run with changed inputs re-executes correctly.
@@ -85,8 +86,13 @@ class TransportLayersExample:
     async def run_dual_write(cls, history, tmp_dir: Path) -> None:
         print("\n── DualWriteTransport (inline primary + filesystem mirror) ────")
         primary = InlineTransport()
+        # An explicit base_dir may be shared, so the transport signs every file
+        # and verifies it before unpickling.  Production loads the key with
+        # Signer.from_env(); this demo's files live for one run, so a fresh
+        # random key will do.
         mirror = FilesystemTransport(
             base_dir=tmp_dir / "dual_mirror",
+            signer=Signer(secrets.token_bytes(32)),
             sweep_on_startup=False,
         )
         # mirror_errors="warn": a mirror failure logs a warning but does not

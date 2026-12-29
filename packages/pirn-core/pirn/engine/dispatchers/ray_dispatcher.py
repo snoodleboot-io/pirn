@@ -30,6 +30,12 @@ Caveats:
   interpreter with no ``ExecutionPlane``: that inner run is a root run,
   bounded only by limits its own tapestry or request names, never by the
   enclosing run's ``max_in_flight`` or group caps.
+* **The cluster is the trust boundary; payloads are not signed.**  Ray moves
+  knots, inputs and results as pickles through its own object store and
+  RPC.  Anyone who can reach the cluster's head node can already submit a
+  task, which is arbitrary code by design, so an HMAC on those pickles would
+  stop no one who could forge them.  Keep the cluster on a private network
+  and turn on Ray's TLS/authentication; do not expose its ports.
 """
 
 from __future__ import annotations

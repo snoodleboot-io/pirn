@@ -87,26 +87,28 @@ Submits each knot through Celery for distributed execution.
 ```python
 # Worker side — in Celery worker init module
 from celery import Celery
+from pirn.backends.signer import Signer
 from pirn.engine.dispatchers.celery_dispatcher import CeleryDispatcher
 
 app = Celery("pirn", broker="redis://localhost:6379/0")
-app.conf.update(
-    task_serializer="pickle",
-    accept_content=["pickle"],
-    result_serializer="pickle",
-)
-CeleryDispatcher.register_worker_task(app)
+CeleryDispatcher.register_worker_task(app, signer=Signer.from_env())
 
 # Driver side
+from pirn.backends.signer import Signer
 from pirn.engine.dispatchers.celery_dispatcher import CeleryDispatcher
+from pirn.tapestry import Tapestry
 
 dispatcher = CeleryDispatcher(
     broker_url="redis://localhost:6379/0",
     backend_url="redis://localhost:6379/1",
+    signer=Signer.from_env(),
 )
 with Tapestry(dispatcher=dispatcher) as t:
     ...
 ```
+
+!!! danger "Tasks and results are signed pickles"
+    Knots and their inputs travel to workers, and results come back, as pickles through the broker and result backend. Unpickling a message someone else wrote is remote code execution, so `signer=` is required on both sides: the driver and every worker must load the same key (`Signer.from_env()` reads `PIRN_SIGNING_KEY`). The dispatcher registers a `SignedCelerySerializer` and sets `task_serializer`, `result_serializer`, `accept_content` and `result_accept_content` to it, so an unsigned or plain-pickle message is refused before it is decoded. `allow_unsigned=True` (with `PIRN_ALLOW_UNSIGNED=1`) falls back to plain pickle and logs a warning; use it only with a broker nobody else can reach.
 
 !!! warning "Celery uses pickle"
     Knots must be pickle-serializable. Classes defined at module scope serialize reliably. Lambdas in `selector`, `predicate`, or `combine` arguments require `cloudpickle` (use Dask/Ray instead) or explicit module-scope definitions.

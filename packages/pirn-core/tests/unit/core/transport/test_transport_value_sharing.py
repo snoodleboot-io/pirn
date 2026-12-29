@@ -11,6 +11,7 @@ from unittest import mock
 
 import numpy as np
 
+from pirn.backends.signer import Signer
 from pirn.core.knot_config import KnotConfig
 from pirn.core.knot_factory import KnotFactory
 from pirn.core.parameter import Parameter
@@ -36,7 +37,7 @@ async def _use(a: Any) -> float:
 
 async def test_children_share_one_materialised_copy_of_a_parent(tmp_path: Path) -> None:
     _received.clear()
-    transport = FilesystemTransport(base_dir=tmp_path)
+    transport = FilesystemTransport(base_dir=tmp_path, signer=Signer.test_signer())
     with Tapestry(transport=transport) as tapestry:
         made = _make(
             seed=Parameter("seed", int, _config=KnotConfig(id="p")), _config=KnotConfig(id="m")
@@ -58,7 +59,7 @@ async def test_children_share_one_materialised_copy_of_a_parent(tmp_path: Path) 
 
 
 async def test_filesystem_transport_io_runs_off_the_event_loop(tmp_path: Path) -> None:
-    transport = FilesystemTransport(base_dir=tmp_path)
+    transport = FilesystemTransport(base_dir=tmp_path, signer=Signer.test_signer())
     loop_thread = threading.get_ident()
     threads: list[int] = []
     original = FilesystemTransport._write_blocking  # pyright: ignore[reportPrivateUsage]  # wrapped to observe its thread
@@ -78,7 +79,9 @@ async def test_filesystem_transport_io_runs_off_the_event_loop(tmp_path: Path) -
 
 async def test_smart_transport_sizes_an_array_without_pickling_it(tmp_path: Path) -> None:
     transport = SmartTransport(
-        fast=InlineTransport(), bulk=FilesystemTransport(base_dir=tmp_path), threshold_bytes=4096
+        fast=InlineTransport(),
+        bulk=FilesystemTransport(base_dir=tmp_path, signer=Signer.test_signer()),
+        threshold_bytes=4096,
     )
     await transport.begin_run("r")
     with mock.patch.object(pickle, "dumps", side_effect=AssertionError("pickled to size")):

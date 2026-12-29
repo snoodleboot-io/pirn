@@ -5,13 +5,18 @@ from __future__ import annotations
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from pirn.backends.signer import Signer
 from pirn.connectors.transports.valkey_transport import ValkeyTransport
 from pirn.core.transport.transport_error import TransportError
 from pirn.core.transport.transport_handle import TransportHandle
 
 
 def _make_transport(**kwargs: object) -> ValkeyTransport:
-    defaults = {"host": "localhost", "port": 6379}
+    defaults: dict[str, object] = {
+        "host": "localhost",
+        "port": 6379,
+        "signer": Signer.test_signer(),
+    }
     defaults.update(kwargs)
     return ValkeyTransport(**defaults)
 
@@ -81,17 +86,10 @@ class TestValkeyTransportWriteRead(unittest.IsolatedAsyncioTestCase):
         assert t._client.set.called
 
     async def test_read_returns_deserialised_value(self) -> None:
-        from pirn.core.transport.serializers.pickle_serializer import PickleSerializer
-
         t = await self._transport_with_mock_client()
         value = {"answer": 42}
-        raw = PickleSerializer().serialise(value)
-        t._client.get = AsyncMock(return_value=raw)
-        handle = TransportHandle(
-            transport_id=t.transport_id,
-            key="pirn:run-1:k:abc123",
-            type_name="builtins.dict",
-        )
+        handle = await t.write("run-1", "k", value)
+        t._client.get = AsyncMock(return_value=t._client.set.call_args[0][1])
         result = await t.read(handle)
         assert result == value
 

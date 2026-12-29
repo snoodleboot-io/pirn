@@ -33,6 +33,30 @@ If *min_free_gb* is set, :meth:`begin_run` raises ``TransportError``
 immediately if the available space on the *base_dir* volume falls below
 the threshold. Fail fast rather than fail mid-run.
 
+Signing and the private default
+-------------------------------
+Every file is a :class:`~pirn.core.transport.transport_envelope.TransportEnvelope`
+frame: the value's type name, the serialiser that wrote it and the file's own
+path, followed by the body, all covered by an HMAC when a ``signer`` is set.
+:meth:`read` verifies before it deserialises, so a file someone else replaced
+never reaches ``pickle.loads``.
+
+Who else can write the files decides whether a signer is needed:
+
+* ``FilesystemTransport()`` — no ``base_dir`` — keeps its runs in a private
+  directory it creates itself with :func:`tempfile.mkdtemp`: mode ``0700``,
+  owned by this process's user, removed when the transport is garbage
+  collected or the interpreter exits.  No other user can create, replace or
+  read a file in it, and anyone who *can* (this user, root) can already run
+  code in this process, so it needs no signer.  The transport re-checks the
+  owner and mode at every :meth:`begin_run` and refuses a directory that is
+  no longer private.  (On Windows ``mkdtemp`` restricts the directory to the
+  creating user through its ACL, and the mode check is skipped.)
+* ``FilesystemTransport(base_dir=...)`` — a directory the caller chose, which
+  may be shared — requires ``signer=``, or ``allow_unsigned=True`` with
+  ``PIRN_ALLOW_UNSIGNED=1`` in the environment, which logs a warning
+  (:class:`~pirn.backends.signing_requirement.SigningRequirement`).
+
 Off the event loop
 ------------------
 Serialising, hashing and file IO of a value run in a worker thread
@@ -50,16 +74,24 @@ import json
 import logging
 import os
 import shutil
+import stat
+import sys
+import tempfile
 import time
+import weakref
 from pathlib import Path
 from typing import IO, Any, ClassVar
 from uuid import uuid4
 
+from pirn.backends.signer import Signer
+from pirn.backends.signing_requirement import SigningRequirement
 from pirn.core.transport.advisory_file_lock import AdvisoryFileLock
 from pirn.core.transport.data_transport import DataTransport
 from pirn.core.transport.serializers.serializer_registry import SerializerRegistry
+from pirn.core.transport.transport_envelope import TransportEnvelope
 from pirn.core.transport.transport_error import TransportError
 from pirn.core.transport.transport_handle import TransportHandle
+from pirn.core.transport.transport_integrity_error import TransportIntegrityError
 
 
 class FilesystemTransport(DataTransport):
@@ -69,7 +101,18 @@ class FilesystemTransport(DataTransport):
     ----------
     base_dir:
         Root directory under which per-run subdirectories are created.
-        The directory is created if it does not exist.
+        The directory is created if it does not exist.  ``None`` (the
+        default) uses a private ``0700`` directory this transport creates on
+        its first run and removes when it is collected; see the module
+        docstring.
+    signer:
+        Signs every file on write and verifies it before deserialising on
+        read.  Required with an explicit ``base_dir`` unless
+        ``allow_unsigned=True``; optional for the private default.
+    allow_unsigned:
+        Run without a signer on an explicit ``base_dir``.  Requires
+        ``PIRN_ALLOW_UNSIGNED=1`` and logs a warning: anyone who can write
+        to ``base_dir`` can then run code in this process.
     max_age_hours:
         Abandoned run directories older than this are deleted by
         :meth:`sweep_abandoned`. Defaults to 48 hours.
@@ -93,36 +136,108 @@ class FilesystemTransport(DataTransport):
     def __init__(
         self,
         *,
-        base_dir: str | os.PathLike[str],
+        base_dir: str | os.PathLike[str] | None = None,
+        signer: Signer | None = None,
+        allow_unsigned: bool = False,
         max_age_hours: int = 48,
         min_free_gb: float | None = None,
         sweep_on_startup: bool = True,
         serializer_registry: SerializerRegistry | None = None,
     ) -> None:
-        self._base_dir = Path(base_dir)
+        self._private = base_dir is None
+        if self._private:
+            if signer is not None and not isinstance(signer, Signer):
+                raise TypeError(
+                    f"FilesystemTransport: signer must be a Signer, got {type(signer).__name__}"
+                )
+            if not isinstance(allow_unsigned, bool):
+                raise TypeError(
+                    "FilesystemTransport: allow_unsigned must be a bool, "
+                    f"got {type(allow_unsigned).__name__}"
+                )
+        else:
+            SigningRequirement.enforce(
+                "FilesystemTransport",
+                signer=signer,
+                allow_unsigned=allow_unsigned,
+                sink="pickle.loads",
+            )
+        self._base_dir: Path | None = None if base_dir is None else Path(base_dir)
+        self._transport_id = (
+            f"filesystem:private-{uuid4().hex[:12]}"
+            if base_dir is None
+            else f"filesystem:{self._base_dir}"
+        )
         self._max_age_hours = max_age_hours
         self._min_free_gb = min_free_gb
         self._sweep_on_startup = sweep_on_startup
-        self._registry = serializer_registry or SerializerRegistry.default()
+        self._envelope = TransportEnvelope(
+            "FilesystemTransport",
+            registry=serializer_registry or SerializerRegistry.default(),
+            signer=signer,
+        )
         self._startup_swept = False
         self._lock = AdvisoryFileLock()
         self._lock_handles: dict[str, IO[str]] = {}
 
     @property
     def transport_id(self) -> str:
-        return f"filesystem:{self._base_dir}"
+        return self._transport_id
+
+    @property
+    def base_dir(self) -> Path | None:
+        """The directory runs are kept under; ``None`` until a private one is created."""
+        return self._base_dir
 
     async def begin_run(self, run_id: str) -> None:
-        self._base_dir.mkdir(parents=True, exist_ok=True)
+        base_dir = self._ensure_base_dir()
         if self._min_free_gb is not None:
             await asyncio.to_thread(self._check_disk_space)
         if self._sweep_on_startup and not self._startup_swept:
             self._startup_swept = True
             await asyncio.get_event_loop().run_in_executor(None, self.sweep_abandoned)
-        run_dir = self._run_dir(run_id)
+        run_dir = self._run_dir(base_dir, run_id)
         run_dir.mkdir(parents=True, exist_ok=True)
         self._write_manifest(run_dir, run_id)
         self._acquire_lock(run_id, run_dir)
+
+    def _ensure_base_dir(self) -> Path:
+        """Create the base directory if needed and, when private, check it still is."""
+        if self._base_dir is None:
+            # mkdtemp creates the directory 0700 and owned by this user, under
+            # a random name nobody else can have pre-created.
+            created = Path(tempfile.mkdtemp(prefix="pirn-transport-"))
+            weakref.finalize(self, shutil.rmtree, created, ignore_errors=True)
+            self._base_dir = created
+        elif not self._private:
+            self._base_dir.mkdir(parents=True, exist_ok=True)
+        if self._private:
+            self._check_private(self._base_dir)
+        return self._base_dir
+
+    @staticmethod
+    def _check_private(base_dir: Path) -> None:
+        """Refuse a private directory another user could now write into.
+
+        The private default runs unsigned because nobody else can write to
+        its directory; that holds only while the directory is a real
+        directory, owned by this user, with no group or other permissions.
+
+        Raises:
+            TransportIntegrityError: If any of those no longer holds.
+        """
+        if sys.platform == "win32":
+            # mkdtemp restricts the directory to its creator through the ACL;
+            # POSIX mode bits say nothing there.
+            return
+        info = os.lstat(base_dir)
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise TransportIntegrityError(
+                f"FilesystemTransport: private directory {base_dir} is no longer private "
+                f"(mode {stat.filemode(info.st_mode)}, owner uid {info.st_uid}); another "
+                "user could plant files in it, so it is not used unsigned. Restore it to "
+                "0700 owned by this user, or pass base_dir= and signer="
+            )
 
     @staticmethod
     def _write_atomic(path: Path, payload: bytes) -> None:
@@ -136,10 +251,10 @@ class FilesystemTransport(DataTransport):
         POSIX and on Windows for same-volume moves, and sharing the directory
         keeps the rename off a filesystem boundary.
 
-        Lower stakes here than in the data store, because these filenames embed
-        a content hash: racing writers are writing identical bytes, and there is
-        no signing layer to mistranslate a torn read into a tampering alert. The
-        torn read itself is still real.
+        Racing writers are writing identical bytes, because these filenames
+        embed a content hash; but a torn read would fail the envelope's
+        signature or frame check and surface as a tampering alert, so the write
+        must be atomic.
 
         ``os.open(..., 0o666)`` rather than :func:`tempfile.mkstemp`, which
         forces ``0o600`` and would silently tighten permissions on every output
@@ -170,32 +285,31 @@ class FilesystemTransport(DataTransport):
         return await asyncio.to_thread(self._write_blocking, run_id, knot_id, value)
 
     def _write_blocking(self, run_id: str, knot_id: str, value: Any) -> TransportHandle:
-        """Serialise, hash and write *value*; runs on a worker thread."""
-        run_dir = self._run_dir(run_id)
-        serialiser = self._registry.get(value)
+        """Serialise, hash, seal and write *value*; runs on a worker thread."""
+        if self._base_dir is None:
+            raise TransportError("FilesystemTransport: begin_run() must be called before write()")
+        run_dir = self._run_dir(self._base_dir, run_id)
         try:
-            raw = serialiser.serialise(value)
+            serialised = self._envelope.serialise(value)
         except Exception as exc:
             raise TransportError(
                 f"FilesystemTransport: failed to serialise output of knot {knot_id!r}: {exc}"
             ) from exc
-        content_hash = hashlib.sha256(raw).hexdigest()[:16]
+        content_hash = hashlib.sha256(serialised.body).hexdigest()[:16]
         safe_knot_id = knot_id.replace("/", "_").replace(":", "_")
-        filename = f"{safe_knot_id}-{content_hash}.bin"
-        file_path = run_dir / filename
+        file_path = run_dir / f"{safe_knot_id}-{content_hash}.bin"
         try:
-            self._write_atomic(file_path, raw)
+            self._write_atomic(file_path, self._envelope.seal(serialised, key=str(file_path)))
         except OSError as exc:
             raise TransportError(
                 f"FilesystemTransport: failed to write output of knot {knot_id!r} "
                 f"to {file_path}: {exc}"
             ) from exc
-        type_name = f"{type(value).__module__}.{type(value).__qualname__}"
         return TransportHandle(
             transport_id=self.transport_id,
             key=str(file_path),
-            type_name=type_name,
-            size_bytes=len(raw),
+            type_name=serialised.type_name,
+            size_bytes=len(serialised.body),
             checksum=content_hash,
         )
 
@@ -203,7 +317,7 @@ class FilesystemTransport(DataTransport):
         return await asyncio.to_thread(self._read_blocking, handle)
 
     def _read_blocking(self, handle: TransportHandle) -> Any:
-        """Read and deserialise the value behind *handle*; runs on a worker thread."""
+        """Read, verify and deserialise the value behind *handle*; runs on a worker thread."""
         file_path = Path(handle.key)
         if not file_path.exists():
             raise TransportError(
@@ -214,21 +328,15 @@ class FilesystemTransport(DataTransport):
             raw = file_path.read_bytes()
         except OSError as exc:
             raise TransportError(f"FilesystemTransport: cannot read {handle.key!r}: {exc}") from exc
-        serialiser = self._registry.get_by_type_name(handle.type_name)
-        try:
-            return serialiser.deserialise(raw, handle.type_name)
-        except Exception as exc:
-            raise TransportError(
-                f"FilesystemTransport: cannot deserialise {handle.type_name} "
-                f"from {handle.key!r}: {exc}"
-            ) from exc
+        return self._envelope.open(raw, key=handle.key, type_name=handle.type_name)
 
     async def exists(self, handle: TransportHandle) -> bool:
         return Path(handle.key).exists()
 
     async def end_run(self, run_id: str, *, success: bool) -> None:
         self._release_lock(run_id)
-        await asyncio.to_thread(self._remove_run_dir, self._run_dir(run_id))
+        if self._base_dir is not None:
+            await asyncio.to_thread(self._remove_run_dir, self._run_dir(self._base_dir, run_id))
 
     @staticmethod
     def _remove_run_dir(run_dir: Path) -> None:
@@ -251,7 +359,7 @@ class FilesystemTransport(DataTransport):
         age_limit = max_age_hours if max_age_hours is not None else self._max_age_hours
         cutoff = time.time() - age_limit * 3600
         removed = 0
-        if not self._base_dir.exists():
+        if self._base_dir is None or not self._base_dir.exists():
             return 0
         for entry in self._base_dir.iterdir():
             if not entry.is_dir() or not entry.name.startswith("pirn-"):
@@ -280,9 +388,10 @@ class FilesystemTransport(DataTransport):
                 )
         return removed
 
-    def _run_dir(self, run_id: str) -> Path:
+    @staticmethod
+    def _run_dir(base_dir: Path, run_id: str) -> Path:
         safe = run_id.replace("/", "_").replace(":", "_")
-        return self._base_dir / f"pirn-{safe}"
+        return base_dir / f"pirn-{safe}"
 
     def _write_manifest(self, run_dir: Path, run_id: str) -> None:
         manifest = {"run_id": run_id, "created_at": time.time()}
@@ -290,6 +399,7 @@ class FilesystemTransport(DataTransport):
 
     def _check_disk_space(self) -> None:
         assert self._min_free_gb is not None
+        assert self._base_dir is not None
         usage = shutil.disk_usage(self._base_dir)
         free_gb = usage.free / (1024**3)
         if free_gb < self._min_free_gb:

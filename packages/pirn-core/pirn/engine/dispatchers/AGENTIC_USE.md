@@ -81,12 +81,14 @@ with Tapestry(dispatcher=dispatcher) as t:
 
 ```python
 from celery import Celery
+from pirn.backends.signer import Signer
 from pirn.engine.dispatchers.celery_dispatcher import CeleryDispatcher
 
+signer = Signer.from_env()   # PIRN_SIGNING_KEY; the same key on driver and workers
 app = Celery("pirn", broker="redis://localhost/0")
-CeleryDispatcher.register_worker_task(app)   # call once at worker startup
+CeleryDispatcher.register_worker_task(app, signer=signer)   # call once at worker startup
 
-dispatcher = CeleryDispatcher(app=app)
+dispatcher = CeleryDispatcher(app=app, signer=signer)
 with Tapestry(dispatcher=dispatcher) as t:
     ...
 ```
@@ -105,7 +107,11 @@ Each dispatcher submits work independently. Knots that write to shared in-proces
 
 ### Forgetting to register knots for `CeleryDispatcher`
 
-`CeleryDispatcher` requires `CeleryDispatcher.register_worker_task(app)` to run on every Celery worker process at startup. Without it, workers cannot deserialise and execute knots — tasks will fail silently with a `KeyError`.
+`CeleryDispatcher` requires `CeleryDispatcher.register_worker_task(app, signer=...)` to run on every Celery worker process at startup. Without it, workers cannot deserialise and execute knots — tasks will fail silently with a `KeyError`.
+
+### Running Celery without a signer
+
+Tasks and results are pickles that cross the broker. `CeleryDispatcher` and `register_worker_task` raise `ValueError` without `signer=`; both sides must use the same key, or the worker refuses every message. `allow_unsigned=True` needs `PIRN_ALLOW_UNSIGNED=1` and logs a remote-code-execution warning — dev and single-tenant test brokers only. Dask and Ray are not signed: their cluster is the trust boundary, so keep it private.
 
 ---
 
@@ -129,7 +135,7 @@ Each dispatcher submits work independently. Knots that write to shared in-proces
 | Blocking I/O knots | `Tapestry(dispatcher=ThreadDispatcher(max_workers=N))` |
 | Dask cluster | `Tapestry(dispatcher=DaskDispatcher(client=Client(...)))` |
 | Ray cluster | `Tapestry(dispatcher=RayDispatcher())` |
-| Celery workers | `Tapestry(dispatcher=CeleryDispatcher(app=celery_app))` |
+| Celery workers | `Tapestry(dispatcher=CeleryDispatcher(app=celery_app, signer=Signer.from_env()))` |
 | Mixed dispatchers | use `SubTapestry` with a different `dispatcher=` on the inner tapestry |
 
 ---

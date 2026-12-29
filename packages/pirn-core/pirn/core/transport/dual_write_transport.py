@@ -10,6 +10,14 @@ concurrently.  Reads are always served from *primary*.  This is useful for:
 
 The executor sees a single transport; DualWriteTransport handles lifecycle
 (``begin_run`` / ``end_run``) for both backends.
+
+Signing
+-------
+This transport serialises nothing itself: each of *primary* and *mirror*
+writes and reads its own payloads, and each enforces its own signer
+requirement — a ``ValkeyTransport`` or ``ObjectStoreTransport`` mirror needs a
+``signer=`` exactly as it would alone.  Reads come only from *primary*, through
+*primary*'s verification.
 """
 
 from __future__ import annotations

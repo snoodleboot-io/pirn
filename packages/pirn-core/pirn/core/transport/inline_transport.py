@@ -6,6 +6,13 @@ the executor can materialise it with zero overhead. This is the backward-
 compatible default: all existing knot graphs behave identically to
 before the transport layer was introduced.
 
+No signer
+---------
+Nothing is serialised and nothing leaves the process: the handle holds a
+reference to the value itself, and no bytes are ever read back.  There is
+nothing for another party to write and nothing to unpickle, so this transport
+takes no :class:`~pirn.backends.signer.Signer`.
+
 Size guard
 ----------
 If a written value exceeds ``warn_above_bytes`` the transport emits a

@@ -43,13 +43,10 @@ from celery import Celery
 from pirn.engine.dispatchers.celery_dispatcher import CeleryDispatcher
 
 broker = sys.argv[1]
+from pirn.backends.signer import Signer
+
 app = Celery("pirn_test", broker=broker, backend=broker)
-app.conf.update(
-    task_serializer="pickle",
-    accept_content=["pickle", "json"],
-    result_serializer="pickle",
-)
-CeleryDispatcher.register_worker_task(app)
+CeleryDispatcher.register_worker_task(app, signer=Signer.test_signer())
 worker = app.Worker(concurrency=2, loglevel="info")
 worker.start()
 """
@@ -102,19 +99,12 @@ class _Double(Knot):
 async def test_celery_dispatcher_runs_pipeline(celery_worker):
     from celery import Celery
 
+    from pirn.backends.signer import Signer
     from pirn.engine.dispatchers.celery_dispatcher import CeleryDispatcher
 
     app = Celery("pirn_test", broker=_BROKER, backend=_BROKER)
-    app.conf.update(
-        task_serializer="pickle",
-        accept_content=["pickle", "json"],
-        result_serializer="pickle",
-    )
-    CeleryDispatcher.register_worker_task(app)
 
-    from pirn.engine.dispatchers.celery_dispatcher import CeleryDispatcher
-
-    dispatcher = CeleryDispatcher(app=app)
+    dispatcher = CeleryDispatcher(app=app, signer=Signer.test_signer())
     with Tapestry(dispatcher=dispatcher) as t:
         p = Parameter("x", int, _config=KnotConfig(id="x"))
         _Double(x=p, _config=KnotConfig(id="d"))
@@ -127,17 +117,12 @@ async def test_celery_dispatcher_runs_pipeline(celery_worker):
 async def test_celery_dispatcher_result_has_correct_dispatcher_name(celery_worker):
     from celery import Celery
 
+    from pirn.backends.signer import Signer
     from pirn.engine.dispatchers.celery_dispatcher import CeleryDispatcher
 
     app = Celery("pirn_test", broker=_BROKER, backend=_BROKER)
-    app.conf.update(
-        task_serializer="pickle",
-        accept_content=["pickle", "json"],
-        result_serializer="pickle",
-    )
-    CeleryDispatcher.register_worker_task(app)
 
-    dispatcher = CeleryDispatcher(app=app)
+    dispatcher = CeleryDispatcher(app=app, signer=Signer.test_signer())
     with Tapestry(dispatcher=dispatcher) as t:
         p = Parameter("x", int, _config=KnotConfig(id="x"))
         _Double(x=p, _config=KnotConfig(id="d"))

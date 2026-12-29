@@ -237,19 +237,34 @@ single knot's output lives *between* the moment the upstream knot produces it an
 moment the downstream knot consumes it, on one edge of the graph. The executor calls
 `write`/`read` — knot `process()` methods only ever see materialised Python values.
 
-Subclass `pirn.core.transport.data_transport.DataTransport`:
+Subclass `pirn.core.transport.data_transport.DataTransport`. A transport whose
+storage another party could write to — Redis, here — must not unpickle what it reads
+back unverified: a crafted pickle runs code the moment it is loaded. Frame and sign every
+payload with `TransportEnvelope`, which covers the type name, the serializer name and
+the key as well as the body, and verifies all of them before it deserialises anything:
 
 ```python
-from pirn.core.transport.data_transport import DataTransport
-from pirn.core.transport.transport_handle import TransportHandle
 from typing import Any
+
+from pirn.backends.signer import Signer
+from pirn.backends.signing_requirement import SigningRequirement
+from pirn.core.transport.data_transport import DataTransport
+from pirn.core.transport.serializers.serializer_registry import SerializerRegistry
+from pirn.core.transport.transport_envelope import TransportEnvelope
+from pirn.core.transport.transport_handle import TransportHandle
 
 
 class RedisTransport(DataTransport):
     """Stash knot outputs in Redis for the lifetime of one run."""
 
-    def __init__(self, redis_client):
+    def __init__(self, redis_client, *, signer: Signer | None = None,
+                 allow_unsigned: bool = False):
+        SigningRequirement.enforce("RedisTransport", signer=signer,
+                                   allow_unsigned=allow_unsigned, sink="pickle.loads")
         self._redis = redis_client
+        self._envelope = TransportEnvelope(
+            "RedisTransport", registry=SerializerRegistry.default(), signer=signer
+        )
 
     @property
     def transport_id(self) -> str:
@@ -260,17 +275,20 @@ class RedisTransport(DataTransport):
 
     async def write(self, run_id: str, knot_id: str, value: Any) -> TransportHandle:
         key = f"pirn:{run_id}:{knot_id}"
-        raw = pickle.dumps(value)
-        self._redis.set(key, raw)
+        serialised = self._envelope.serialise(value)
+        self._redis.set(key, self._envelope.seal(serialised, key=key))
         return TransportHandle(
             transport_id=self.transport_id,
             key=key,
-            type_name=f"{type(value).__module__}.{type(value).__qualname__}",
-            size_bytes=len(raw),
+            type_name=serialised.type_name,
+            size_bytes=len(serialised.body),
         )
 
     async def read(self, handle: TransportHandle) -> Any:
-        return pickle.loads(self._redis.get(handle.key))
+        # Verifies the HMAC, then the key and type tag, then deserialises.
+        return self._envelope.open(
+            self._redis.get(handle.key), key=handle.key, type_name=handle.type_name
+        )
 
     async def exists(self, handle: TransportHandle) -> bool:
         return bool(self._redis.exists(handle.key))
@@ -280,10 +298,13 @@ class RedisTransport(DataTransport):
             self._redis.delete(key)
 ```
 
+A transport that keeps values in the process (like `InlineTransport`) serialises
+nothing and needs no signer.
+
 Set it tapestry-wide, or override per knot via `KnotConfig.transport`:
 
 ```python
-with Tapestry(transport=RedisTransport(redis_client)) as t:
+with Tapestry(transport=RedisTransport(redis_client, signer=Signer.from_env())) as t:
     ...
 ```
 

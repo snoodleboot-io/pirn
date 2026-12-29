@@ -106,12 +106,13 @@ class ValueCodec:
         # A view, not a slice: slicing would copy the whole body once more.
         body = memoryview(payload)[start + 2 + length :]
         self._load_library(type_name)
-        serialiser = self._current_registry().get_by_type_name(type_name)
-        if isinstance(serialiser, PickleSerializer):
+        try:
+            serialiser = self._current_registry().get_by_type_name(type_name)
+        except SerialiserError as missing:
             raise SerialiserError(
                 f"ValueCodec: the value was stored natively as {type_name!r}, but no "
                 "serialiser for that type is available in this process"
-            )
+            ) from missing
         return serialiser.deserialise_buffer(body, type_name)
 
     def _current_registry(self) -> SerializerRegistry:

@@ -10,14 +10,24 @@ language boundaries.
 from __future__ import annotations
 
 import pickle
-from typing import Any
+from typing import Any, ClassVar
 
 from pirn.core.transport.serializers.serialiser_error import SerialiserError
 from pirn.core.transport.serializers.serializer import Serializer
 
 
 class PickleSerializer(Serializer):
-    """Serialise any Python value via ``pickle`` (protocol 5)."""
+    """Serialise any Python value via ``pickle`` (protocol 5).
+
+    :meth:`deserialise` runs ``pickle.loads``, which executes code chosen by
+    whoever wrote the bytes.  Call it only on bytes this process wrote or
+    whose HMAC it has verified; the transports reach it only through
+    :class:`~pirn.core.transport.transport_envelope.TransportEnvelope`, which
+    checks the signature first.
+    """
+
+    format_name: ClassVar[str] = "pickle"
+    """Name a writer records for pickled bytes (:meth:`SerializerRegistry.select`)."""
 
     def serialise(self, value: Any) -> bytes:
         try:

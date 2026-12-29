@@ -32,7 +32,9 @@ class SmartTransport(DataTransport):
         *threshold_bytes*.  Defaults to ``InlineTransport``.
     bulk:
         Transport used for values at or above *threshold_bytes*.
-        Defaults to ``FilesystemTransport`` in a system temp directory.
+        Defaults to ``FilesystemTransport()``, which keeps files in a private
+        ``0700`` directory of its own and so needs no signer.  A bulk
+        transport on shared storage enforces its own signer requirement.
     threshold_bytes:
         Byte boundary that governs routing.  Defaults to 1 MiB.
     large_types:
@@ -70,12 +72,12 @@ class SmartTransport(DataTransport):
         if bulk is not None:
             self._bulk = bulk
         else:
-            import tempfile
-            from pathlib import Path
-
             from pirn.core.transport.filesystem_transport import FilesystemTransport
 
-            self._bulk = FilesystemTransport(base_dir=Path(tempfile.gettempdir()) / "pirn-smart")
+            # Private 0700 directory, not a shared path under the system temp
+            # directory: another user who pre-created ``/tmp/pirn-smart`` could
+            # otherwise plant pickles this transport would load.
+            self._bulk = FilesystemTransport()
         self._threshold = threshold_bytes
         self._large_types = large_types
         self._registry = serializer_registry
