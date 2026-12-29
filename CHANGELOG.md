@@ -189,6 +189,9 @@ ADR agents-speaks-core WS6b, enforced by `tests/types/test_types_are_payload_or_
 
 ### Fixed
 
+#### SCD types 1, 2 and 7 refuse a batch that would duplicate a natural key (PIR-904)
+`ScdType1`, `ScdType2` and `ScdType7` check the keys they inserted, inside the transaction, as the other batched loaders already did. If one natural key would end up on two current rows, they raise `ValueError` and nothing is written. That happens when the database treats two source keys as equal, for example under a case-insensitive collation or type coercion. `ScdType1` and `ScdType7` also inserted an exact duplicate key twice when a batch repeated it; they now refuse that too. The check adds about 3–4 ms to a 2,000-row batch.
+
 #### `DlisFormat` decodes
 It called `dlisio.dlis(...)`, which is a module, so every decode raised `TypeError`. It now uses `dlis.load`.
 #### Deep or cyclic values no longer abort a run; hashing streams
