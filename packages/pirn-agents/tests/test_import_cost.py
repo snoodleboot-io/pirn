@@ -109,7 +109,9 @@ _MAX_SPECIALIZATION_MODULES = 430
 # measured 1432. PIR-904 (core-engine performance): net +2, both in core.
 # ``FanOutWindow`` starts a bounded fan-out's elements lazily and
 # ``IdentityWeakMemo`` holds the per-config lineage hash caches: measured 1434.
-_MAX_REGISTRY_ENTRIES = 1434
+# PIR-872 decision 9: net +1, ``DeltaWriteWindow``, which runs a document's delta
+# store writes concurrently inside the caller's concurrency group: measured 1435.
+_MAX_REGISTRY_ENTRIES = 1435
 
 # Linear in the entry ceiling, not quadratic. sweet_tea >= 0.2.65 keys the
 # duplicate check off a set, so a bare import performs *zero* Entry comparisons;
