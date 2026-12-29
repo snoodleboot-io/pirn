@@ -221,7 +221,8 @@ class InMemoryVectorStore(VectorMemoryStore):
     ) -> NDArray[np.intp]:
         """Return the ``top_k`` rows by descending score, ties by ascending row."""
         if sims.size > top_k:
-            threshold = sims[np.argpartition(-sims, top_k - 1)[top_k - 1]]
+            kth = int(np.argpartition(-sims, top_k - 1)[top_k - 1])
+            threshold = float(sims.item(kth))
             if np.isnan(threshold):
                 shortlist = np.arange(sims.size)
             else:

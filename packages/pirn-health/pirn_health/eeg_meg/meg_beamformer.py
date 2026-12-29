@@ -100,6 +100,6 @@ class MEGBeamformer(Knot):
         numerator = cov_inv @ sv
         denominator = sv @ cov_inv @ sv
         weights = numerator / (denominator + 1e-12)
-        beamformed = weights @ data  # (n_samples,)
+        beamformed = np.asarray(weights @ data, dtype=np.float64)  # (n_samples,)
         power = float(np.mean(beamformed**2))
         return power, weights
