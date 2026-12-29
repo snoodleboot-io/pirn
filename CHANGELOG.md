@@ -11,6 +11,35 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+#### Runs release values their consumers no longer need; history keeps hashes, lineage stays complete (PIR-904)
+Every knot's lineage row still records its input hashes, output hash and config and source identity. What changes is where values live. They live in the run's content-addressed `DataStore`, which is configurable: in memory, local disk, Valkey, S3, GCS or Azure. They are not held in the run or copied into history.
+
+- **Breaking: `RunResult.outputs` is a read-through `RunOutputs` mapping** with the same mapping API.
+  - Requested terminals, and values the `DataStore` does not hold (`RECOMPUTE`, or over `max_value_bytes`), are kept in memory.
+  - Every other output is dropped from the run's memory once all its children have received it, and is read back from the store by hash when you look it up.
+  - If the store no longer holds a value, the lookup raises `OutputNotRetainedError` naming the knot and hash. It is not a `KeyError`, so `.get()` cannot quietly return a default.
+  - A chain of 32 MiB outputs on a local-disk store now peaks at 96 MiB however long it is. Before, memory grew by 32 MiB per knot.
+- **Breaking: history stores output hashes, not values.**
+  - This applies to SQLite, DuckDB, Postgres and `InMemoryHistory`. They also no longer keep a second copy of the lineage in the run record.
+  - Read values with `run.reading_values_from(data_store)` or `DataStore.get(lineage.output_hash)`.
+  - SQLite and Postgres move to history schema 6, which adds a lineage `seq` column. Older runs read back unchanged.
+  - A 20,000-row payload through 8 knots now writes a 4.4 KB run record instead of 6.8 MB, and `record_run` takes about 1 ms instead of 268 ms.
+  - Status emitters send output hashes, not values.
+- **Breaking: in-memory retention is bounded by size.**
+  - `InMemoryDataStore` evicts least-recently-used values once an estimated 256 MiB budget (`max_total_bytes`, also on `ValueRetention`) is exceeded, in addition to the 10,000-value cap.
+  - `ValueEvictedError` takes `ceiling=` instead of `max_values=`.
+  - `InMemoryHistory` evicts in constant time, and its latest-row lookup no longer scans: `record_run` at the bound takes 0.06 ms instead of 11 ms.
+- **Breaking: canonical form 2.** `ContentHasher.canonical_version` is recorded on every run in `runtime_info["pirn_canonical_version"]`. Three forms hash differently, so recordings and cache entries keyed by them miss once:
+  - `bytes` longer than 64 KiB, which now hash by length and SHA-256 instead of hex;
+  - `AgentMessage`, which has a canonical form and a cached digest;
+  - `ConversationPayload`, whose digest chains per-message digests, so appending k messages hashes only those k.
+
+  All other hashes are unchanged, including the row hashes `RowHasher` stores.
+- **Transports share one copy of a parent's value among its children,** as `InlineTransport` already did. A child that mutates its input in place now affects its siblings.
+  - `FilesystemTransport` serialises, hashes and does its IO off the event loop.
+  - `SmartTransport` and `max_value_bytes` size values without serialising them.
+  - One parent read by 8 children used to cost 9 deserialisations and 320 MiB; now it is 2 deserialisations and 96 MiB.
+
 #### The upserter writes concurrently within the run's limits, and the knot checker resolves classes instead of matching names (PIR-872)
 - **`IncrementalUpserter.upsert` runs a document's delta writes and deletes concurrently.** Each write beyond the first holds a slot of the run's admission gate under the calling knot's identity, so writes count against that knot's `ConcurrencyLimits` group (`ingest_docs` and `max_concurrency` in `IngestionPipeline`) and against `max_in_flight`. Writes take free slots without waiting, so they cannot deadlock.
   - Without a run or a group limit, at most 8 writes run at once.
@@ -138,6 +167,12 @@ ADR agents-speaks-core WS6b, enforced by `tests/types/test_types_are_payload_or_
 - **Scrub:** the same command with `--apply` (or `SQLiteHistorySecretScrubber` / `DuckDBHistorySecretScrubber` / `PostgresHistorySecretScrubber` in `pirn.security.history_scrub`, each with `run(apply=...)`). It replaces each JSON object whose only key is `"secret"` with a string value — the shape every backend wrote — by the audit view `RunRecordJson` writes today, in one transaction per database, rewriting only matched rows; it is idempotent. SQLite: `locking_mode=EXCLUSIVE` (refused while any other connection has the file open), then `VACUUM` and a checked `wal_checkpoint(TRUNCATE)` — an incomplete checkpoint is an error. DuckDB: the symlink target is resolved, a hard-linked file is refused, and the database is copied into a fresh file (mode, owner and group kept; `fsync`-ed with its directory) that replaces the original. Postgres: run `VACUUM (FULL) runs, lineage` afterwards. This removes the old bytes from the **database file**; the replaced DuckDB file's unlinked inode, filesystem and SSD remanence, backups, WAL archives and emitter sinks are out of scope — rotate any credential that passed through a recorded run.
 
 ### Fixed
+
+#### Deep or cyclic values no longer abort a run; hashing streams
+- A knot returning a value nested deeper than the recursion limit aborted the run with `RecursionError`. `ContentHasher` now walks containers iteratively, so the run succeeds.
+- A cyclic value is reported as unhashable instead of crashing.
+- Canonical JSON streams into SHA-256 instead of being built whole. Hashing 32 MiB of bytes takes 20 ms and no extra memory, instead of 388 ms and a 208 MiB peak.
+- Conversation hashing is linear in turns: 800 turns take 0.24 s instead of 13.5 s.
 
 #### `InputMessageScrubber` keeps multimodal blocks
 It rebuilt each message from its text and dropped `AgentMessage.blocks`, so images, audio, files and tool results were lost. Blocks are now kept. The text inside them (text, alt text, transcripts, file names and tool-result bodies) is redacted and checked against the deny patterns, so a message whose blocks contain denied content is now rejected.
