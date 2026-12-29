@@ -175,6 +175,17 @@ ADR agents-speaks-core WS6b, enforced by `tests/types/test_types_are_payload_or_
 
 ### Security
 
+#### Transports and the Celery dispatcher verify before they unpickle (PIR-872)
+`FilesystemTransport`, `ValkeyTransport` and `ObjectStoreTransport` read pickles back from storage other parties can write, and `CeleryDispatcher` sent pickles through its broker. Both were remote-code-execution sinks.
+
+- **Transports.** Every serialising transport now writes one frame: type name, serialiser name, key and body, all under one HMAC. On read it checks, in this order, that the frame is signed, that the signature verifies, and that the key and type tag match. Only then does it deserialise. Anything else raises the new `TransportIntegrityError`.
+- **Breaking: signers required.** `ValkeyTransport`, `ObjectStoreTransport` and `FilesystemTransport(base_dir=...)` require `signer=` (for example `Signer.from_env()`). `allow_unsigned=True` also needs `PIRN_ALLOW_UNSIGNED=1` and logs a warning, the same contract the data stores already follow.
+- **Private directory.** `FilesystemTransport()` with no `base_dir` uses a private 0700 directory owned by the current user. It is checked at every run, and needs no key.
+- **`SmartTransport`'s default bulk transport** uses that private directory instead of the shared, predictable `/tmp/pirn-smart`.
+- **Breaking: Celery.** `CeleryDispatcher` and `register_worker_task` take `signer=`, using the same key on the driver and its workers. Tasks and results are HMAC-signed, and the app accepts no other content type.
+- **Breaking: no pickle fallback.** `SerializerRegistry.get_by_type_name` raises for an unknown type name instead of falling back to pickle. The writer records the serialiser in the signed frame. This also fixes object-dtype arrays, which were decoded with the `.npy` serialiser.
+- **Breaking: wire format.** The transport wire format changed. A Valkey `write_over` slot written by an older version must be rewritten before it can be read.
+
 #### History backends no longer write `CredentialRef` secrets in plaintext (PIR-878, PIR-888)
 
 `CredentialRef` is an opaque frozen dataclass whose audit view is redacted, but pydantic's inference for an `Any`-typed field (`RunResult.outputs`, `KnotLineage.extra`, a user model's `Any` field) expands a dataclass field by field — so DuckDB and Postgres (`model_dump_json()`) and SQLite (`dataclasses.asdict`) wrote the raw `secret` into the `runs`/`lineage` `payload_json` of every run whose outputs held one, as `{"secret": "<raw>"}`. `RunRecordJson` writes the opaque value's audit view instead, wherever it sits (directly, in a model, in a dataclass, in a container). This stops new writes; databases recorded before it still hold the secrets (see the next entry to scrub them).
