@@ -18,6 +18,13 @@ most cases.  If a particular knot fails to serialize, refactor it to
 hold only picklable references - or use ``LocalDispatcher`` /
 ``ThreadDispatcher`` for that knot.
 
+The cluster is the trust boundary; payloads are not signed.  Dask moves
+knots, inputs and results as cloudpickles between the client, scheduler and
+workers.  Anyone who can connect to the scheduler can already submit a task,
+which is arbitrary code by design, so an HMAC on those pickles would stop no
+one who could forge them.  Use Dask's TLS ``Security`` configuration and keep
+the scheduler off untrusted networks.
+
 Capacity is ``None``: how many tasks run at once is the cluster's worker
 threads, owned by the Dask scheduler and liable to change mid-run
 (adaptive scaling, workers joining or leaving), so the dispatcher declares

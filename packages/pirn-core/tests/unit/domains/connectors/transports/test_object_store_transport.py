@@ -6,8 +6,8 @@ import unittest
 from collections.abc import AsyncIterator
 from unittest.mock import AsyncMock, MagicMock
 
+from pirn.backends.signer import Signer
 from pirn.connectors.transports.object_store_transport import ObjectStoreTransport
-from pirn.core.transport.serializers.pickle_serializer import PickleSerializer
 from pirn.core.transport.transport_error import TransportError
 from pirn.core.transport.transport_handle import TransportHandle
 
@@ -31,7 +31,13 @@ def _make_store(*, chunks: list[bytes] | None = None, keys: list[str] | None = N
     return store
 
 
+async def _chunks(chunks: list[bytes]) -> AsyncIterator[bytes]:
+    for chunk in chunks:
+        yield chunk
+
+
 def _transport(store: MagicMock, **kwargs: object) -> ObjectStoreTransport:
+    kwargs.setdefault("signer", Signer.test_signer())
     return ObjectStoreTransport(store=store, **kwargs)  # pyright: ignore[reportArgumentType]  # untyped kwargs forwarded to the constructor
 
 
@@ -39,17 +45,17 @@ class TestObjectStoreTransportInit(unittest.TestCase):
     def test_invalid_prefix_empty_raises(self) -> None:
         store = _make_store()
         with self.assertRaises(ValueError):
-            ObjectStoreTransport(store=store, prefix="")
+            ObjectStoreTransport(store=store, prefix="", signer=Signer.test_signer())
 
     def test_invalid_prefix_leading_slash_raises(self) -> None:
         store = _make_store()
         with self.assertRaises(ValueError):
-            ObjectStoreTransport(store=store, prefix="/pirn")
+            ObjectStoreTransport(store=store, prefix="/pirn", signer=Signer.test_signer())
 
     def test_invalid_prefix_trailing_slash_raises(self) -> None:
         store = _make_store()
         with self.assertRaises(ValueError):
-            ObjectStoreTransport(store=store, prefix="pirn/")
+            ObjectStoreTransport(store=store, prefix="pirn/", signer=Signer.test_signer())
 
     def test_transport_id_contains_store_class_name(self) -> None:
         store = _make_store()
@@ -92,11 +98,12 @@ class TestObjectStoreTransportWriteRead(unittest.IsolatedAsyncioTestCase):
 
     async def test_read_round_trips_value(self) -> None:
         value = {"patient": "anon", "result": [1, 2, 3]}
-        raw = PickleSerializer().serialise(value)
-        store = _make_store(chunks=[raw])
+        store = _make_store()
         t = _transport(store)
         await t.begin_run("run-3")
         handle = await t.write("run-3", "k", value)
+        stored = store.put.call_args[0][1]
+        store.get = AsyncMock(side_effect=lambda key: _chunks([stored]))
         result = await t.read(handle)
         assert result == value
 

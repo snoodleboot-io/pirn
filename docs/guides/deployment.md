@@ -111,21 +111,19 @@ Those limits stop at the process boundary. A `SubTapestry`, `LoopSubTapestry` or
 Each Celery worker process is a separate Python interpreter. Ensure:
 
 - `pirn` and all knot packages are importable on the worker.
-- The Celery app is configured with `task_serializer="pickle"` and `accept_content=["pickle"]`.
+- The worker registers the task with the same `Signer` as the driver. Tasks and results are pickles that pass through the broker; `register_worker_task(app, signer=...)` makes the worker accept only HMAC-signed messages and refuse anything else before unpickling it.
 - Knot classes are defined at module scope so they are pickle-serializable across processes.
 
 ```python
 from celery import Celery
+from pirn.backends.signer import Signer
 from pirn.engine.dispatchers.celery_dispatcher import CeleryDispatcher
 
 app = Celery("pirn", broker="redis://localhost:6379/0")
-app.conf.update(
-    task_serializer="pickle",
-    accept_content=["pickle"],
-    result_serializer="pickle",
-)
-CeleryDispatcher.register_worker_task(app)
+CeleryDispatcher.register_worker_task(app, signer=Signer.from_env())  # PIRN_SIGNING_KEY
 ```
+
+Dask and Ray move pickles over their own cluster channels and are not signed: anyone who can reach the scheduler or head node can already submit arbitrary code as a task. Keep those clusters on a private network with their TLS and authentication turned on.
 
 Worker count: start with `(CPU cores × 2) + 1` for IO-bound pipelines. For CPU-bound knots, use `prefork` concurrency equal to core count.
 

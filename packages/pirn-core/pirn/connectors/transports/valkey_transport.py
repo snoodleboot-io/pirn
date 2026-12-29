@@ -14,6 +14,17 @@ write_over
     semantics: dashboards, model serving, real-time alerting. No per-run
     scoping; the most recent write always wins.
 
+Signing
+-------
+Anyone who can write to the Valkey/Redis instance can replace a value between
+the write and the read, and the default serialiser for an arbitrary object is
+pickle.  So every value is stored as a signed
+:class:`~pirn.core.transport.transport_envelope.TransportEnvelope` frame —
+type name, serialiser name, key and body under one HMAC — and :meth:`read`
+verifies it before deserialising anything.  ``signer=`` is required;
+``allow_unsigned=True`` (with ``PIRN_ALLOW_UNSIGNED=1``) runs without one and
+logs a warning that names the remote-code-execution risk.
+
 Why ``valkey-glide``
 --------------------
 ``valkey-glide`` (the AWS-originated, now Valkey-maintained async client)
@@ -31,9 +42,12 @@ import hashlib
 import logging
 from typing import Any, ClassVar
 
+from pirn.backends.signer import Signer
+from pirn.backends.signing_requirement import SigningRequirement
 from pirn.core.optional_dependency import OptionalDependency
 from pirn.core.transport.data_transport import DataTransport
 from pirn.core.transport.serializers.serializer_registry import SerializerRegistry
+from pirn.core.transport.transport_envelope import TransportEnvelope
 from pirn.core.transport.transport_error import TransportError
 from pirn.core.transport.transport_handle import TransportHandle
 
@@ -62,6 +76,13 @@ class ValkeyTransport(DataTransport):
         If True, use ``GlideClusterClient`` instead of ``GlideClient``.
     tls:
         If True, enable TLS for the connection.
+    signer:
+        Signs every value on write and verifies it before deserialising on
+        read.  Required unless *allow_unsigned* is True.
+    allow_unsigned:
+        Run without a signer.  Requires ``PIRN_ALLOW_UNSIGNED=1`` and logs a
+        warning: anyone who can write to the instance can then run code in
+        this process.
     serializer_registry:
         Registry of type→serialiser mappings. Defaults to
         :meth:`~pirn.core.transport.serializers.serializer_registry.SerializerRegistry.default`.
@@ -81,8 +102,13 @@ class ValkeyTransport(DataTransport):
         slot_name: str = "",
         cluster_mode: bool = False,
         tls: bool = False,
+        signer: Signer | None = None,
+        allow_unsigned: bool = False,
         serializer_registry: SerializerRegistry | None = None,
     ) -> None:
+        SigningRequirement.enforce(
+            "ValkeyTransport", signer=signer, allow_unsigned=allow_unsigned, sink="pickle.loads"
+        )
         if mode not in {"content_addressed", "write_over"}:
             raise ValueError(
                 f"ValkeyTransport: mode must be 'content_addressed' or 'write_over', got {mode!r}"
@@ -96,7 +122,11 @@ class ValkeyTransport(DataTransport):
         self._slot_name = slot_name
         self._cluster_mode = cluster_mode
         self._tls = tls
-        self._registry = serializer_registry or SerializerRegistry.default()
+        self._envelope = TransportEnvelope(
+            "ValkeyTransport",
+            registry=serializer_registry or SerializerRegistry.default(),
+            signer=signer,
+        )
         self._client: Any = None
         self._run_keys: dict[str, list[str]] = {}
 
@@ -111,30 +141,29 @@ class ValkeyTransport(DataTransport):
     async def write(self, run_id: str, knot_id: str, value: Any) -> TransportHandle:
         if self._client is None:
             raise TransportError("ValkeyTransport: begin_run() must be called before write()")
-        serialiser = self._registry.get(value)
         try:
-            raw = serialiser.serialise(value)
+            serialised = self._envelope.serialise(value)
         except Exception as exc:
             raise TransportError(
                 f"ValkeyTransport: failed to serialise output of knot {knot_id!r}: {exc}"
             ) from exc
-        key = self._make_key(run_id, knot_id, raw)
+        content_hash = hashlib.sha256(serialised.body).hexdigest()[:16]
+        key = self._make_key(run_id, knot_id, content_hash)
+        payload = self._envelope.seal(serialised, key=key)
         try:
             if self._ttl_sec > 0:
-                await self._client.set(key, raw, expiry=("EX", self._ttl_sec))
+                await self._client.set(key, payload, expiry=("EX", self._ttl_sec))
             else:
-                await self._client.set(key, raw)
+                await self._client.set(key, payload)
         except Exception as exc:
             raise TransportError(f"ValkeyTransport: failed to write key {key!r}: {exc}") from exc
         if self._mode == "content_addressed":
             self._run_keys.setdefault(run_id, []).append(key)
-        type_name = f"{type(value).__module__}.{type(value).__qualname__}"
-        content_hash = hashlib.sha256(raw).hexdigest()[:16]
         return TransportHandle(
             transport_id=self.transport_id,
             key=key,
-            type_name=type_name,
-            size_bytes=len(raw),
+            type_name=serialised.type_name,
+            size_bytes=len(serialised.body),
             checksum=content_hash,
         )
 
@@ -152,14 +181,7 @@ class ValkeyTransport(DataTransport):
                 f"ValkeyTransport: key {handle.key!r} not found. "
                 "The value may have expired or been evicted."
             )
-        serialiser = self._registry.get_by_type_name(handle.type_name)
-        try:
-            return serialiser.deserialise(raw, handle.type_name)
-        except Exception as exc:
-            raise TransportError(
-                f"ValkeyTransport: cannot deserialise {handle.type_name} "
-                f"from key {handle.key!r}: {exc}"
-            ) from exc
+        return self._envelope.open(bytes(raw), key=handle.key, type_name=handle.type_name)
 
     async def exists(self, handle: TransportHandle) -> bool:
         if self._client is None:
@@ -189,10 +211,9 @@ class ValkeyTransport(DataTransport):
                 exc,
             )
 
-    def _make_key(self, run_id: str, knot_id: str, raw: bytes) -> str:
+    def _make_key(self, run_id: str, knot_id: str, content_hash: str) -> str:
         if self._mode == "write_over":
             return f"{self._key_prefix}:latest:{self._slot_name}"
-        content_hash = hashlib.sha256(raw).hexdigest()[:16]
         safe_knot = knot_id.replace("/", "_").replace(":", "_")
         safe_run = run_id.replace("/", "_")
         return f"{self._key_prefix}:{safe_run}:{safe_knot}:{content_hash}"

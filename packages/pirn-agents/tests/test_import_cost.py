@@ -118,7 +118,11 @@ _MAX_SPECIALIZATION_MODULES = 430
 # consumer counts): measured 1441.
 # PIR-872 (reader data loss): +1 in core, ``DataLossError`` (content a
 # file-format record cannot represent): measured 1442 (CI, py3.11).
-_MAX_REGISTRY_ENTRIES = 1442
+# PIR-872 C12 (signed transport payloads): +5 in core. ``TransportEnvelope``
+# (the signed frame every serialising transport writes), ``SerialisedValue``,
+# ``TransportIntegrityError``, ``SigningRequirement`` (the signer-or-opt-out
+# rule) and ``SignedCelerySerializer``: measured 1447 (local, py3.14).
+_MAX_REGISTRY_ENTRIES = 1447
 
 # Linear in the entry ceiling, not quadratic. sweet_tea >= 0.2.65 keys the
 # duplicate check off a set, so a bare import performs *zero* Entry comparisons;

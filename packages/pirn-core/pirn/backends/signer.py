@@ -75,6 +75,18 @@ class Signer:
             )
         return cls(b"pirn-test-signer-key-not-for-production")
 
+    @property
+    def key_id(self) -> str:
+        """A short, non-secret name for this signer's key.
+
+        Derived from the key with HMAC, so it reveals nothing about the key
+        material, and two signers share it only when they share the key.
+        Used where a key needs a public label: the Celery dispatcher names
+        its signed serializer after it, so a worker only accepts messages
+        signed with its own key.
+        """
+        return hmac.new(self.__key, b"pirn-signer-key-id", hashlib.sha256).hexdigest()[:16]
+
     def sign(self, payload: bytes) -> bytes:
         """Prepend a 32-byte HMAC-SHA256 signature to payload."""
         sig = hmac.new(self.__key, payload, hashlib.sha256).digest()

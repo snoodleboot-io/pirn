@@ -11,7 +11,7 @@ Pass 1 — tapestry-level transport
 A single transport instance is set on the ``Tapestry`` and applies to
 every edge:
 
-    with Tapestry(transport=FilesystemTransport(base_dir="/tmp/pirn")) as t:
+    with Tapestry(transport=FilesystemTransport()) as t:  # private 0700 directory
         ...
 
 Pass 2 — per-knot override

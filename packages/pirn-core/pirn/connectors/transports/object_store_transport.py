@@ -15,6 +15,17 @@ Lifecycle
                  failure when ``keep_on_failure=True`` — useful for post-mortem
                  inspection of what each knot produced before the run crashed).
 
+Signing
+-------
+Anyone who can write to the bucket (or directory, for ``LocalFilesystemStore``)
+can replace an object between the write and the read, and the default
+serialiser for an arbitrary object is pickle.  So every object is a signed
+:class:`~pirn.core.transport.transport_envelope.TransportEnvelope` frame —
+type name, serialiser name, key and body under one HMAC — and :meth:`read`
+verifies it before deserialising anything.  ``signer=`` is required;
+``allow_unsigned=True`` (with ``PIRN_ALLOW_UNSIGNED=1``) runs without one and
+logs a warning that names the remote-code-execution risk.
+
 Cloud-provider agnosticism
 --------------------------
 The caller constructs the ``ObjectStore`` (credentials, bucket, region, …) and
@@ -28,9 +39,12 @@ import hashlib
 import logging
 from typing import Any, ClassVar
 
+from pirn.backends.signer import Signer
+from pirn.backends.signing_requirement import SigningRequirement
 from pirn.connectors.object_store import ObjectStore
 from pirn.core.transport.data_transport import DataTransport
 from pirn.core.transport.serializers.serializer_registry import SerializerRegistry
+from pirn.core.transport.transport_envelope import TransportEnvelope
 from pirn.core.transport.transport_error import TransportError
 from pirn.core.transport.transport_handle import TransportHandle
 
@@ -51,6 +65,13 @@ class ObjectStoreTransport(DataTransport):
         If True, skip key deletion in ``end_run`` when ``success=False``.
         Objects remain in the store for post-mortem inspection; they will
         accumulate if not cleaned up manually or via bucket lifecycle rules.
+    signer:
+        Signs every object on write and verifies it before deserialising on
+        read.  Required unless *allow_unsigned* is True.
+    allow_unsigned:
+        Run without a signer.  Requires ``PIRN_ALLOW_UNSIGNED=1`` and logs a
+        warning: anyone who can write to the store can then run code in this
+        process.
     serializer_registry:
         Registry of type→serialiser mappings.  Defaults to
         :meth:`~pirn.core.transport.serializers.serializer_registry.SerializerRegistry.default`.
@@ -64,8 +85,16 @@ class ObjectStoreTransport(DataTransport):
         store: ObjectStore,
         prefix: str = "pirn",
         keep_on_failure: bool = False,
+        signer: Signer | None = None,
+        allow_unsigned: bool = False,
         serializer_registry: SerializerRegistry | None = None,
     ) -> None:
+        SigningRequirement.enforce(
+            "ObjectStoreTransport",
+            signer=signer,
+            allow_unsigned=allow_unsigned,
+            sink="pickle.loads",
+        )
         if not prefix or prefix.startswith("/") or prefix.endswith("/"):
             raise ValueError(
                 "ObjectStoreTransport: prefix must be non-empty and must not start or end with '/'"
@@ -73,7 +102,11 @@ class ObjectStoreTransport(DataTransport):
         self._store = store
         self._prefix = prefix
         self._keep_on_failure = keep_on_failure
-        self._registry = serializer_registry or SerializerRegistry.default()
+        self._envelope = TransportEnvelope(
+            "ObjectStoreTransport",
+            registry=serializer_registry or SerializerRegistry.default(),
+            signer=signer,
+        )
         self._run_keys: dict[str, list[str]] = {}
 
     @property
@@ -86,30 +119,28 @@ class ObjectStoreTransport(DataTransport):
     async def write(self, run_id: str, knot_id: str, value: Any) -> TransportHandle:
         if run_id not in self._run_keys:
             raise TransportError("ObjectStoreTransport: begin_run() must be called before write()")
-        serialiser = self._registry.get(value)
         try:
-            raw = serialiser.serialise(value)
+            serialised = self._envelope.serialise(value)
         except Exception as exc:
             raise TransportError(
                 f"ObjectStoreTransport: failed to serialise output of knot {knot_id!r}: {exc}"
             ) from exc
-        content_hash = hashlib.sha256(raw).hexdigest()[:16]
+        content_hash = hashlib.sha256(serialised.body).hexdigest()[:16]
         safe_run = run_id.replace("/", "_").replace(":", "_")
         safe_knot = knot_id.replace("/", "_").replace(":", "_")
         key = f"{self._prefix}/{safe_run}/{safe_knot}/{content_hash}.bin"
         try:
-            await self._store.put(key, raw)
+            await self._store.put(key, self._envelope.seal(serialised, key=key))
         except Exception as exc:
             raise TransportError(
                 f"ObjectStoreTransport: failed to write key {key!r}: {exc}"
             ) from exc
         self._run_keys[run_id].append(key)
-        type_name = f"{type(value).__module__}.{type(value).__qualname__}"
         return TransportHandle(
             transport_id=self.transport_id,
             key=key,
-            type_name=type_name,
-            size_bytes=len(raw),
+            type_name=serialised.type_name,
+            size_bytes=len(serialised.body),
             checksum=content_hash,
         )
 
@@ -124,14 +155,7 @@ class ObjectStoreTransport(DataTransport):
             raise TransportError(
                 f"ObjectStoreTransport: failed to read key {handle.key!r}: {exc}"
             ) from exc
-        serialiser = self._registry.get_by_type_name(handle.type_name)
-        try:
-            return serialiser.deserialise(raw, handle.type_name)
-        except Exception as exc:
-            raise TransportError(
-                f"ObjectStoreTransport: cannot deserialise {handle.type_name} "
-                f"from key {handle.key!r}: {exc}"
-            ) from exc
+        return self._envelope.open(raw, key=handle.key, type_name=handle.type_name)
 
     async def exists(self, handle: TransportHandle) -> bool:
         try:

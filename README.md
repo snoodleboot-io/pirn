@@ -444,7 +444,7 @@ the top level to opt into dotted-path imports (loose mode).
 
 ## Security
 
-pirn uses **pickle** to serialize intermediate values in the `S3DataStore`, `ValKeyDataStore`, and `LocalDiskDataStore` backends. Pickle is an arbitrary-code-execution primitive: only use these backends when the backing store is not writable by adversaries.
+pirn uses **pickle** for arbitrary intermediate values in the durable data stores (`S3DataStore`, `GCSDataStore`, `AzureBlobDataStore`, `LocalDiskDataStore`, `ValKeyDataStore`), in the out-of-process transports (`FilesystemTransport` with a `base_dir`, `ValkeyTransport`, `ObjectStoreTransport`) and for Celery tasks and results (`CeleryDispatcher`). Pickle is an arbitrary-code-execution primitive, so each of these takes a `Signer`: it HMAC-signs what it writes — including the type and serializer names that choose the deserializer — and verifies before unpickling. Constructing one without a signer raises unless you pass `allow_unsigned=True` and set `PIRN_ALLOW_UNSIGNED=1`, which logs a warning; do that only when nobody else can write to the backing storage. The defaults need no key: `InlineTransport` and the in-memory stores never leave the process, and `FilesystemTransport()` without a `base_dir` writes to a private `0700` directory it creates. Dask and Ray clusters are trusted as a whole — anyone who can reach the scheduler can already run code — so keep them on a private network.
 
 The `WebhookTrigger`'s built-in authentication is opt-in via the `auth_token=` constructor parameter. For defence-in-depth, also place an authenticating reverse proxy or middleware in front of it before exposing it to any network. See [docs/webhook-trigger-auth.md](docs/webhook-trigger-auth.md) for details.
 

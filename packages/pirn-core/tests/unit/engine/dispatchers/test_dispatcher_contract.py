@@ -63,6 +63,9 @@ class _FakeSyncDaskClient:
 class _FakeCeleryApp:
     """An injected app.  It has no ``close``: shutdown must not touch it."""
 
+    def __init__(self) -> None:
+        self.conf: dict[str, Any] = {}
+
 
 class _Bare(Dispatcher):
     """Overrides nothing, to observe the base class's own behaviour."""
@@ -123,7 +126,7 @@ def test_the_package_ships_no_dispatcher_outside_the_contract() -> None:
     [
         pytest.param(RayDispatcher(ray_module=_FakeRayModule()), id="ray"),  # pyright: ignore[reportArgumentType]  # fake stands in for the real client
         pytest.param(DaskDispatcher(client=_FakeAsyncDaskClient()), id="dask"),
-        pytest.param(CeleryDispatcher(app=_FakeCeleryApp()), id="celery"),  # pyright: ignore[reportArgumentType]  # fake stands in for the real client
+        pytest.param(CeleryDispatcher(app=_FakeCeleryApp(), allow_unsigned=True), id="celery"),  # pyright: ignore[reportArgumentType]  # fake stands in for the real client
     ],
 )
 def test_a_distributed_dispatcher_is_a_dispatcher_instance(dispatcher: Dispatcher) -> None:
@@ -205,7 +208,7 @@ def test_thread_dispatcher_rejects_a_max_workers_below_one(bad: int) -> None:
     [
         pytest.param(RayDispatcher(ray_module=_FakeRayModule()), id="ray"),  # pyright: ignore[reportArgumentType]  # fake stands in for the real client
         pytest.param(DaskDispatcher(client=_FakeAsyncDaskClient()), id="dask"),
-        pytest.param(CeleryDispatcher(app=_FakeCeleryApp()), id="celery"),  # pyright: ignore[reportArgumentType]  # fake stands in for the real client
+        pytest.param(CeleryDispatcher(app=_FakeCeleryApp(), allow_unsigned=True), id="celery"),  # pyright: ignore[reportArgumentType]  # fake stands in for the real client
     ],
 )
 def test_a_distributed_dispatcher_declares_no_capacity(dispatcher: Dispatcher) -> None:
@@ -248,12 +251,12 @@ async def test_dask_dispatcher_closes_a_sync_client() -> None:
 
 async def test_celery_dispatcher_leaves_an_injected_app_open() -> None:
     # _FakeCeleryApp has no close(): touching it would raise.
-    await CeleryDispatcher(app=_FakeCeleryApp()).shutdown()  # pyright: ignore[reportArgumentType]  # fake stands in for the real client
+    await CeleryDispatcher(app=_FakeCeleryApp(), allow_unsigned=True).shutdown()  # pyright: ignore[reportArgumentType]  # fake stands in for the real client
 
 
 async def test_celery_dispatcher_closes_the_app_it_built() -> None:
     pytest.importorskip("celery")
-    dispatcher = CeleryDispatcher(broker_url="memory://")
+    dispatcher = CeleryDispatcher(broker_url="memory://", allow_unsigned=True)
     app = dispatcher._ensure_app()
     closed: list[bool] = []
     app.close = lambda: closed.append(True)

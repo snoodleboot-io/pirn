@@ -9,6 +9,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
+from pirn.backends.signer import Signer
 from pirn.core.transport.advisory_file_lock import AdvisoryFileLock
 from pirn.core.transport.filesystem_transport import FilesystemTransport
 from pirn.core.transport.transport_error import TransportError
@@ -26,7 +27,9 @@ class TestFilesystemTransport(unittest.IsolatedAsyncioTestCase):
         self._tmpdir.cleanup()
 
     def _transport(self, **kwargs: object) -> FilesystemTransport:
-        return FilesystemTransport(base_dir=self.base, sweep_on_startup=False, **kwargs)
+        return FilesystemTransport(
+            base_dir=self.base, signer=Signer.test_signer(), sweep_on_startup=False, **kwargs
+        )
 
     # --- transport_id ---
 
@@ -228,7 +231,9 @@ class TestFilesystemTransport(unittest.IsolatedAsyncioTestCase):
         (stale_dir / "pirn-manifest.json").write_text(
             json.dumps({"run_id": "stale2", "created_at": old_ts})
         )
-        t = FilesystemTransport(base_dir=self.base, sweep_on_startup=True)
+        t = FilesystemTransport(
+            base_dir=self.base, signer=Signer.test_signer(), sweep_on_startup=True
+        )
         await t.begin_run("run-sweep")
         assert not stale_dir.exists()
         await t.end_run("run-sweep", success=True)
@@ -254,7 +259,9 @@ class TestFilesystemTransportAtomicWrite(unittest.IsolatedAsyncioTestCase):
         self._tmpdir.cleanup()
 
     def _transport(self) -> FilesystemTransport:
-        return FilesystemTransport(base_dir=self.base, sweep_on_startup=False)
+        return FilesystemTransport(
+            base_dir=self.base, signer=Signer.test_signer(), sweep_on_startup=False
+        )
 
     @unittest.skipUnless(os.name == "posix", "inode identity is only meaningful on POSIX")
     async def test_rewrite_swaps_inode_instead_of_filling_in_place(self) -> None:

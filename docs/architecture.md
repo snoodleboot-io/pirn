@@ -798,22 +798,24 @@ ValKey (Redis-compatible) provides sub-millisecond get/put with optional TTL on 
 ```python
 from pirn.engine.dispatchers.celery_dispatcher import CeleryDispatcher
 
+from pirn.backends.signer import Signer
+
 # Driver side
 dispatcher = CeleryDispatcher(broker_url="redis://localhost:6379/0",
-                               backend_url="redis://localhost:6379/1")
+                               backend_url="redis://localhost:6379/1",
+                               signer=Signer.from_env())
 
 # Worker side (in worker init module)
 from celery import Celery
 app = Celery("pirn", broker="redis://localhost:6379/0")
-app.conf.update(task_serializer="pickle", accept_content=["pickle"], result_serializer="pickle")
-CeleryDispatcher.register_worker_task(app)
+CeleryDispatcher.register_worker_task(app, signer=Signer.from_env())
 ```
 
 **How it works:**
 
 `CeleryDispatcher.dispatch(knot, inputs)` calls `app.send_task(PIRN_CELERY_TASK_NAME, args=(knot, dict(inputs)))` and bridges the blocking `async_result.get()` to async via `asyncio.to_thread`. The worker runs `asyncio.run(knot(inputs))` in a fresh event loop per task.
 
-**Serialization:** Celery's default JSON serializer cannot handle arbitrary Knot objects. The dispatcher configures `task_serializer="pickle"` and `accept_content=["pickle"]`. Knots must be pickle-serializable. This requires the knot class to be importable on the worker process — dynamic classes created by `@KnotFactory.knot` may need explicit `__module__` and `__qualname__` if they are not defined at module scope.
+**Serialization:** Celery's default JSON serializer cannot handle arbitrary Knot objects, so tasks and results are pickles, and they pass through a broker and result backend that other parties may write to. With `signer=` the dispatcher (and `register_worker_task` on the worker) registers `SignedCelerySerializer`, which HMAC-signs each pickled body and verifies it before `pickle.loads`, and sets `task_serializer`, `result_serializer`, `accept_content` and `result_accept_content` to it alone; the serializer's name embeds the signer's `key_id`, so a worker accepts only messages signed with its own key, and a message whose content type claims plain pickle is refused by kombu before decoding. `allow_unsigned=True` (with `PIRN_ALLOW_UNSIGNED=1`) uses plain pickle and logs a warning. Knots must be pickle-serializable. This requires the knot class to be importable on the worker process — dynamic classes created by `@KnotFactory.knot` may need explicit `__module__` and `__qualname__` if they are not defined at module scope.
 
 **What changes vs local:**
 

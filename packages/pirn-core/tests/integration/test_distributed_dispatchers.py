@@ -117,6 +117,7 @@ class _FakeCeleryApp:
     def __init__(self) -> None:
         self.tasks_sent: list[tuple[str, tuple]] = []
         self.task_handlers: dict[str, Any] = {}
+        self.conf: dict[str, Any] = {}
 
     def send_task(self, name: str, args: tuple) -> _FakeAsyncResult:
         import concurrent.futures
@@ -231,7 +232,7 @@ async def test_ray_dispatcher_shutdown():
 
 
 async def test_celery_dispatcher_name():
-    d = CeleryDispatcher(app=_FakeCeleryApp())
+    d = CeleryDispatcher(app=_FakeCeleryApp(), allow_unsigned=True)
     assert d.name == "CeleryDispatcher"
 
 
@@ -242,11 +243,11 @@ async def test_celery_dispatcher_requires_app_or_broker():
 
 async def test_celery_dispatcher_uses_correct_task_name():
     app = _FakeCeleryApp()
-    d = CeleryDispatcher(app=app)
+    d = CeleryDispatcher(app=app, allow_unsigned=True)
     knot = _build_knot()
     # Register the task handler on the fake app so we get a real result
     # back.  We use the standard registration helper from production.
-    CeleryDispatcher.register_worker_task(app)
+    CeleryDispatcher.register_worker_task(app, allow_unsigned=True)
     result = await d.dispatch(knot, {})
 
     assert len(app.tasks_sent) == 1
@@ -263,7 +264,7 @@ async def test_celery_worker_task_runs_knot():
     import concurrent.futures
 
     app = _FakeCeleryApp()
-    CeleryDispatcher.register_worker_task(app)
+    CeleryDispatcher.register_worker_task(app, allow_unsigned=True)
     handler = app.task_handlers[PIRN_CELERY_TASK_NAME]
     knot = _build_knot()
     # Real Celery workers have no event loop; mimic by running in a

@@ -48,10 +48,13 @@ class TestTransportWiring(unittest.IsolatedAsyncioTestCase):
         import tempfile
         from pathlib import Path
 
+        from pirn.backends.signer import Signer
         from pirn.core.transport.filesystem_transport import FilesystemTransport
 
         with tempfile.TemporaryDirectory() as tmp:
-            fs = FilesystemTransport(base_dir=Path(tmp), sweep_on_startup=False)
+            fs = FilesystemTransport(
+                base_dir=Path(tmp), signer=Signer.test_signer(), sweep_on_startup=False
+            )
             with Tapestry(transport=fs) as t:
                 p = Parameter("x", int)
                 d = double(x=p, _config=KnotConfig(id="d"))
