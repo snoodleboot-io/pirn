@@ -211,8 +211,8 @@ class SurvivalAnalysisPipeline(Knot):
                     f"SurvivalAnalysisPipeline: survival_data[{record_index}] missing required "
                     f"field '{event_col}'; got: {list(record)}"
                 )
-        times = np.array([float(r[time_col]) for r in survival_data])
-        events = np.array([float(r[event_col]) for r in survival_data])
+        times = np.array([float(r[time_col]) for r in survival_data], dtype=np.float64)
+        events = np.array([float(r[event_col]) for r in survival_data], dtype=np.float64)
         n_events = int(events.sum())
 
         median = SurvivalAnalysisPipeline._km_median(times, events)
@@ -222,7 +222,7 @@ class SurvivalAnalysisPipeline(Knot):
             group_vals = np.array([r.get(group_col) for r in survival_data])
             unique_groups = np.unique(group_vals[group_vals != np.array(None)])
             if len(unique_groups) >= 2:
-                mask = group_vals == unique_groups[0]
+                mask = np.asarray(group_vals == unique_groups[0], dtype=np.bool_)
                 if mask.any() and (~mask).any():
                     log_rank_p = SurvivalAnalysisPipeline._log_rank(
                         times[mask], events[mask], times[~mask], events[~mask]
