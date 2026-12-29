@@ -16,6 +16,7 @@ from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
 )
 from pirn.connectors.file_formats.grib_format import GribFormat
+from pirn.exceptions.data_loss_error import DataLossError
 from tests.unit.domains.connectors.file_formats._format_round_trip import (
     FormatRoundTrip,
 )
@@ -108,3 +109,69 @@ class TestGribFormatMissingDep(unittest.IsolatedAsyncioTestCase):
         with unittest.mock.patch.dict("sys.modules", {"cfgrib": None, "eccodes": None}):
             with self.assertRaisesRegex(ImportError, "pirn-core\\[grib\\]"):
                 await GribFormat()._decode_full(b"")
+
+
+class TestGribFormatNoDataLoss(unittest.IsolatedAsyncioTestCase):
+    async def test_every_field_of_a_multi_field_message_is_decoded(self) -> None:
+        import tempfile
+
+        import eccodes
+
+        multi = eccodes.codes_grib_multi_new()
+        for short_name in ("u", "v"):
+            handle = eccodes.codes_grib_new_from_samples("regular_ll_pl_grib2")
+            eccodes.codes_set(handle, "shortName", short_name)
+            eccodes.codes_grib_multi_append(handle, 4, multi)
+            eccodes.codes_release(handle)
+        with tempfile.TemporaryFile() as fh:
+            eccodes.codes_grib_multi_write(multi, fh)
+            eccodes.codes_grib_multi_release(multi)
+            fh.seek(0)
+            payload = fh.read()
+        eccodes.codes_grib_multi_support_off()
+
+        records = await FormatRoundTrip.decode(GribFormat(), payload)
+
+        assert [record["shortName"] for record in records] == ["u", "v"]
+
+    async def test_message_with_damaged_indicator_raises(self) -> None:
+        good = _make_grib_payload()
+        with self.assertRaisesRegex(DataLossError, "not part of any readable GRIB message"):
+            await FormatRoundTrip.decode(GribFormat(), good + b"XXXX" + good[4:] + good)
+
+    async def test_truncated_message_raises(self) -> None:
+        good = _make_grib_payload()
+        with self.assertRaisesRegex(DataLossError, "corrupt or truncated"):
+            await FormatRoundTrip.decode(GribFormat(), good + good[:-30])
+
+    async def test_payload_without_messages_raises(self) -> None:
+        with self.assertRaisesRegex(DataLossError, "not part of any readable GRIB message"):
+            await FormatRoundTrip.decode(GribFormat(), b"not a grib file")
+
+    async def test_zero_padding_between_messages_is_accepted(self) -> None:
+        good = _make_grib_payload()
+        records = await FormatRoundTrip.decode(GribFormat(), good + bytes(16) + good + bytes(3))
+        assert len(records) == 2
+
+    async def test_missing_points_are_nan_and_grid_is_reported(self) -> None:
+        import io
+
+        import eccodes
+        import numpy as np
+
+        handle = eccodes.codes_grib_new_from_samples("regular_ll_pl_grib2")
+        values = eccodes.codes_get_values(handle)
+        eccodes.codes_set(handle, "bitmapPresent", 1)
+        values[:3] = 9999
+        eccodes.codes_set_values(handle, values)
+        buf = io.BytesIO()
+        eccodes.codes_write(handle, buf)
+        eccodes.codes_release(handle)
+
+        (record,) = await FormatRoundTrip.decode(GribFormat(), buf.getvalue())
+
+        decoded = np.frombuffer(record["values"], dtype=np.float64)
+        assert np.isnan(decoded[:3]).all()
+        assert not np.isnan(decoded[3:]).any()
+        assert record["header"]["Ni"] * record["header"]["Nj"] == decoded.size
+        assert "dataDate" in record["header"]

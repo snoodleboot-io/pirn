@@ -12,6 +12,7 @@ from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
 )
 from pirn.connectors.file_formats.root_format import RootFormat
+from pirn.exceptions.data_loss_error import DataLossError
 from tests.unit.domains.connectors.file_formats._format_round_trip import (
     FormatRoundTrip,
 )
@@ -112,3 +113,61 @@ class TestRootFormatMissingDep(unittest.IsolatedAsyncioTestCase):
         with unittest.mock.patch.dict("sys.modules", {"uproot": None}):
             with self.assertRaisesRegex(ImportError, 'pip install "pirn-core\\[root\\]"'):
                 await RootFormat()._decode_full(b"")
+
+
+class TestRootFormatNoDataLoss(unittest.IsolatedAsyncioTestCase):
+    @staticmethod
+    def _write(populate) -> bytes:
+        import tempfile
+        from pathlib import Path
+
+        import uproot
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "f.root"
+            with uproot.recreate(path) as f:
+                populate(f)
+            return path.read_bytes()
+
+    async def test_variable_length_branch_raises(self) -> None:
+        import awkward as ak
+
+        def populate(f) -> None:
+            f.mktree("t", {"j": "var * float64"})
+            f["t"].extend({"j": ak.Array([[1.0], [2.0, 3.0]])})
+
+        with self.assertRaisesRegex(DataLossError, "branch 'j'"):
+            await FormatRoundTrip.decode(RootFormat(), self._write(populate))
+
+    async def test_non_tree_objects_are_named_and_directories_are_not_trees(self) -> None:
+        import numpy as np
+
+        def populate(f) -> None:
+            f["h"] = np.histogram(np.arange(10))
+            f["d/nested"] = {"y": np.arange(2)}
+
+        (record,) = await FormatRoundTrip.decode(RootFormat(), self._write(populate))
+
+        assert record["tree_name"] == "d/nested"
+        assert record["skipped_objects"] == ["h (TH1D)"]
+
+    async def test_file_with_only_histograms_raises(self) -> None:
+        import numpy as np
+
+        def populate(f) -> None:
+            f["h"] = np.histogram(np.arange(10))
+
+        with self.assertRaisesRegex(DataLossError, "TH1D"):
+            await FormatRoundTrip.decode(RootFormat(), self._write(populate))
+
+    async def test_dtypes_and_shapes_rebuild_the_arrays(self) -> None:
+        import numpy as np
+
+        def populate(f) -> None:
+            f.mktree("t", {"v": ("float32", (2,))})
+            f["t"].extend({"v": np.arange(6, dtype=np.float32).reshape(3, 2)})
+
+        (record,) = await FormatRoundTrip.decode(RootFormat(), self._write(populate))
+
+        rebuilt = np.frombuffer(record["data"]["v"], dtype=record["dtypes"]["v"])
+        assert rebuilt.reshape(record["shapes"]["v"]).tolist() == [[0, 1], [2, 3], [4, 5]]

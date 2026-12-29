@@ -13,6 +13,7 @@ from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
 )
 from pirn.connectors.file_formats.mzml_format import MzmlFormat
+from pirn.exceptions.data_loss_error import DataLossError
 from tests.unit.domains.connectors.file_formats._format_round_trip import (
     FormatRoundTrip,
 )
@@ -192,3 +193,77 @@ class TestMzmlFormatMissingDep(unittest.IsolatedAsyncioTestCase):
         with patch.dict("sys.modules", {"lxml": None, "lxml.etree": None}):
             with self.assertRaisesRegex(ImportError, 'pip install "pirn-core\\[html\\]"'):
                 await MzmlFormat()._encode_full([])
+
+
+def _make_tandem_mzml_bytes(*, spectra: int = 1) -> bytes:
+    """Return an MS2 document with precursor, charge array and TIC chromatogram."""
+    import base64
+
+    import numpy as np
+
+    def array(name: str) -> str:
+        encoded = base64.b64encode(np.array([1.0, 2.0]).tobytes()).decode("ascii")
+        return (
+            '<binaryDataArray><cvParam accession="MS:1000523" name="64-bit float"/>'
+            '<cvParam accession="MS:1000576" name="no compression"/>'
+            f'<cvParam accession="MS:1000786" name="{name}"/>'
+            f"<binary>{encoded}</binary></binaryDataArray>"
+        )
+
+    spectrum = (
+        '<spectrum index="0" id="scan=7" defaultArrayLength="2">'
+        '<cvParam accession="MS:1000511" name="ms level" value="2"/>'
+        '<cvParam accession="MS:1000130" name="positive scan" value=""/>'
+        '<scanList count="1"><scan><cvParam accession="MS:1000016" name="scan start time" '
+        'value="2" unitAccession="UO:0000031" unitName="minute"/></scan></scanList>'
+        '<precursorList count="1"><precursor spectrumRef="scan=1"><selectedIonList count="1">'
+        '<selectedIon><cvParam accession="MS:1000041" name="charge state" value="3"/>'
+        "</selectedIon></selectedIonList></precursor></precursorList>"
+        f'<binaryDataArrayList count="3">{array("m/z array")}{array("intensity array")}'
+        f"{array('charge array')}</binaryDataArrayList></spectrum>"
+    )
+    return (
+        '<?xml version="1.0"?><mzML xmlns="http://psi.hupo.org/ms/mzml"><run>'
+        f'<spectrumList count="{spectra}">{spectrum * spectra}</spectrumList>'
+        '<chromatogramList count="1"><chromatogram index="0" id="TIC" defaultArrayLength="2">'
+        f'<binaryDataArrayList count="2">{array("time array")}{array("intensity array")}'
+        "</binaryDataArrayList></chromatogram></chromatogramList></run></mzML>"
+    ).encode()
+
+
+class TestMzmlFormatNoDataLoss(unittest.IsolatedAsyncioTestCase):
+    async def test_precursor_extra_arrays_and_terms_are_decoded(self) -> None:
+        import numpy as np
+
+        (record,) = await _decode_bytes(MzmlFormat(), _make_tandem_mzml_bytes())
+
+        ion = record["precursors"][0]["selectedIonList"]["selectedIon"][0]
+        assert ion["charge state"] == 3
+        charge = record["extra_arrays"]["charge array"]
+        assert np.frombuffer(charge["data"], dtype=charge["dtype"]).tolist() == [1.0, 2.0]
+        assert "positive scan" in record["params"]
+        assert record["id"] == "scan=7"
+        assert record["skipped_chromatograms"] == ["TIC"]
+
+    async def test_retention_time_in_minutes_is_converted_to_seconds(self) -> None:
+        (record,) = await _decode_bytes(MzmlFormat(), _make_tandem_mzml_bytes())
+        assert record["retention_time"] == 120.0
+
+    async def test_chromatogram_only_file_raises(self) -> None:
+        with self.assertRaisesRegex(DataLossError, "TIC"):
+            await _decode_bytes(MzmlFormat(), _make_tandem_mzml_bytes(spectra=0))
+
+    async def test_encoding_unwritable_terms_raises(self) -> None:
+        records = await _decode_bytes(MzmlFormat(), _make_tandem_mzml_bytes())
+        with self.assertRaisesRegex(DataLossError, "cannot write"):
+            await FormatRoundTrip.encode(MzmlFormat(), records)
+
+    async def test_extra_arrays_and_id_survive_a_round_trip(self) -> None:
+        records = await _decode_bytes(MzmlFormat(), _make_tandem_mzml_bytes())
+        writable = {**records[0], "precursors": [], "params": {}}
+
+        payload = await FormatRoundTrip.encode(MzmlFormat(), [writable])
+        (again,) = await _decode_bytes(MzmlFormat(), payload)
+
+        for key in ("id", "extra_arrays", "mz_array", "retention_time"):
+            assert again[key] == writable[key]

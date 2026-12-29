@@ -12,7 +12,24 @@ Records are emitted as ONE record per spectrum::
         "retention_time":    float,   # seconds
         "mz_array":          bytes,   # raw float64 little-endian bytes
         "intensity_array":   bytes,   # raw float64 little-endian bytes
+        "id":                str,     # native spectrum id
+        "extra_arrays":      dict,    # name -> {"dtype": str, "data": bytes}
+        "precursors":        list,    # precursorList entries
+        "scans":             list,    # scanList entries
+        "params":            dict,    # every other spectrum-level term
+        "skipped_chromatograms": list[str],  # chromatogram ids, not decoded
     }
+
+A term that carries a unit and is not the retention time appears as
+``{"value": ..., "unit": str}``. Chromatograms are not spectra, so their ids are
+listed in ``skipped_chromatograms``; a file with chromatograms and no spectrum
+raises :exc:`~pirn.exceptions.data_loss_error.DataLossError`, as does a retention
+time in an unknown unit. File-level metadata (instrument, sample, software) is
+not part of a spectrum record.
+
+Encoding writes the peak and extra arrays, id, MS level and retention time. A
+record with precursors, further scan terms or params raises
+:exc:`~pirn.exceptions.data_loss_error.DataLossError`.
 
 Install: ``pip install "pirn-core[pyteomics]"``.
 """
@@ -29,6 +46,7 @@ from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
 )
 from pirn.core.optional_dependency import OptionalDependency
+from pirn.exceptions.data_loss_error import DataLossError
 
 if TYPE_CHECKING:
     pass
@@ -47,7 +65,14 @@ class MzmlFormat(BatchFileFormat):
         with pyteomics_mzml.MzML(io.BytesIO(payload)) as reader:
             for spectrum in reader:
                 records.append(self._spectrum_to_record(spectrum))
-        return records
+            # Same reader: constructing another one reloads the PSI-MS vocabulary.
+            reader.reset()
+            skipped = [str(c["id"]) for c in reader.iterfind("chromatogram")]
+        if skipped and not records:
+            raise DataLossError(
+                f"MzmlFormat: file holds only chromatograms, which are not supported: {skipped}"
+            )
+        return [{**record, "skipped_chromatograms": skipped} for record in records]
 
     async def _encode_full(self, records: Iterable[Mapping[str, Any]]) -> bytes:
         lxml_etree = OptionalDependency.require("lxml.etree", extra="html")
@@ -85,11 +110,9 @@ class MzmlFormat(BatchFileFormat):
                 pass
 
         ms_level = int(spectrum.get("ms level", 1))
-        retention_time = 0.0
-        if scan_info:
-            rt_raw = scan_info[0].get("scan start time", 0.0)
-            _rt_unit = scan_info[0].get("scan start time", {})
-            retention_time = float(rt_raw) if rt_raw else 0.0
+        retention_time = (
+            MzmlFormat._seconds(scan_info[0].get("scan start time", 0.0)) if scan_info else 0.0
+        )
 
         mz = spectrum.get("m/z array")
         intensity = spectrum.get("intensity array")
@@ -97,13 +120,79 @@ class MzmlFormat(BatchFileFormat):
         intensity_bytes = (
             np.asarray(intensity, dtype=np.float64).tobytes() if intensity is not None else b""
         )
+
+        extra_arrays: dict[str, dict[str, Any]] = {}
+        params: dict[str, Any] = {}
+        # Held in their own record fields, or bookkeeping derived from them.
+        consumed = (
+            "index",
+            "id",
+            "defaultArrayLength",
+            "count",
+            "ms level",
+            "m/z array",
+            "intensity array",
+            "precursorList",
+            "scanList",
+        )
+        for key, value in spectrum.items():
+            if key in consumed:
+                continue
+            if isinstance(value, np.ndarray):
+                extra_arrays[str(key)] = MzmlFormat._array_entry(str(key), value)
+            else:
+                params[str(key)] = MzmlFormat._plain(value)
+
+        scans = [MzmlFormat._plain(scan) for scan in spectrum.get("scanList", {}).get("scan", [])]
+        if scans and "scan start time" in scans[0]:
+            scans[0]["scan start time"] = retention_time
+        precursors = spectrum.get("precursorList", {}).get("precursor", [])
         return {
             "scan_number": scan_number,
             "ms_level": ms_level,
             "retention_time": retention_time,
             "mz_array": mz_bytes,
             "intensity_array": intensity_bytes,
+            "id": str(spec_id),
+            "extra_arrays": extra_arrays,
+            "precursors": [MzmlFormat._plain(precursor) for precursor in precursors],
+            "scans": scans,
+            "params": params,
         }
+
+    @staticmethod
+    def _seconds(value: Any) -> float:
+        unit = getattr(value, "unit_info", None)
+        if unit in (None, "second"):
+            return float(value)
+        if unit == "minute":
+            return float(value) * 60.0
+        raise DataLossError(f"MzmlFormat: unsupported retention time unit {unit!r}")
+
+    @staticmethod
+    def _array_entry(name: str, array: Any) -> dict[str, Any]:
+        if array.dtype.hasobject:
+            raise DataLossError(f"MzmlFormat: array {name!r} has no byte representation")
+        return {"dtype": array.dtype.str, "data": array.tobytes()}
+
+    @staticmethod
+    def _plain(value: Any) -> Any:
+        """Convert pyteomics' dict/unit subclasses to builtins, keeping units."""
+        # Read through a second name, which isinstance() does not narrow to Unknown.
+        untyped: Any = value
+        if isinstance(value, Mapping):
+            mapping: Mapping[Any, Any] = untyped
+            return {str(k): MzmlFormat._plain(v) for k, v in mapping.items()}
+        if isinstance(value, list):
+            items: list[Any] = untyped
+            return [MzmlFormat._plain(item) for item in items]
+        unit = getattr(value, "unit_info", None)
+        plain: Any = value
+        for builtin in (str, int, float):
+            if isinstance(value, builtin):
+                plain = builtin(value)
+                break
+        return plain if unit is None else {"value": plain, "unit": str(unit)}
 
     @staticmethod
     def _record_to_spectrum_element(
@@ -125,14 +214,31 @@ class MzmlFormat(BatchFileFormat):
             raise TypeError(
                 f"MzmlFormat: 'intensity_array' must be bytes, got {type(intensity_raw).__name__}"
             )
+        scans = record.get("scans", [])
+        if (
+            record.get("precursors")
+            or record.get("params")
+            or len(scans) > 1
+            or any(set(scan) - {"scan start time"} for scan in scans)
+        ):
+            raise DataLossError(
+                f"MzmlFormat: record {index} has precursors, params or scan terms "
+                "that this encoder cannot write"
+            )
         mz_arr = np.frombuffer(mz_raw, dtype=np.float64)
         intensity_arr = np.frombuffer(intensity_raw, dtype=np.float64)
+        arrays: list[tuple[str, Any]] = [
+            ("m/z array", mz_arr),
+            ("intensity array", intensity_arr),
+        ]
+        for array_name, entry in dict(record.get("extra_arrays", {})).items():
+            arrays.append((array_name, np.frombuffer(entry["data"], dtype=entry["dtype"])))
 
         spec_el = etree.SubElement(
             parent,
             "spectrum",
             index=str(index),
-            id=f"scan={scan_number}",
+            id=str(record.get("id") or f"scan={scan_number}"),
             defaultArrayLength=str(len(mz_arr)),
         )
         # cvParam elements for ms level and retention time
@@ -153,30 +259,24 @@ class MzmlFormat(BatchFileFormat):
             value=str(retention_time),
             unitName="second",
         )
-        binary_array_list = etree.SubElement(spec_el, "binaryDataArrayList", count="2")
+        binary_array_list = etree.SubElement(spec_el, "binaryDataArrayList", count=str(len(arrays)))
 
-        for arr, _accession, array_name in (
-            (mz_arr, "MS:1000514", "m/z array"),
-            (intensity_arr, "MS:1000515", "intensity array"),
-        ):
+        type_names = {
+            "f4": "32-bit float",
+            "f8": "64-bit float",
+            "i4": "32-bit integer",
+            "i8": "64-bit integer",
+        }
+        for array_name, array in arrays:
+            type_code = f"{array.dtype.kind}{array.dtype.itemsize}"
+            if type_code not in type_names:
+                raise DataLossError(
+                    f"MzmlFormat: array {array_name!r} has unsupported dtype {array.dtype}"
+                )
             bda = etree.SubElement(binary_array_list, "binaryDataArray")
-            etree.SubElement(
-                bda,
-                "cvParam",
-                accession="MS:1000514",
-                name=array_name,
-            )
-            etree.SubElement(
-                bda,
-                "cvParam",
-                accession="MS:1000576",
-                name="no compression",
-            )
-            etree.SubElement(
-                bda,
-                "cvParam",
-                accession="MS:1000514",
-                name="64-bit float",
-            )
+            etree.SubElement(bda, "cvParam", accession="MS:1000786", name=array_name)
+            etree.SubElement(bda, "cvParam", accession="MS:1000576", name="no compression")
+            etree.SubElement(bda, "cvParam", accession="MS:1000523", name=type_names[type_code])
             binary_el = etree.SubElement(bda, "binary")
-            binary_el.text = base64.b64encode(arr.astype(np.float64).tobytes()).decode("ascii")
+            little_endian = array.astype(array.dtype.newbyteorder("<"))
+            binary_el.text = base64.b64encode(little_endian.tobytes()).decode("ascii")
