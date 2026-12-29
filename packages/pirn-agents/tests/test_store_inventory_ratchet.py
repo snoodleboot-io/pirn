@@ -153,7 +153,9 @@ class TestKeyedStoreRuleIsScopedToKnots(unittest.TestCase):
             / "pirn-core/pirn/backends/in_memory/in_memory_data_store.py"
         )
         node = next(n for n in ast.parse(path.read_text()).body if isinstance(n, ast.ClassDef))
-        assert SourceShapes.keyed_store_attributes(node) == frozenset({"_evicted", "_values"})
+        assert SourceShapes.keyed_store_attributes(node) == frozenset(
+            {"_evicted", "_sizes", "_values"}
+        )
 
     def test_discovery_scans_knots_and_only_knots(self) -> None:
         scanned = AgentsSourceIndex.knots()

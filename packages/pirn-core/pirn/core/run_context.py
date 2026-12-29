@@ -8,9 +8,11 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from pirn.core.content_hasher import ContentHasher
 from pirn.core.knot_lineage import KnotLineage
 from pirn.core.knot_source_record import KnotSourceRecord
 from pirn.core.run_nesting import RunNesting
+from pirn.core.run_outputs import RunOutputs
 from pirn.core.run_result import RunResult
 from pirn.managers.exception_manager import ExceptionManager
 from pirn.managers.status_manager import StatusManager
@@ -85,6 +87,8 @@ class RunContext:
             "cloudpickle_pickle_protocol": str(cloudpickle.DEFAULT_PROTOCOL),
             "platform": sys.platform,
             "vcs_commit": vcs_commit,
+            # Which canonical form produced this run's hashes (PIR-904).
+            "pirn_canonical_version": str(ContentHasher.canonical_version),
         }
 
     @staticmethod
@@ -101,7 +105,7 @@ class RunContext:
     def add_knot_source(self, record: KnotSourceRecord) -> None:
         self.knot_sources.setdefault(record.source_hash, record)
 
-    def finalize(self, outputs: dict[str, Any]) -> RunResult:
+    def finalize(self, outputs: RunOutputs) -> RunResult:
         return RunResult(
             run_id=self.run_id,
             run_path=self.nesting.run_path(self.run_id),

@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS lineage (
     PRIMARY KEY (run_id, knot_id)
 );
 ALTER TABLE lineage ADD COLUMN IF NOT EXISTS value_stored BOOLEAN DEFAULT TRUE;
+ALTER TABLE lineage ADD COLUMN IF NOT EXISTS seq INTEGER;
 CREATE TABLE IF NOT EXISTS lineage_inputs (
     run_id VARCHAR NOT NULL,
     knot_id VARCHAR NOT NULL,
@@ -122,7 +123,11 @@ CREATE TABLE IF NOT EXISTS knot_sources (
         import json
 
         self._ensure_init()
-        run_json, *lineage_json = await RunRecordJson.dumps_off_loop([result, *result.lineage])
+        # The run row holds everything but the lineage, which lives once, in
+        # ``lineage`` with its position as ``seq`` (PIR-904).
+        run_json, *lineage_json = await RunRecordJson.dumps_off_loop(
+            [result.model_copy(update={"lineage": []}), *result.lineage]
+        )
         self._conn.execute(
             """INSERT OR REPLACE INTO runs
                (run_id, succeeded, started_at, finished_at, dispatcher,
@@ -144,13 +149,13 @@ CREATE TABLE IF NOT EXISTS knot_sources (
                 run_json,
             ),
         )
-        for rec, rec_json in zip(result.lineage, lineage_json, strict=True):
+        for position, (rec, rec_json) in enumerate(zip(result.lineage, lineage_json, strict=True)):
             self._conn.execute(
                 """INSERT OR REPLACE INTO lineage
                    (run_id, knot_id, knot_class, knot_config_hash, output_hash,
                     outcome, error_record_id, skip_reason, dispatcher,
-                    started_at, finished_at, value_stored, payload_json)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    started_at, finished_at, value_stored, payload_json, seq)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     rec.run_id,
                     rec.knot_id,
@@ -165,6 +170,7 @@ CREATE TABLE IF NOT EXISTS knot_sources (
                     rec.finished_at,
                     rec.value_stored,
                     rec_json,
+                    position,
                 ),
             )
             for input_name, input_hash in rec.parent_input_hashes.items():
@@ -188,9 +194,24 @@ CREATE TABLE IF NOT EXISTS knot_sources (
         ).fetchall()
         if not rows:
             return None
+        return self._run_from_row(run_id, rows[0][0])
+
+    def _run_from_row(self, run_id: str, payload_json: str) -> RunResult:
+        """Parse a run row and attach its lineage from the ``lineage`` table.
+
+        A run recorded before ``seq`` existed still carries its lineage in its
+        own JSON, and is returned as it was written.
+        """
         from pirn.core.run_result import RunResult
 
-        return RunResult.model_validate_json(rows[0][0])
+        run = RunResult.model_validate_json(payload_json)
+        if run.lineage:
+            return run
+        rows = self._conn.execute(
+            "SELECT payload_json FROM lineage WHERE run_id = ? ORDER BY seq", (run_id,)
+        ).fetchall()
+        lineage = [KnotLineage.model_validate_json(row[0]) for row in rows]
+        return run.model_copy(update={"lineage": lineage}) if lineage else run
 
     async def query_lineage_by_output_hash(self, output_hash: str) -> list[KnotLineage]:
         """Return all lineage records whose output matched ``output_hash``.
@@ -291,12 +312,10 @@ CREATE TABLE IF NOT EXISTS knot_sources (
             List of ``RunResult`` objects, possibly empty.
         """
         self._ensure_init()
-        from pirn.core.run_result import RunResult
-
         rows = self._conn.execute(
-            "SELECT payload_json FROM runs WHERE actor = ?", (actor,)
+            "SELECT run_id, payload_json FROM runs WHERE actor = ?", (actor,)
         ).fetchall()
-        return [RunResult.model_validate_json(row[0]) for row in rows]
+        return [self._run_from_row(row[0], row[1]) for row in rows]
 
     async def children_of(self, run_id: str) -> list[RunResult]:
         """Return all runs whose ``parent_run_id`` matches ``run_id``.
@@ -308,12 +327,10 @@ CREATE TABLE IF NOT EXISTS knot_sources (
             List of ``RunResult`` objects for all child runs, possibly empty.
         """
         self._ensure_init()
-        from pirn.core.run_result import RunResult
-
         rows = self._conn.execute(
-            "SELECT payload_json FROM runs WHERE parent_run_id = ?", (run_id,)
+            "SELECT run_id, payload_json FROM runs WHERE parent_run_id = ?", (run_id,)
         ).fetchall()
-        return [RunResult.model_validate_json(row[0]) for row in rows]
+        return [self._run_from_row(row[0], row[1]) for row in rows]
 
     async def run_count(self) -> int:
         """Total number of recorded runs."""

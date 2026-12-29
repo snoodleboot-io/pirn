@@ -123,10 +123,9 @@ class RunState(PirnOpaqueValue):
 
         The typed value is read from ``data_store`` under the hash the turn's
         lineage row for that knot records — never from ``turn.outputs``. A turn
-        read back from a ``RunHistory`` carries ``outputs`` only as an audit
-        view (:class:`~pirn.backends.base.run_record_json.RunRecordJson`), in
-        which a ``SessionMessage`` is a plain dict; trusting it silently
-        dropped every message after a persistent round trip (PIR-878).
+        read back from a ``RunHistory`` carries ``outputs`` only as output
+        hashes (PIR-904; before that, an audit view in which a
+        ``SessionMessage`` was a plain dict, PIR-878).
 
         A turn with no successful row for one of these knots — or whose value
         is the wrong type — contributes nothing for it; the projection never

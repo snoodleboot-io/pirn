@@ -8,6 +8,7 @@ from typing import Any, ClassVar
 from pirn.backends.base.data_store import DataStore
 from pirn.backends.base.value_codec import ValueCodec
 from pirn.backends.base.value_retention import ValueRetention
+from pirn.core.value_sizer import ValueSizer
 from pirn.exceptions.value_evicted_error import ValueEvictedError
 
 
@@ -18,7 +19,8 @@ class InMemoryDataStore(DataStore):
     immediate and irreversible.
 
     Being ephemeral, it keeps a **bounded** working set: past ``max_values``
-    the least recently used value is evicted.  The bound is declared via
+    values, or past ``max_total_bytes`` of estimated in-memory size, the least
+    recently used value is evicted.  The bound is declared via
     :attr:`retention` rather than inferred from the class, so a caller that
     would otherwise grow the value plane without limit can write to it safely.
     ``LoopSubTapestry`` is the case that needs this — an open-ended
@@ -26,8 +28,18 @@ class InMemoryDataStore(DataStore):
     PIR-837 those land in the outer tapestry's store rather than in a
     throwaway one.  See PIR-839.
 
-    The default ceiling is high enough that ordinary pipelines never reach it;
-    it is a guard against unbounded growth, not a working-set limit.
+    **Two ceilings, both enforced (PIR-904).**  The byte budget
+    (``max_total_bytes``, default :attr:`default_max_total_bytes` = 256 MiB) is
+    the one that bounds memory: a count alone let a default ``Tapestry()`` keep
+    10 000 values of any size, ~10 GB for 1 MiB outputs.  The count ceiling stays
+    because the budget is an *estimate*
+    (:class:`~pirn.core.value_sizer.ValueSizer`, read off ``nbytes``, frame
+    memory usage, string length, or a bounded walk of a container) and cannot
+    see per-entry overhead: a flood of tiny values would otherwise grow the
+    index and the eviction tombstones without bound.  A single value larger
+    than the whole budget is still stored — evicting everything else to make
+    room — and is itself evicted by the next write: refusing it would turn a
+    memory budget into a correctness failure for the run that produced it.
 
     Eviction is **least-recently-used, not oldest-first**, which is where this
     differs from ``InMemoryHistory``.  Runs are a log — the oldest is the one
@@ -44,11 +56,17 @@ class InMemoryDataStore(DataStore):
 
     #: Default retained-value ceiling.  Sized so normal use never evicts.
     default_max_values: ClassVar[int] = 10_000
+    #: Default byte budget of the retained working set (estimated in-memory size).
+    default_max_total_bytes: ClassVar[int] = 256 * 1024 * 1024
 
     _log: ClassVar[logging.Logger] = logging.getLogger(__name__)
 
     def __init__(
-        self, *, max_values: int | None = None, max_value_bytes: int | None = None
+        self,
+        *,
+        max_values: int | None = None,
+        max_value_bytes: int | None = None,
+        max_total_bytes: int | None = None,
     ) -> None:
         """Initialise the store.
 
@@ -56,26 +74,45 @@ class InMemoryDataStore(DataStore):
             max_values: Retained-value ceiling.  Defaults to
                 :attr:`default_max_values`.  Pass an explicit value to tighten
                 it for a long-running session.
-            max_value_bytes: Largest value, by its serialized size, the store
-                keeps; a larger one is declined and recomputed on replay
-                instead (PIR-885).  ``None`` (the default) for no limit.  This
-                store holds live objects and does not otherwise serialize, so
-                with a limit set every ``put`` encodes the value once, the way a
-                durable store would, purely to measure it.
+            max_value_bytes: Largest value the store keeps; a larger one is
+                declined and recomputed on replay instead (PIR-885).  ``None``
+                (the default) for no limit.  A value that knows its size (an
+                array's ``nbytes``, a frame's memory usage, ``bytes``/``str``
+                length, a builtin container of those) is measured by it; only
+                an opaque object is encoded, the way a durable store would,
+                purely to measure it.
+            max_total_bytes: Byte budget of the whole working set, by estimated
+                in-memory size; least recently used values are evicted past it.
+                Defaults to :attr:`default_max_total_bytes` (256 MiB).
 
         Raises:
-            ValueError: If ``max_values`` or ``max_value_bytes`` is not positive.
+            ValueError: If ``max_values``, ``max_value_bytes`` or
+                ``max_total_bytes`` is not positive.
         """
         if max_values is not None and max_values <= 0:
             raise ValueError(f"InMemoryDataStore: max_values must be positive, got {max_values!r}")
+        if max_total_bytes is not None and max_total_bytes <= 0:
+            raise ValueError(
+                f"InMemoryDataStore: max_total_bytes must be positive, got {max_total_bytes!r}"
+            )
+        self._max_total_bytes: int = (
+            InMemoryDataStore.default_max_total_bytes
+            if max_total_bytes is None
+            else max_total_bytes
+        )
         self._max_values: int = (
             InMemoryDataStore.default_max_values if max_values is None else max_values
         )
         self._retention = ValueRetention(
-            max_values=self._max_values, max_value_bytes=max_value_bytes
+            max_values=self._max_values,
+            max_value_bytes=max_value_bytes,
+            max_total_bytes=self._max_total_bytes,
         )
         self._codec: ValueCodec | None = ValueCodec() if max_value_bytes is not None else None
         self._values: OrderedDict[str, Any] = OrderedDict()
+        # Estimated size of each held value, and their running total.
+        self._sizes: dict[str, int] = {}
+        self._total_bytes = 0
         # Hashes this store evicted, so a later read can say *why* the value
         # is gone instead of leaving the caller to guess between an eviction,
         # a typo and the wrong store.  Bounded by the same ceiling: a
@@ -96,8 +133,8 @@ class InMemoryDataStore(DataStore):
     async def put(self, content_hash: str, value: Any) -> bool:
         """Store a value under its content hash.
 
-        Evicts the least recently used value once the retained count exceeds
-        ``max_values``.
+        Evicts least recently used values once the retained count exceeds
+        ``max_values`` or their estimated size exceeds ``max_total_bytes``.
 
         Args:
             content_hash: Content-addressable key for the value.
@@ -107,9 +144,12 @@ class InMemoryDataStore(DataStore):
             ``True`` if stored; ``False`` if the value's serialized size
             exceeds ``max_value_bytes``.
         """
-        if self._is_oversize(value):
+        size = ValueSizer.estimate(value)
+        if self._is_oversize(value, size):
             return False
         with self._lock:
+            self._total_bytes += size - self._sizes.get(content_hash, 0)
+            self._sizes[content_hash] = size
             self._values[content_hash] = value
             self._values.move_to_end(content_hash)
             # Re-writing a hash makes it present again, so its tombstone is
@@ -119,16 +159,20 @@ class InMemoryDataStore(DataStore):
             self._evict_to_bound()
         return True
 
-    def _is_oversize(self, value: Any) -> bool:
-        """True if a size limit is set and *value* serializes past it.
+    def _is_oversize(self, value: Any, estimate: int) -> bool:
+        """True if a size limit is set and *value* is larger than it.
 
-        A value the codec cannot serialize at all (a lock, an open handle) is
-        kept: this store holds live objects, so being unserializable is no
-        reason to refuse one, and its size is unknowable anyway.
+        A value that knows its own size is measured by *estimate*; only an
+        opaque object is encoded to measure it.  A value the codec cannot
+        serialize at all (a lock, an open handle) is kept: this store holds
+        live objects, so being unserializable is no reason to refuse one, and
+        its size is unknowable anyway.
         """
         limit = self._retention.max_value_bytes
         if limit is None or self._codec is None:
             return False
+        if ValueSizer.is_measurable(value):
+            return estimate > limit
         try:
             size = len(self._codec.encode(value))
         except Exception as unmeasurable:
@@ -153,17 +197,26 @@ class InMemoryDataStore(DataStore):
 
         Raises:
             ValueEvictedError: If a value was stored under ``content_hash``
-                and this store dropped it to stay within ``max_values``.  It
-                is a ``KeyError`` subclass.
+                and this store dropped it to stay within ``max_values`` or
+                ``max_total_bytes``.  It is a ``KeyError`` subclass.
             KeyError: If no value was ever stored under ``content_hash``, or
                 it was explicitly scrubbed.
+        """
+        return self.get_blocking(content_hash)
+
+    def get_blocking(self, content_hash: str) -> Any:
+        """:meth:`get` without an event loop: a dictionary lookup, refreshing recency.
+
+        Raises:
+            ValueEvictedError: As :meth:`get`.
+            KeyError: As :meth:`get`.
         """
         with self._lock:
             if content_hash not in self._values:
                 if content_hash in self._evicted:
                     raise ValueEvictedError(
                         content_hash=content_hash,
-                        max_values=self._max_values,
+                        ceiling=(f"{self._max_values} values / {self._max_total_bytes} bytes"),
                         store_name=type(self).__name__,
                     )
                 raise KeyError(content_hash)
@@ -200,15 +253,22 @@ class InMemoryDataStore(DataStore):
         """
         with self._lock:
             self._values.pop(content_hash, None)
+            self._total_bytes -= self._sizes.pop(content_hash, 0)
             self._evicted.pop(content_hash, None)
 
     def _evict_to_bound(self) -> None:
-        """Drop least-recently-used values until within ``max_values``.
+        """Drop least-recently-used values until within both ceilings.
+
+        The value just written is the most recent, so it is the last to go:
+        it survives even when it alone exceeds the byte budget.
 
         Caller must hold ``self._lock``.
         """
-        while len(self._values) > self._max_values:
+        while len(self._values) > self._max_values or (
+            self._total_bytes > self._max_total_bytes and len(self._values) > 1
+        ):
             evicted_hash, _ = self._values.popitem(last=False)
+            self._total_bytes -= self._sizes.pop(evicted_hash, 0)
             self._evicted[evicted_hash] = None
             while len(self._evicted) > self._max_values:
                 self._evicted.popitem(last=False)

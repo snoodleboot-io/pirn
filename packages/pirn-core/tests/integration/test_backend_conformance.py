@@ -158,7 +158,9 @@ async def test_history_record_and_fetch_run(history):
     fetched = await history.get_run(result.run_id)
     assert fetched is not None
     assert fetched.run_id == result.run_id
-    assert fetched.outputs == result.outputs
+    # A history keeps output hashes (PIR-904); values come through a store.
+    assert fetched.outputs.output_hashes == result.outputs.output_hashes
+    assert [row.knot_id for row in fetched.lineage] == [row.knot_id for row in result.lineage]
 
 
 async def test_history_returns_none_for_unknown_run(history):
@@ -245,7 +247,7 @@ async def test_history_query_by_input_hash_finds_consumers(history):
     assert "d" in consumer_ids
 
 
-async def test_history_records_non_json_outputs_as_an_audit_view(
+async def test_history_records_non_json_outputs_as_hashes(
     history, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """PIR-878: an opaque ``Payload`` and non-UTF-8 bytes record on every

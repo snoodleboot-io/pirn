@@ -170,7 +170,7 @@ class _LosingDataStore(InMemoryDataStore):
 
     async def get(self, content_hash: str) -> object:
         raise ValueEvictedError(
-            content_hash=content_hash, max_values=1, store_name="_LosingDataStore"
+            content_hash=content_hash, ceiling="1 values", store_name="_LosingDataStore"
         )
 
 
@@ -222,7 +222,9 @@ class TestWriteIsADirectAppend:
         run = await store.history.get_run(row.run_id)
         assert run is not None
         assert run.terminals_requested == ["ns:k1"]
-        assert run.outputs == {"ns:k1": {"v": 1}}
+        # History keeps the output hash; the value reads through the store.
+        assert run.outputs.output_hashes == {"ns:k1": row.output_hash}
+        assert run.reading_values_from(store.data_store).outputs == {"ns:k1": {"v": 1}}
 
     async def test_a_write_does_not_build_a_tapestry(
         self, store: KeyedLineageStore, monkeypatch: pytest.MonkeyPatch

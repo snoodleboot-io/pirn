@@ -69,7 +69,7 @@ class PostgresHistory(RunHistory):
             pirn_version TEXT NOT NULL
         );
     """
-    _schema_version = 5
+    _schema_version = 6
 
     def __init__(self, *, pool: Any = None, dsn: str | None = None) -> None:
         """Initialise the history store.
@@ -123,6 +123,8 @@ class PostgresHistory(RunHistory):
                 await self.__migrate_v4(conn)
             elif v + 1 == 5:
                 await self.__migrate_v5(conn)
+            elif v + 1 == 6:
+                await self.__migrate_v6(conn)
         await conn.execute(
             """INSERT INTO pirn_schema_version (component, version)
                VALUES ($1, $2)
@@ -165,6 +167,15 @@ class PostgresHistory(RunHistory):
             "ALTER TABLE lineage ADD COLUMN IF NOT EXISTS value_stored BOOLEAN NOT NULL DEFAULT TRUE"
         )
 
+    @staticmethod
+    async def __migrate_v6(conn: Any) -> None:
+        """Add the lineage ``seq`` column: the row's position in its run (PIR-904).
+
+        A run's JSON no longer carries a second copy of its lineage; it is
+        read from ``lineage`` in ``seq`` order.  Older runs keep theirs inline.
+        """
+        await conn.execute("ALTER TABLE lineage ADD COLUMN IF NOT EXISTS seq INTEGER")
+
     async def record_run(self, result: RunResult) -> None:
         """Persist a run result and all associated lineage records.
 
@@ -177,7 +188,11 @@ class PostgresHistory(RunHistory):
         import json
 
         await self._ensure_init()
-        run_json, *lineage_json = await RunRecordJson.dumps_off_loop([result, *result.lineage])
+        # The run row holds everything but the lineage, which lives once, in
+        # ``lineage`` with its position as ``seq`` (PIR-904).
+        run_json, *lineage_json = await RunRecordJson.dumps_off_loop(
+            [result.model_copy(update={"lineage": []}), *result.lineage]
+        )
         pool = await self._pool.get()
         async with pool.acquire() as conn:
             async with conn.transaction():
@@ -217,9 +232,10 @@ class PostgresHistory(RunHistory):
                         """INSERT INTO lineage
                            (run_id, knot_id, knot_class, knot_config_hash, output_hash,
                             outcome, error_record_id, skip_reason, dispatcher,
-                            started_at, finished_at, value_stored, payload_json)
-                           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb)
+                            started_at, finished_at, value_stored, payload_json, seq)
+                           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14)
                            ON CONFLICT (run_id, knot_id) DO UPDATE SET
+                             seq = EXCLUDED.seq,
                              output_hash = EXCLUDED.output_hash,
                              value_stored = EXCLUDED.value_stored,
                              outcome = EXCLUDED.outcome,
@@ -241,8 +257,11 @@ class PostgresHistory(RunHistory):
                                 rec.finished_at,
                                 rec.value_stored,
                                 rec_json,
+                                position,
                             )
-                            for rec, rec_json in zip(result.lineage, lineage_json, strict=True)
+                            for position, (rec, rec_json) in enumerate(
+                                zip(result.lineage, lineage_json, strict=True)
+                            )
                         ],
                     )
                     input_rows = [
@@ -273,9 +292,38 @@ class PostgresHistory(RunHistory):
             row = await conn.fetchrow("SELECT payload_json FROM runs WHERE run_id = $1", run_id)
         if row is None:
             return None
+        return (await self._runs_from_rows([(run_id, row["payload_json"])]))[0]
+
+    async def _runs_from_rows(self, rows: list[tuple[str, str]]) -> list[RunResult]:
+        """Parse run rows and attach each one's lineage from the ``lineage`` table.
+
+        A run recorded before ``seq`` existed still carries its lineage in its
+        own JSON, and is returned as it was written.
+        """
         from pirn.core.run_result import RunResult
 
-        return RunResult.model_validate_json(row["payload_json"])
+        runs = [RunResult.model_validate_json(payload) for _, payload in rows]
+        missing = [run.run_id for run in runs if not run.lineage]
+        if not missing:
+            return runs
+        pool = await self._pool.get()
+        async with pool.acquire() as conn:
+            lineage_rows = await conn.fetch(
+                "SELECT run_id, payload_json FROM lineage WHERE run_id = ANY($1::text[]) "
+                "ORDER BY run_id, seq",
+                missing,
+            )
+        by_run: dict[str, list[KnotLineage]] = {}
+        for lineage_row in lineage_rows:
+            by_run.setdefault(lineage_row["run_id"], []).append(
+                KnotLineage.model_validate_json(lineage_row["payload_json"])
+            )
+        return [
+            run.model_copy(update={"lineage": by_run[run.run_id]})
+            if not run.lineage and run.run_id in by_run
+            else run
+            for run in runs
+        ]
 
     async def query_lineage_by_output_hash(self, output_hash: str) -> list[KnotLineage]:
         """Return all lineage records whose output matched ``output_hash``.
@@ -366,10 +414,8 @@ class PostgresHistory(RunHistory):
         await self._ensure_init()
         pool = await self._pool.get()
         async with pool.acquire() as conn:
-            rows = await conn.fetch("SELECT payload_json FROM runs WHERE actor = $1", actor)
-        from pirn.core.run_result import RunResult
-
-        return [RunResult.model_validate_json(r["payload_json"]) for r in rows]
+            rows = await conn.fetch("SELECT run_id, payload_json FROM runs WHERE actor = $1", actor)
+        return await self._runs_from_rows([(r["run_id"], r["payload_json"]) for r in rows])
 
     async def children_of(self, run_id: str) -> list[RunResult]:
         """Return all runs whose ``parent_run_id`` matches ``run_id``.
@@ -384,11 +430,9 @@ class PostgresHistory(RunHistory):
         pool = await self._pool.get()
         async with pool.acquire() as conn:
             rows = await conn.fetch(
-                "SELECT payload_json FROM runs WHERE parent_run_id = $1", run_id
+                "SELECT run_id, payload_json FROM runs WHERE parent_run_id = $1", run_id
             )
-        from pirn.core.run_result import RunResult
-
-        return [RunResult.model_validate_json(r["payload_json"]) for r in rows]
+        return await self._runs_from_rows([(r["run_id"], r["payload_json"]) for r in rows])
 
     async def record_knot_source(self, record: KnotSourceRecord) -> None:
         """Persist a knot source snapshot; no-op if the hash already exists.

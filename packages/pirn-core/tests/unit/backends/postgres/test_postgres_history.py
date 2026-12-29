@@ -70,6 +70,7 @@ class _FakePool:
         self._runs: dict[str, str] = {}  # run_id -> payload_json
         self._runs_parent: dict[str, str | None] = {}  # run_id -> parent_run_id
         self._lineage: dict[tuple[str, str], str] = {}  # (run_id, knot_id) -> payload_json
+        self._lineage_seq: dict[tuple[str, str], int] = {}  # (run_id, knot_id) -> seq
         self._lineage_inputs: list[tuple[str, str, str, str]] = []
         self._schema_version: dict[str, int] = {}
 
@@ -101,8 +102,10 @@ class _FakeConn:
         if "INSERT INTO lineage" in sql:
             for row in rows:
                 run_id, knot_id = row[0], row[1]
-                payload_json = row[-1]
+                # ... payload_json, seq (PIR-904).
+                payload_json, seq = row[-2], row[-1]
                 self._pool._lineage[(run_id, knot_id)] = payload_json
+                self._pool._lineage_seq[(run_id, knot_id)] = seq
         elif "INSERT INTO lineage_inputs" in sql:
             for row in rows:
                 self._pool._lineage_inputs.append(tuple(row))
@@ -134,6 +137,13 @@ class _FakeConn:
         return None
 
     async def fetch(self, sql: str, *args: Any) -> list:
+        if "FROM lineage WHERE run_id = ANY" in sql:
+            wanted = set(args[0])
+            keys = sorted(
+                (key for key in self._pool._lineage if key[0] in wanted),
+                key=lambda key: (key[0], self._pool._lineage_seq[key]),
+            )
+            return [{"run_id": key[0], "payload_json": self._pool._lineage[key]} for key in keys]
         if "FROM lineage WHERE output_hash" in sql:
             output_hash = args[0]
             return [
@@ -149,11 +159,11 @@ class _FakeConn:
         if "FROM runs WHERE actor" in sql:
             actor = args[0]
             # We don't track actor separately in fake — return all
-            return [{"payload_json": v} for v in self._pool._runs.values()]
+            return [{"run_id": k, "payload_json": v} for k, v in self._pool._runs.items()]
         if "FROM runs WHERE parent_run_id" in sql:
             parent_run_id = args[0]
             return [
-                {"payload_json": self._pool._runs[run_id]}
+                {"run_id": run_id, "payload_json": self._pool._runs[run_id]}
                 for run_id, p in self._pool._runs_parent.items()
                 if p == parent_run_id
             ]

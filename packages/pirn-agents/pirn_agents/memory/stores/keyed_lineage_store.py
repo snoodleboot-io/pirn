@@ -56,6 +56,7 @@ from pirn.core.knot_lineage import KnotLineage
 from pirn.core.parameter import Parameter
 from pirn.core.pirn_opaque_value import PirnOpaqueValue
 from pirn.core.run_nesting import RunNesting
+from pirn.core.run_outputs import RunOutputs
 from pirn.core.run_result import RunResult
 from pirn.tapestry import Tapestry
 
@@ -208,7 +209,13 @@ class KeyedLineageStore(PirnOpaqueValue):
                 run_id=run_id,
                 run_path=run_path,
                 terminals_requested=[identity],
-                outputs={identity: value},
+                # As the engine reports it (PIR-904): the hash, and the value
+                # read through the store it was put in.
+                outputs=RunOutputs(
+                    hashes={identity: output_hash},
+                    held={} if stored else {identity: value},
+                    store=self._data_store,
+                ),
                 lineage=[row],
                 started_at=started,
                 finished_at=finished,

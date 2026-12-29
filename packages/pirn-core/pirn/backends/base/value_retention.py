@@ -44,6 +44,8 @@ class ValueRetention(BaseModel):
             until it is explicitly scrubbed.
         max_value_bytes: Largest serialised value, in bytes, the backend
             writes.  ``None`` (the default) accepts any size.
+        max_total_bytes: Byte budget of everything the backend retains, least
+            recently used evicted first past it.  ``None`` for no budget.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -59,7 +61,13 @@ class ValueRetention(BaseModel):
         description="Largest serialised value the backend writes; None for no size limit.",
     )
 
+    max_total_bytes: int | None = Field(
+        default=None,
+        gt=0,
+        description="Byte budget of the retained values; None for no budget.",
+    )
+
     @property
     def is_bounded(self) -> bool:
         """True if the backend evicts values to stay within a ceiling."""
-        return self.max_values is not None
+        return self.max_values is not None or self.max_total_bytes is not None

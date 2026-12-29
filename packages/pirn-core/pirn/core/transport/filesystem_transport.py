@@ -32,6 +32,14 @@ Disk-space guard
 If *min_free_gb* is set, :meth:`begin_run` raises ``TransportError``
 immediately if the available space on the *base_dir* volume falls below
 the threshold. Fail fast rather than fail mid-run.
+
+Off the event loop
+------------------
+Serialising, hashing and file IO of a value run in a worker thread
+(``asyncio.to_thread``), as do run-directory removal and the disk-space
+check: a 32 MiB array costs ~100 ms of that work, and on the loop it stalled
+every other knot of the run — and of any concurrent run — for as long
+(PIR-904).
 """
 
 from __future__ import annotations
@@ -107,7 +115,7 @@ class FilesystemTransport(DataTransport):
     async def begin_run(self, run_id: str) -> None:
         self._base_dir.mkdir(parents=True, exist_ok=True)
         if self._min_free_gb is not None:
-            self._check_disk_space()
+            await asyncio.to_thread(self._check_disk_space)
         if self._sweep_on_startup and not self._startup_swept:
             self._startup_swept = True
             await asyncio.get_event_loop().run_in_executor(None, self.sweep_abandoned)
@@ -159,6 +167,10 @@ class FilesystemTransport(DataTransport):
             raise
 
     async def write(self, run_id: str, knot_id: str, value: Any) -> TransportHandle:
+        return await asyncio.to_thread(self._write_blocking, run_id, knot_id, value)
+
+    def _write_blocking(self, run_id: str, knot_id: str, value: Any) -> TransportHandle:
+        """Serialise, hash and write *value*; runs on a worker thread."""
         run_dir = self._run_dir(run_id)
         serialiser = self._registry.get(value)
         try:
@@ -188,6 +200,10 @@ class FilesystemTransport(DataTransport):
         )
 
     async def read(self, handle: TransportHandle) -> Any:
+        return await asyncio.to_thread(self._read_blocking, handle)
+
+    def _read_blocking(self, handle: TransportHandle) -> Any:
+        """Read and deserialise the value behind *handle*; runs on a worker thread."""
         file_path = Path(handle.key)
         if not file_path.exists():
             raise TransportError(
@@ -212,7 +228,11 @@ class FilesystemTransport(DataTransport):
 
     async def end_run(self, run_id: str, *, success: bool) -> None:
         self._release_lock(run_id)
-        run_dir = self._run_dir(run_id)
+        await asyncio.to_thread(self._remove_run_dir, self._run_dir(run_id))
+
+    @staticmethod
+    def _remove_run_dir(run_dir: Path) -> None:
+        """Delete a finished run's directory; runs on a worker thread."""
         if run_dir.exists():
             try:
                 shutil.rmtree(run_dir)

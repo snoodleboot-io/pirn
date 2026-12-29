@@ -102,13 +102,13 @@ class TestConversationPayloadThroughSQLite:
             RunRequest(parameters={"x": 1}), replay=session
         )
 
-        # Assert — history holds the audit view; replay serves the typed value.
+        # Assert — history holds the output hash (PIR-904); the typed value
+        # comes from the store, and replay serves it too.
         assert back is not None
-        audit = back.outputs["conversation"]
-        assert audit["__pirn_audit__"] == (
-            "pirn_agents.types.messaging.conversation_payload.ConversationPayload"
-        )
-        assert audit["view"]["session_id"] == "conversation"
+        assert back.outputs.output_hashes == live.outputs.output_hashes
+        stored = back.reading_values_from(data_store).outputs["conversation"]
+        assert isinstance(stored, ConversationPayload)
+        assert stored.metadata.session_id == "conversation"
         assert replayed.succeeded, replayed.exceptions
         value = replayed.outputs["conversation"]
         assert isinstance(value, ConversationPayload)

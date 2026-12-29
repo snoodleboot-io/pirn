@@ -134,12 +134,17 @@ def _ordinary() -> _Ordinary:
     )
 
 
-def _run(outputs: dict[str, Any], *, extra: dict[str, Any] | None = None) -> RunResult:
+def _run(values: dict[str, Any], *, extra: dict[str, Any] | None = None) -> RunResult:
+    """A run whose open field ``lineage[0].extra`` holds ``values``.
+
+    ``RunResult.outputs`` is written as output hashes only (PIR-904), so the
+    open-field rules are exercised through ``KnotLineage.extra``.
+    """
     now = datetime(2026, 12, 10, 9, 30, tzinfo=UTC)
     return RunResult(
         run_id="r1",
         terminals_requested=["k"],
-        outputs=outputs,
+        outputs={},
         lineage=[
             KnotLineage(
                 run_id="r1",
@@ -151,7 +156,7 @@ def _run(outputs: dict[str, Any], *, extra: dict[str, Any] | None = None) -> Run
                 dispatcher="LocalDispatcher",
                 started_at=now,
                 finished_at=now,
-                extra=extra or {},
+                extra={**values, **(extra or {})},
             )
         ],
         started_at=now,
@@ -161,7 +166,22 @@ def _run(outputs: dict[str, Any], *, extra: dict[str, Any] | None = None) -> Run
 
 
 def _outputs_of(text: str) -> dict[str, Any]:
-    return RunResult.model_validate_json(text).outputs
+    return RunResult.model_validate_json(text).lineage[0].extra
+
+
+def test_outputs_are_written_as_their_hashes_never_their_values() -> None:
+    from pirn.core.run_outputs import RunOutputs
+
+    run = _run({}).model_copy(
+        update={
+            "outputs": RunOutputs(hashes={"k": "sha256:abc"}, held={"k": CredentialRef(_SECRET)})
+        }
+    )
+    text = RunRecordJson.dumps(run)
+    assert _SECRET not in text
+    back = RunResult.model_validate_json(text)
+    assert back.outputs.output_hashes == {"k": "sha256:abc"}
+    assert not back.outputs.is_held("k")
 
 
 class TestOrdinaryValuesArePydantics:
@@ -344,12 +364,13 @@ class TestNeverRaisesAndAlwaysReadsBack:
         run = _run({"m": _ExplodingSerializer(value=1), "model": _ordinary()})
         back = RunResult.model_validate_json(RunRecordJson.dumps(run))
         assert back.lineage[0].output_hash == "h"
-        assert back.outputs["m"] == {"value": 1}
+        written = back.lineage[0].extra
+        assert written["m"] == {"value": 1}
         # The walk still honours exclude, aliases and computed fields.
-        assert "hidden" not in back.outputs["model"]
-        assert back.outputs["model"]["displayName"] == "ann"
-        assert back.outputs["model"]["shout"] == "ANN"
-        assert back.outputs["model"]["wait"] == "PT5S"
+        assert "hidden" not in written["model"]
+        assert written["model"]["displayName"] == "ann"
+        assert written["model"]["shout"] == "ANN"
+        assert written["model"]["wait"] == "PT5S"
 
     def test_an_audit_view_that_raises_is_described_instead(self) -> None:
         written = _outputs_of(RunRecordJson.dumps(_run({"b": _BrokenAudit()})))

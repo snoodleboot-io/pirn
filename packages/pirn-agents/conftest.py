@@ -17,10 +17,10 @@ os.environ.setdefault("PIRN_ALLOW_UNSIGNED", "1")
 def _round_trip_in_memory_history(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make every ``InMemoryHistory`` behave like a persistent backend (PIR-878).
 
-    A persistent ``RunHistory`` reads ``RunResult.outputs`` back as an audit
-    view, never the live typed values; the in-memory default hands back the
-    live object, so code tested only against it can silently depend on typed
-    ``outputs``. Turning ``round_trip`` on for every store a test builds —
+    A persistent ``RunHistory`` reads ``RunResult.outputs`` back as output
+    hashes with no data store attached (PIR-904); the in-memory default keeps
+    reading values through the run's store, so code tested only against it can
+    silently depend on typed ``outputs`` from history. Turning ``round_trip`` on for every store a test builds —
     including ``Tapestry()``'s default — makes such a dependency fail here.
     Typed values come from ``DataStore.get(lineage.output_hash)``.
     """
