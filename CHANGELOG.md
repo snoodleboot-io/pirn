@@ -11,6 +11,27 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+#### Five file-format readers raise instead of dropping data (PIR-872)
+- **New `pirn.exceptions.data_loss_error.DataLossError`** (a `PirnError` and a `ValueError`) is raised for content a record cannot represent.
+- Objects outside a reader's record shape are not data loss, so instead of raising, they are named in `skipped_*` fields. Examples: histograms, chromatograms, DLIS static metadata, and the GTS bulletin headers and BUFR messages wrapped around GRIB.
+- **Breaking:** files that used to load partially now raise. Each record gains new fields.
+  - **GRIB:** truncated, corrupt or stepped-over messages raise, and so does a payload containing no GRIB message.
+    - Wrapper bytes (GTS bulletins, BUFR) are listed in `skipped_bytes`.
+    - Every field of a multi-field message is read (only the first was).
+    - Missing points are NaN instead of 9999.
+    - A `header` field carries the grid, time and MARS keys.
+  - **ROOT:** jagged and string branches raise instead of emitting raw object pointers as data, and so does a file with no tree. Directories no longer appear as trees. Records carry `dtypes`, `shapes` and `skipped_objects`.
+  - **NIfTI:**
+    - `data` keeps the stored dtype instead of always `float64` (int64 values above 2^53 were rounded); read it using `dtype`.
+    - Header extensions are kept in `extensions` and written back on encode.
+    - Encoding more than one record raises.
+    - Files with extensions need `nibabel>=5.3`, which is now pirn-health's floor. Older nibabel raises `BackendCapabilityError` naming the version.
+  - **mzML:**
+    - `retention_time` is really in seconds; minutes were returned as seconds.
+    - Records carry `id`, `extra_arrays`, `precursors`, `scans`, `params` and `skipped_chromatograms`.
+    - Chromatogram-only files raise.
+    - A record with precursors or params can no longer be re-encoded, because those cannot be written.
+  - **DLIS:** encrypted segments, major or critical parse problems, object arrays and files with no frames raise. Records carry `logical_file`, `dtype`, `shape`, `units` and `skipped_objects`.
 #### Runs release values their consumers no longer need; history keeps hashes, lineage stays complete (PIR-904)
 Every knot's lineage row still records its input hashes, output hash and config and source identity. What changes is where values live. They live in the run's content-addressed `DataStore`, which is configurable: in memory, local disk, Valkey, S3, GCS or Azure. They are not held in the run or copied into history.
 
@@ -168,6 +189,8 @@ ADR agents-speaks-core WS6b, enforced by `tests/types/test_types_are_payload_or_
 
 ### Fixed
 
+#### `DlisFormat` decodes
+It called `dlisio.dlis(...)`, which is a module, so every decode raised `TypeError`. It now uses `dlis.load`.
 #### Deep or cyclic values no longer abort a run; hashing streams
 - A knot returning a value nested deeper than the recursion limit aborted the run with `RecursionError`. `ContentHasher` now walks containers iteratively, so the run succeeds.
 - A cyclic value is reported as unhashable instead of crashing.
