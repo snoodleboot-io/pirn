@@ -51,7 +51,11 @@ Algorithm:
     5. Inside one transaction on ``target_pool``, issue one ``execute_many`` for
        the expiries and then one for the inserts. Expire-then-insert is two
        statements: unwrapped, a failure between them left keys with no current
-       row at all — expired, with the replacement version never written.
+       row at all — expired, with the replacement version never written. Before
+       committing,
+       :class:`~pirn_data.specializations.duplicate_key_guard.DuplicateKeyGuard`
+       refuses the batch if an inserted key now has more than one current row —
+       keys the database treats as equal but Python does not.
     6. Return ``succeeded``, ``target_table``, ``rows_inserted`` and
        ``rows_expired``.
 
@@ -76,6 +80,7 @@ from pirn.core.knot_config import KnotConfig
 
 from pirn_data.pool_validator import PoolValidator
 from pirn_data.row_hasher import RowHasher
+from pirn_data.specializations.duplicate_key_guard import DuplicateKeyGuard
 from pirn_data.specializations.key_filtered_fetch import KeyFilteredFetch
 from pirn_data.specializations.pool_merge_knot import PoolMergeKnot
 from pirn_data.specializations.scd.scd_type_2_queries import ScdType2Queries
@@ -227,6 +232,14 @@ class ScdType2(PoolMergeKnot):
                 await transaction.execute_many(expire_q, expires)
             if inserts:
                 await transaction.execute_many(insert_q, inserts)
+            await DuplicateKeyGuard.check(
+                transaction,
+                "ScdType2",
+                target_table,
+                primary_key_tuple,
+                [tuple(row[i] for i in key_indices) for row in inserts],
+                extra_condition=f"{current_flag_column} = 1",
+            )
         return {"rows_inserted": len(inserts), "rows_expired": len(expires)}
 
     async def process(
