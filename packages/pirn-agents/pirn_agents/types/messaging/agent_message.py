@@ -5,8 +5,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import cached_property
 from typing import Any
 
+from pirn.core.content_hasher import ContentHasher
 from pirn.core.pirn_opaque_value import PirnOpaqueValue
 
 from pirn_agents.types.content.content_block import ContentBlock
@@ -130,6 +132,38 @@ class AgentMessage(PirnOpaqueValue):
         if self.blocks is None:
             return self.content
         return "".join(block.as_text for block in self.blocks)
+
+    def __pirn_canonical__(self) -> dict[str, Any]:
+        """Return the content-hash form: every field, ``created_at`` as ISO-8601.
+
+        Without this hook ``ContentHasher`` walked the dataclass field by field
+        and pickled ``created_at`` on every hash — the dominant cost of hashing
+        a long conversation (PIR-904).  ``blocks`` are included as the block
+        objects themselves, so a multimodal message's content is part of its
+        identity in whichever mode it is hashed: by audit view for
+        :meth:`ContentHasher.hash`, by content for
+        :meth:`ContentHasher.content_digest`.
+        """
+        return {
+            "__pirn_type__": "agent_message",
+            "role": self.role,
+            "content": self.content,
+            "name": self.name,
+            "tool_call_id": self.tool_call_id,
+            "created_at": self.created_at.isoformat(),
+            "blocks": None if self.blocks is None else list(self.blocks),
+        }
+
+    @cached_property
+    def content_digest(self) -> str:
+        """This message's :meth:`ContentHasher.content_digest`, computed once.
+
+        The message is frozen, so its digest cannot go stale; it is cached on
+        the instance (and travels with a pickle, which is the same message).
+        ``ConversationPayload`` chains these digests, so appending a message
+        to a conversation hashes only the new message.
+        """
+        return ContentHasher.content_digest(self)
 
     def _pirn_audit_dict(self) -> dict[str, Any]:
         return {
