@@ -77,3 +77,50 @@ class TestInMemoryGraphStoreSpecifics(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestInMemoryGraphStoreDetach(unittest.IsolatedAsyncioTestCase):
+    async def test_high_degree_node_keeps_edge_order_through_deletes_and_reupsert(self) -> None:
+        store = InMemoryGraphStore()
+        await store.upsert_nodes([GraphNode.create(id=f"n{i}", type="T") for i in range(50)])
+        await store.upsert_edges(
+            [
+                GraphEdge.create(id=f"e{i}", source_id="n0", target_id=f"n{i}", type="R")
+                for i in range(1, 50)
+            ]
+        )
+        await store.delete_edges([f"e{i}" for i in range(1, 50, 2)])
+        await store.upsert_edges(
+            [GraphEdge.create(id="e2", source_id="n0", target_id="n2", type="R")]
+        )
+        hits = await store.neighbors("n0", direction="out")
+        order = [hit.edge.id for hit in hits]
+        survivors = [f"e{i}" for i in range(2, 50, 2) if i != 2] + ["e2"]
+        assert order == survivors
+        await store.delete_nodes(["n0"])
+        assert await store.neighbors("n5", direction="in") == []
+
+
+class TestInMemoryGraphStoreDetachCost(unittest.IsolatedAsyncioTestCase):
+    """PIR-904: removing a hub's edge must not compare it against its siblings."""
+
+    async def test_deleting_hub_edges_does_not_scan_the_adjacency_list(self) -> None:
+        comparisons: list[None] = []
+
+        class CountingId(str):
+            __hash__ = str.__hash__
+
+            def __eq__(self, other: object) -> bool:
+                comparisons.append(None)
+                return super().__eq__(other)
+
+        ids = [CountingId(f"e{i}") for i in range(300)]
+        store = InMemoryGraphStore()
+        await store.upsert_nodes([GraphNode.create(id="hub", type="T")])
+        await store.upsert_edges(
+            [GraphEdge(id=i, source_id="hub", target_id="hub", type="R") for i in ids]
+        )
+        comparisons.clear()
+        await store.delete_edges(list(reversed(ids)))
+        assert len(comparisons) <= len(ids)
+        assert await store.neighbors("hub") == []

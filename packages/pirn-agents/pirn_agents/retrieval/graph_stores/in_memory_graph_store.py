@@ -27,8 +27,9 @@ class InMemoryGraphStore(GraphStore):
         """Initialise an empty in-memory graph."""
         self._nodes: dict[str, GraphNode] = {}
         self._edges: dict[str, GraphEdge] = {}
-        self._out: dict[str, list[str]] = {}
-        self._in: dict[str, list[str]] = {}
+        # Insertion-ordered sets (dict keys): O(1) removal, edge order preserved.
+        self._out: dict[str, dict[str, None]] = {}
+        self._in: dict[str, dict[str, None]] = {}
 
     async def upsert_nodes(self, nodes: Sequence[GraphNode]) -> None:
         """Insert or overwrite each node by id."""
@@ -49,8 +50,8 @@ class InMemoryGraphStore(GraphStore):
             if edge.id in self._edges:
                 self._detach(self._edges[edge.id])
             self._edges[edge.id] = edge
-            self._out.setdefault(edge.source_id, []).append(edge.id)
-            self._in.setdefault(edge.target_id, []).append(edge.id)
+            self._out.setdefault(edge.source_id, {})[edge.id] = None
+            self._in.setdefault(edge.target_id, {})[edge.id] = None
 
     async def get_node(self, node_id: str) -> GraphNode | None:
         """Return the node stored under ``node_id``, or ``None``."""
@@ -111,7 +112,7 @@ class InMemoryGraphStore(GraphStore):
     async def delete_nodes(self, ids: Sequence[str]) -> None:
         """Remove each node in ``ids`` along with its incident edges."""
         for node_id in ids:
-            incident = set(self._out.get(node_id, [])) | set(self._in.get(node_id, []))
+            incident = set(self._out.get(node_id, ())) | set(self._in.get(node_id, ()))
             for edge_id in incident:
                 edge = self._edges.pop(edge_id, None)
                 if edge is not None:
@@ -137,19 +138,19 @@ class InMemoryGraphStore(GraphStore):
     def _incident_edge_ids(self, node_id: str, direction: GraphDirection) -> list[str]:
         """Return the incident edge ids for ``node_id`` in ``direction``."""
         if direction is GraphDirection.OUT:
-            return list(self._out.get(node_id, []))
+            return list(self._out.get(node_id, ()))
         if direction is GraphDirection.IN:
-            return list(self._in.get(node_id, []))
-        return list(self._out.get(node_id, [])) + list(self._in.get(node_id, []))
+            return list(self._in.get(node_id, ()))
+        return list(self._out.get(node_id, ())) + list(self._in.get(node_id, ()))
 
     def _detach(self, edge: GraphEdge) -> None:
         """Remove ``edge`` from the forward / reverse adjacency indices."""
         outgoing = self._out.get(edge.source_id)
-        if outgoing is not None and edge.id in outgoing:
-            outgoing.remove(edge.id)
+        if outgoing is not None:
+            outgoing.pop(edge.id, None)
         incoming = self._in.get(edge.target_id)
-        if incoming is not None and edge.id in incoming:
-            incoming.remove(edge.id)
+        if incoming is not None:
+            incoming.pop(edge.id, None)
 
     @staticmethod
     def _matches(properties: Mapping[str, Any], expected: Mapping[str, Any]) -> bool:

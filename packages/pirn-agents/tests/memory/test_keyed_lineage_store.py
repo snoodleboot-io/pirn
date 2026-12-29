@@ -12,10 +12,16 @@ import pytest
 from pirn.backends.in_memory.in_memory_data_store import InMemoryDataStore
 from pirn.backends.in_memory.in_memory_history import InMemoryHistory
 from pirn.core.content_hasher import ContentHasher
+from pirn.core.identity.identity_resolver import IdentityResolver
 from pirn.core.knot_config import KnotConfig
+from pirn.core.run_request import RunRequest
+from pirn.core.run_result import RunResult
 from pirn.exceptions.value_evicted_error import ValueEvictedError
+from pirn.tapestry import Tapestry
 
 from pirn_agents.memory.stores.keyed_lineage_store import KeyedLineageStore
+from tests.memory.keyed_put_knot import KeyedPutKnot
+from tests.memory.tapestry_reference_keyed_write import TapestryReferenceKeyedWrite
 
 
 @pytest.fixture
@@ -187,3 +193,104 @@ class TestALostValueIsNotReportedAsAbsence:
         await store.put(namespace="ns", key="k1", value={"a": 1})
         await store.delete(namespace="ns", key="k1")
         assert await store.get(namespace="ns", key="k1") is None
+
+
+class TestWriteIsADirectAppend:
+    """PIR-904: a write records the row a one-knot run did, without running an engine."""
+
+    async def test_row_matches_the_one_knot_tapestry_row(self) -> None:
+        # Arrange
+        direct = KeyedLineageStore(history=InMemoryHistory(), data_store=InMemoryDataStore())
+        reference_history = InMemoryHistory()
+        reference_data = InMemoryDataStore()
+        value = {"v": 1, "text": "hello"}
+
+        # Act
+        await direct.put(namespace="ns", key="k1", value=value)
+        await TapestryReferenceKeyedWrite.put(reference_history, reference_data, "ns:k1", value)
+
+        # Assert -- identical but for run identity, timing, dispatcher and source snapshot
+        mine = (await direct.history.query_lineage_by_knot_id("ns:k1"))[0]
+        theirs = (await reference_history.query_lineage_by_knot_id("ns:k1"))[0]
+        skip = {"run_id", "started_at", "finished_at", "dispatcher", "source_hash"}
+        assert mine.model_dump(exclude=skip) == theirs.model_dump(exclude=skip)
+        assert await direct.data_store.get(mine.output_hash or "") == value
+
+    async def test_the_run_is_recorded_and_retrievable(self, store: KeyedLineageStore) -> None:
+        await store.put(namespace="ns", key="k1", value={"v": 1})
+        row = (await store.history.query_lineage_by_knot_id("ns:k1"))[0]
+        run = await store.history.get_run(row.run_id)
+        assert run is not None
+        assert run.terminals_requested == ["ns:k1"]
+        assert run.outputs == {"ns:k1": {"v": 1}}
+
+    async def test_a_write_does_not_build_a_tapestry(
+        self, store: KeyedLineageStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def forbidden(*_: object, **__: object) -> None:
+            raise AssertionError("put must not construct a Tapestry")
+
+        monkeypatch.setattr(Tapestry, "__init__", forbidden)
+        await store.put(namespace="ns", key="k1", value={"v": 1})
+        assert await store.get(namespace="ns", key="k1") == {"v": 1}
+
+
+class _NamedActor(IdentityResolver):
+    def resolve(self) -> str | None:
+        return "ambient-actor"
+
+
+class TestWriteKeepsLineageLinks:
+    """PIR-904: the direct append links to the run it was made in.
+
+    The old one-knot run recorded that link only in ``run_path``; its
+    ``parent_run_id`` stayed ``None`` because only container knots pass it. The
+    direct append records both, so ``RunHistory.children_of`` finds the write.
+    """
+
+    @staticmethod
+    def _store() -> KeyedLineageStore:
+        return KeyedLineageStore(history=InMemoryHistory(), data_store=InMemoryDataStore())
+
+    @staticmethod
+    async def _recorded_run(store: KeyedLineageStore) -> RunResult:
+        row = (await store.history.query_lineage_by_knot_id("ns:k"))[0]
+        run = await store.history.get_run(row.run_id)
+        assert run is not None
+        return run
+
+    @pytest.mark.parametrize("resolver", [None, _NamedActor()], ids=["default", "inherited"])
+    async def test_a_put_inside_a_run_links_to_it(self, resolver: IdentityResolver | None) -> None:
+        direct, reference = self._store(), self._store()
+        with Tapestry(identity_resolver=resolver) as tapestry:
+            KeyedPutKnot(direct=direct, reference=reference, _config=KnotConfig(id="writer"))
+            outer = await tapestry.run(RunRequest())
+        assert outer.succeeded, outer.exceptions
+
+        mine = await self._recorded_run(direct)
+        theirs = await self._recorded_run(reference)
+        assert mine.parent_run_id == outer.run_id
+        assert theirs.parent_run_id is None  # the old path's gap
+        assert mine.parent_knot_id == theirs.parent_knot_id
+        assert mine.run_path == f"/{outer.run_id}/{mine.run_id}"
+        assert theirs.run_path == f"/{outer.run_id}/{theirs.run_id}"
+        assert mine.actor == theirs.actor
+        if resolver is not None:
+            assert mine.actor == "ambient-actor"
+        children = await direct.history.children_of(outer.run_id)
+        assert [child.run_id for child in children] == [mine.run_id]
+
+    async def test_a_put_outside_any_run_matches_the_old_actor_and_parent(self) -> None:
+        direct, reference = self._store(), self._store()
+        await direct.put(namespace="ns", key="k", value={"v": 1})
+        await TapestryReferenceKeyedWrite.put(
+            reference.history, reference.data_store, "ns:k", {"v": 1}
+        )
+
+        mine = await self._recorded_run(direct)
+        theirs = await self._recorded_run(reference)
+        assert mine.actor is not None
+        assert mine.actor == theirs.actor
+        assert mine.parent_run_id is None and theirs.parent_run_id is None
+        assert mine.parent_knot_id is None and theirs.parent_knot_id is None
+        assert mine.run_path == f"/{mine.run_id}"

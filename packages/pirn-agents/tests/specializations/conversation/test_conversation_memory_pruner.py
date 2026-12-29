@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import unittest
 
 from pirn.core.knot_config import KnotConfig
@@ -86,3 +87,66 @@ class TestProcess(unittest.IsolatedAsyncioTestCase):
         k = _make_knot()
         with self.assertRaises(TypeError):
             await k.process(messages=["not-a-message"], token_budget=1000)  # pyright: ignore[reportArgumentType]  # strings instead of messages: exercises the element type check
+
+
+class TestSinglePassMatchesRepeatedOldestRemoval(unittest.IsolatedAsyncioTestCase):
+    """PIR-904: the single pass must drop exactly what "pop the oldest non-system" did."""
+
+    @staticmethod
+    def _reference(messages: list[AgentMessage], budget: int) -> list[AgentMessage]:
+        result = list(messages)
+        total = sum(len(m.content) for m in result)
+        while total > budget:
+            index = next((i for i, m in enumerate(result) if m.role != "system"), None)
+            if index is None:
+                break
+            total -= len(result.pop(index).content)
+        return result
+
+    async def test_randomised_histories_prune_identically(self) -> None:
+        rng = random.Random(904)
+        knot = _make_knot()
+        for _ in range(300):
+            messages = [
+                _make_message(
+                    rng.choice(["system", "system", "user", "assistant", "tool"]),
+                    "x" * rng.randint(0, 20),
+                )
+                for _ in range(rng.randint(0, 40))
+            ]
+            budget = rng.randint(1, 300)
+            result = await knot.process(messages=ConversationPayload(messages), token_budget=budget)
+            expected = self._reference(messages, budget)
+            assert list(result.data) == expected
+            assert result.metadata.truncated == (len(expected) < len(messages))
+
+    async def test_many_leading_system_messages_are_handled(self) -> None:
+        knot = _make_knot()
+        messages = [_make_message("system", "s") for _ in range(2000)] + [
+            _make_message("user", "u" * 10) for _ in range(50)
+        ]
+        result = await knot.process(messages=ConversationPayload(messages), token_budget=2100)
+        assert list(result.data) == self._reference(messages, 2100)
+
+
+class TestPrunerDoesNotRescan(unittest.IsolatedAsyncioTestCase):
+    """PIR-904: leading system messages must not be rescanned for every removal."""
+
+    async def test_reads_each_role_a_bounded_number_of_times(self) -> None:
+        reads: list[None] = []
+
+        class CountingMessage(AgentMessage):
+            def __getattribute__(self, name: str) -> object:
+                if name == "role":
+                    reads.append(None)
+                return super().__getattribute__(name)
+
+        messages = [CountingMessage(role="system", content="s") for _ in range(500)] + [
+            CountingMessage(role="user", content="u" * 10) for _ in range(50)
+        ]
+        knot = _make_knot()
+        payload = ConversationPayload(messages)
+        reads.clear()
+        result = await knot.process(messages=payload, token_budget=510)
+        assert len(result.data) == 501
+        assert len(reads) <= len(messages)

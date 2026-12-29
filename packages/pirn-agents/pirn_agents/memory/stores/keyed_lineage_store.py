@@ -9,10 +9,14 @@ table when the engine already gives every knot a stable, queryable identity.
 The mapping:
 
 * **write** — a caller-chosen ``f"{namespace}:{key}"`` becomes a
-  ``KnotConfig.id``; :meth:`put` runs a single core ``Parameter`` knot under
-  that id, defaulted to the value, as a one-knot ``Tapestry``. The engine
-  content-addresses the value into
-  ``DataStore`` and records one ``KnotLineage`` row — no separate keyed write.
+  ``KnotConfig.id``; :meth:`put` content-addresses the value into the
+  ``DataStore`` and appends one ``KnotLineage`` row (the row a one-knot
+  ``Parameter`` run would have recorded) via ``RunHistory.record_run``. It used
+  to build and run a whole ``Tapestry`` per write (31-47 ms); the direct path
+  records the same row without the engine. A write made inside a run
+  records that run in ``parent_run_id`` and ``run_path`` and takes its
+  ``actor``. The row's ``dispatcher`` is this class's name and ``source_hash`` is ``None`` (no knot ran, so no source
+  snapshot is taken).
 * **read** — "the current value under this key" is
   ``RunHistory.query_latest_lineage_by_knot_id(f"{namespace}:{key}")`` (core's
   keyed-identity seam, ADR WS3 part 4) → ``DataStore.get(output_hash)``.
@@ -34,15 +38,25 @@ What this does **not** give you, and why:
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from typing import Any, ClassVar
 
 from pirn.backends.base.data_store import DataStore
 from pirn.backends.base.run_history import RunHistory
+from pirn.core.content_hasher import ContentHasher
+from pirn.core.execution_plane import ExecutionPlane
+from pirn.core.identity.chained_identity_resolver import ChainedIdentityResolver
+from pirn.core.identity.env_identity_resolver import EnvIdentityResolver
+from pirn.core.identity.identity_resolver import IdentityResolver
+from pirn.core.identity.os_identity_resolver import OsIdentityResolver
 from pirn.core.knot_config import KnotConfig
+from pirn.core.knot_lineage import KnotLineage
 from pirn.core.parameter import Parameter
 from pirn.core.pirn_opaque_value import PirnOpaqueValue
-from pirn.core.run_request import RunRequest
+from pirn.core.run_nesting import RunNesting
+from pirn.core.run_result import RunResult
 from pirn.tapestry import Tapestry
 
 
@@ -88,6 +102,10 @@ class KeyedLineageStore(PirnOpaqueValue):
             )
         self._history = history
         self._data_store = data_store
+        # The chain a default ``Tapestry`` resolves a run's actor with.
+        self._identity_resolver: IdentityResolver = ChainedIdentityResolver(
+            [EnvIdentityResolver(), OsIdentityResolver()]
+        )
 
     @property
     def history(self) -> RunHistory:
@@ -154,10 +172,53 @@ class KeyedLineageStore(PirnOpaqueValue):
             The knot id the value was recorded under (``f"{namespace}:{key}"``).
         """
         identity = self.identity(namespace, key)
-
-        with Tapestry(history=self._history, data_store=self._data_store) as tapestry:
-            Parameter(identity, Any, default=value, _config=KnotConfig(id=identity))
-            await tapestry.run(RunRequest())
+        output_hash = ContentHasher.hash(value)
+        config = KnotConfig(id=identity)
+        started = datetime.now(UTC)
+        stored = await self._data_store.put(output_hash, value)
+        finished = datetime.now(UTC)
+        run_id = f"run-{uuid.uuid4().hex}"
+        # A write made inside a run is that run's child: nested ``run_path``,
+        # ``parent_run_id`` (so ``children_of`` finds it) and the run's actor.
+        parent_run_id = Tapestry.current_run_id()
+        run_path = (
+            f"/{run_id}"
+            if parent_run_id is None
+            else RunNesting.current().child(None, parent_run_id).run_path(run_id)
+        )
+        plane = ExecutionPlane.current()
+        resolver = self._identity_resolver if plane is None else plane.identity_resolver
+        row = KnotLineage(
+            run_id=run_id,
+            knot_id=identity,
+            knot_class=f"{Parameter.__module__}.{Parameter.__qualname__}",
+            knot_config_hash=ContentHasher.hash(config.model_dump(mode="json")),
+            output_hash=output_hash,
+            value_stored=stored,
+            outcome="ok",
+            error_record_id=None,
+            skip_reason=None,
+            dispatcher=type(self).__name__,
+            started_at=started,
+            finished_at=finished,
+            extra={"error_policy": str(config.error_policy)},
+        )
+        await self._history.record_run(
+            RunResult(
+                run_id=run_id,
+                run_path=run_path,
+                terminals_requested=[identity],
+                outputs={identity: value},
+                lineage=[row],
+                started_at=started,
+                finished_at=finished,
+                dispatcher=type(self).__name__,
+                parent_run_id=parent_run_id,
+                parent_knot_id=None,
+                actor=resolver.resolve(),
+                trigger=None,
+            )
+        )
         return identity
 
     async def get(self, *, namespace: str, key: str) -> Any | None:

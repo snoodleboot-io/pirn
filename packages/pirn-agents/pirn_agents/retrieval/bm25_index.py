@@ -25,6 +25,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
+from operator import itemgetter
 
 
 class Bm25Index:
@@ -46,10 +47,11 @@ class Bm25Index:
             raise ValueError(f"b must be in [0, 1], got {b!r}")
         self._k1: float = k1
         self._b: float = b
-        self._doc_ids: list[str] = []
+        self._doc_order: dict[str, int] = {}
         self._doc_terms: dict[str, Counter[str]] = {}
         self._doc_len: dict[str, int] = {}
-        self._doc_freq: Counter[str] = Counter()
+        self._postings: dict[str, dict[str, int]] = {}
+        self._total_length: int = 0
 
     @staticmethod
     def _tokenize(text: str) -> list[str]:
@@ -66,29 +68,33 @@ class Bm25Index:
         if doc_id in self._doc_terms:
             self._remove_stats(doc_id)
         else:
-            self._doc_ids.append(doc_id)
+            self._doc_order[doc_id] = len(self._doc_order)
         terms = Counter(self._tokenize(text))
         self._doc_terms[doc_id] = terms
-        self._doc_len[doc_id] = sum(terms.values())
-        for term in terms:
-            self._doc_freq[term] += 1
+        length = sum(terms.values())
+        self._doc_len[doc_id] = length
+        self._total_length += length
+        for term, freq in terms.items():
+            self._postings.setdefault(term, {})[doc_id] = freq
 
     def _remove_stats(self, doc_id: str) -> None:
         """Retract the corpus statistics contributed by ``doc_id``."""
+        self._total_length -= self._doc_len[doc_id]
         for term in self._doc_terms[doc_id]:
-            self._doc_freq[term] -= 1
-            if self._doc_freq[term] <= 0:
-                del self._doc_freq[term]
+            posting = self._postings[term]
+            del posting[doc_id]
+            if not posting:
+                del self._postings[term]
 
     def _average_length(self) -> float:
         """Return the mean document length, or ``0.0`` for an empty corpus."""
         if not self._doc_len:
             return 0.0
-        return sum(self._doc_len.values()) / len(self._doc_len)
+        return self._total_length / len(self._doc_len)
 
     def _idf(self, term: str, corpus_size: int) -> float:
         """Return the BM25 inverse document frequency of ``term``."""
-        n_t = self._doc_freq.get(term, 0)
+        n_t = len(self._postings.get(term, ()))
         return math.log(1.0 + (corpus_size - n_t + 0.5) / (n_t + 0.5))
 
     def search(self, query: str, *, top_k: int = 10) -> list[tuple[str, float]]:
@@ -107,24 +113,32 @@ class Bm25Index:
         """
         if not isinstance(top_k, int) or top_k <= 0:
             raise ValueError(f"top_k must be a positive int, got {top_k!r}")
-        corpus_size = len(self._doc_ids)
+        corpus_size = len(self._doc_order)
         if corpus_size == 0:
             return []
         query_terms = self._tokenize(query)
         avg_len = self._average_length()
-        scored: list[tuple[str, float]] = []
-        for doc_id in self._doc_ids:
-            terms = self._doc_terms[doc_id]
-            length = self._doc_len[doc_id]
-            score = 0.0
-            for term in query_terms:
-                freq = terms.get(term, 0)
-                if freq == 0:
-                    continue
-                idf = self._idf(term, corpus_size)
-                denom = freq + self._k1 * (1.0 - self._b + self._b * length / avg_len)
-                score += idf * (freq * (self._k1 + 1.0)) / denom
-            if score > 0.0:
-                scored.append((doc_id, score))
-        scored.sort(key=lambda pair: pair[1], reverse=True)
+        # Only documents containing a query term can score, so walk the postings
+        # of each query term (idf computed once per term, not per document).
+        # Terms are visited in query order -- repeats included -- so each
+        # document's score is accumulated in the same order as a full scan.
+        idf_by_term = {term: self._idf(term, corpus_size) for term in set(query_terms)}
+        scores: dict[str, float] = {}
+        for term in query_terms:
+            posting = self._postings.get(term)
+            if not posting:
+                continue
+            idf = idf_by_term[term]
+            for doc_id, freq in posting.items():
+                denom = freq + self._k1 * (
+                    1.0 - self._b + self._b * self._doc_len[doc_id] / avg_len
+                )
+                scores[doc_id] = scores.get(doc_id, 0.0) + idf * (freq * (self._k1 + 1.0)) / denom
+        # Ties keep insertion order (the order documents were first added).
+        ranked = sorted(
+            (doc_id for doc_id, score in scores.items() if score > 0.0),
+            key=self._doc_order.__getitem__,
+        )
+        scored = [(doc_id, scores[doc_id]) for doc_id in ranked]
+        scored.sort(key=itemgetter(1), reverse=True)
         return scored[:top_k]
