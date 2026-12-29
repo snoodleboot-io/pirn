@@ -11,8 +11,8 @@ class TurnValueUnavailableError(PirnError, LookupError):
     :meth:`~pirn_agents.sessions.run_state.RunState.from_chain` rebuilds a
     session's messages, tool results and plan from the typed values each turn
     produced. Those values live in the ``DataStore`` under the hash the turn's
-    lineage row records; the ``RunResult.outputs`` a history reads back is only
-    an audit view of them (PIR-878). When the hash is recorded but the value is
+    lineage row records; the ``RunResult.outputs`` a history reads back holds
+    only their hashes (PIR-878, PIR-904). When the hash is recorded but the value is
     absent — scrubbed past a TTL, evicted by a bounded store, or this is a
     different store from the one the turns wrote to — the projection cannot be
     built faithfully, and dropping the turn's contribution would hand back a

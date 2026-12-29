@@ -154,6 +154,33 @@ class ValKeyDataStore(DataStore):
             payload = self.__signer.verify(payload)
         return self.__codec.decode(payload)
 
+    def get_blocking(self, content_hash: str) -> Any:
+        """:meth:`get` without the caller's event loop (see :meth:`DataStore.get_blocking`).
+
+        A Glide client belongs to the loop that created it.  With a client
+        configuration the read uses a throwaway client created for it on a
+        private loop; an injected client is used as is, which works only when
+        it is not bound to a loop that is busy waiting on this call.
+        """
+        if self._client.config is None:
+            return super().get_blocking(content_hash)
+        return DataStore._run_privately(  # pyright: ignore[reportPrivateUsage]  # the base class's own helper
+            lambda: self._get_with_fresh_client(content_hash)
+        )
+
+    async def _get_with_fresh_client(self, content_hash: str) -> Any:
+        fresh = LazyClient(config=self._client.config)
+        try:
+            client = await fresh.get()
+            payload = await client.get(self._key(content_hash))
+        finally:
+            await fresh.close()
+        if payload is None:
+            raise KeyError(content_hash)
+        if self.__signer is not None:
+            payload = self.__signer.verify(payload)
+        return self.__codec.decode(payload)
+
     async def has(self, content_hash: str) -> bool:
         """Return ``True`` if a value is stored under ``content_hash``.
 

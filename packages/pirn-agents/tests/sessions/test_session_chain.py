@@ -160,15 +160,16 @@ class TestRunStateFromChain:
         assert state.cursor.completed_steps == (first.run_id, second.run_id)
 
     async def test_reads_typed_values_from_the_store_not_from_outputs(self) -> None:
-        # Arrange: a round-tripped history hands back outputs as an audit view,
-        # in which the SessionMessage is a plain tagged dict.
+        # Arrange: a round-tripped history hands back outputs as hashes only
+        # (PIR-904), with no store to read them through.
         history = InMemoryHistory(round_trip=True)
         data_store = InMemoryDataStore()
         first = await _run_turn(
             history, session_id="s1", previous_run_id=None, text="one", data_store=data_store
         )
         chain = await SessionChain.turns_of(history, first.run_id)
-        assert not isinstance(chain[0].outputs["session_message"], SessionMessage)
+        assert chain[0].outputs.store is None
+        assert chain[0].outputs.hash_of("session_message") is not None
 
         # Act
         state = await RunState.from_chain(session_id="s1", turns=chain, data_store=data_store)

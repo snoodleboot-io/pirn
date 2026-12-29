@@ -203,10 +203,21 @@ async def test_no_emitter_sends_any_opaque_values_hidden_fields(kind: str) -> No
 async def test_json_emitters_send_the_credential_audit_view(kind: str) -> None:
     emitter, sink = build(kind)
 
-    await emitter.on_run_result(EmitterRecords.run_result({"direct": CredentialRef(SECRET)}))
+    await emitter.on_lineage(EmitterRecords.lineage(extra={"cred": CredentialRef(SECRET)}))
 
     assert CREDENTIAL_TAG in sink.text()
     assert "<CredentialRef:redacted>" in sink.text()
+
+
+@pytest.mark.parametrize("kind", ["log", "kafka", "valkey", "webhook"])
+async def test_json_emitters_send_outputs_as_hashes_not_values(kind: str) -> None:
+    """``RunResult.outputs`` serialises as output hashes (PIR-904): no value goes out."""
+    emitter, sink = build(kind)
+
+    await emitter.on_run_result(EmitterRecords.run_result({"direct": CredentialRef(SECRET)}))
+
+    assert "__pirn_output_hashes__" in sink.text()
+    assert CREDENTIAL_TAG not in sink.text()
 
 
 async def test_log_emitter_extra_is_the_audit_view_not_the_live_value() -> None:

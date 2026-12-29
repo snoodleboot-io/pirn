@@ -111,7 +111,12 @@ _MAX_SPECIALIZATION_MODULES = 430
 # ``IdentityWeakMemo`` holds the per-config lineage hash caches: measured 1434.
 # PIR-872 decision 9: net +1, ``DeltaWriteWindow``, which runs a document's delta
 # store writes concurrently inside the caller's concurrency group: measured 1435.
-_MAX_REGISTRY_ENTRIES = 1435
+# PIR-904 (core value retention): net +6, all in core. ``RunOutputs`` (the
+# read-through ``RunResult.outputs``), ``OutputNotRetainedError``,
+# ``CanonicalJsonStream`` (streamed, iterative hashing), ``ValueSizer`` (sizes
+# without serialising), ``RunHeldValues`` and ``ReleasedValue`` (the engine's
+# consumer counts): measured 1441.
+_MAX_REGISTRY_ENTRIES = 1441
 
 # Linear in the entry ceiling, not quadratic. sweet_tea >= 0.2.65 keys the
 # duplicate check off a set, so a bare import performs *zero* Entry comparisons;

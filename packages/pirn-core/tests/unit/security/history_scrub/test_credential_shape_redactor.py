@@ -42,7 +42,7 @@ class TestHeuristic:
     def test_replacement_is_what_run_record_json_writes_today(self) -> None:
         written = json.loads(RunRecordJson.dumps(LegacyHistoryRows.leaky_run("r")))
 
-        assert CredentialShapeRedactor.replacement() == written["outputs"]["direct"]
+        assert CredentialShapeRedactor.replacement() == written["lineage"][0]["extra"]["cred"]
         assert CredentialShapeRedactor.replacement() == RunRecordJson.encode(CredentialRef("x"))
         assert CredentialShapeRedactor.replacement() == LegacyHistoryRows.redacted
 
@@ -52,7 +52,13 @@ class TestHeuristic:
 
         scrubbed, _ = CredentialShapeRedactor.redact(legacy)
 
-        assert scrubbed == json.loads(RunRecordJson.dumps(run))
+        # A row recorded now carries output hashes, not values (PIR-904); every
+        # other field of the scrubbed legacy row is exactly what it writes.
+        current = json.loads(RunRecordJson.dumps(run))
+        assert isinstance(scrubbed, dict)
+        assert {k: v for k, v in scrubbed.items() if k != "outputs"} == {
+            k: v for k, v in current.items() if k != "outputs"
+        }
 
     def test_replacement_does_not_match_the_heuristic(self) -> None:
         assert not CredentialShapeRedactor.is_credential_shape(

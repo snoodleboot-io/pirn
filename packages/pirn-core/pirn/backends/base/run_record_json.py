@@ -20,6 +20,7 @@ import pydantic_core
 from pydantic import BaseModel
 
 from pirn.core.pirn_opaque_value import PirnOpaqueValue
+from pirn.core.run_outputs import RunOutputs
 from pirn.core.shape_guard import ShapeGuard
 
 
@@ -27,7 +28,10 @@ class RunRecordJson:
     """Encode a ``RunResult`` or ``KnotLineage`` as the JSON a history stores.
 
     A persistent ``RunHistory`` keeps an **audit view** of a run, not the run's
-    values. ``RunResult.outputs`` holds whatever the knots returned, and many of
+    values. ``RunResult.outputs`` is written as its knots' output *hashes*
+    (``{"__pirn_output_hashes__": {knot_id: output_hash}}``, PIR-904), never
+    their values. Open fields elsewhere (``KnotLineage.extra``) hold whatever the
+    knots put there, and many of
     those values have no JSON form at all: a ``Payload`` around live state, a
     numpy array, bytes that are not UTF-8. The typed value is not lost, because
     the engine ``put``s every ``Ok`` value into the ``DataStore`` under its
@@ -477,6 +481,10 @@ class RunRecordJson:
             return RunRecordJson._walk_model(value, inner, depth)
         if RunRecordJson._is_numpy_scalar(value):
             return RunRecordJson._walk(RunRecordJson._numpy_item(value), inner, depth + 1)
+        if isinstance(value, RunOutputs):
+            # Hashes only, exactly as its pydantic serialiser writes it; walking
+            # it as a mapping would read every value back from the store.
+            return RunOutputs._persisted(value)  # pyright: ignore[reportPrivateUsage]  # the persisted form is defined once, on RunOutputs
         if ShapeGuard.is_mapping(value):
             return {
                 RunRecordJson._walk_key(key): RunRecordJson._walk(item, inner, depth + 1)

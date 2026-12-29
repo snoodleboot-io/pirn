@@ -201,7 +201,7 @@ async def test_postgres_history_get_run_decodes_payload_when_present():
     fetched = await history.get_run(result.run_id)
     assert fetched is not None
     assert fetched.run_id == result.run_id
-    assert fetched.outputs == result.outputs
+    assert fetched.outputs.output_hashes == result.outputs.output_hashes
 
 
 async def test_postgres_history_query_by_output_hash_uses_correct_sql():

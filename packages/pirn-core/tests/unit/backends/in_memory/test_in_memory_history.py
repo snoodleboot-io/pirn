@@ -258,24 +258,36 @@ class _Opaque:
 class TestInMemoryHistoryRoundTrip(unittest.IsolatedAsyncioTestCase):
     """``round_trip`` makes the store read back what a persistent backend would (PIR-878)."""
 
-    async def test_off_keeps_the_live_object(self) -> None:
-        history = InMemoryHistory(round_trip=False)
+    async def test_off_keeps_hashes_and_reads_values_through_the_store(self) -> None:
+        from pirn.backends.in_memory.in_memory_data_store import InMemoryDataStore
+        from pirn.core.run_outputs import RunOutputs
+
+        store = InMemoryDataStore()
         value = _Opaque()
-        result = _make_result(outputs={"k": value})
+        await store.put("sha256:k", value)
+        history = InMemoryHistory(round_trip=False)
+        result = _make_result().model_copy(
+            update={"outputs": RunOutputs(hashes={"k": "sha256:k"}, held={"k": value}, store=store)}
+        )
         await history.record_run(result)
         retrieved = await history.get_run("run-1")
-        self.assertIs(retrieved, result)
         assert retrieved is not None
+        self.assertFalse(retrieved.outputs.is_held("k"))
         self.assertIs(retrieved.outputs["k"], value)
 
-    async def test_on_stores_the_audit_view_and_keeps_lineage(self) -> None:
+    async def test_on_stores_hashes_and_keeps_lineage(self) -> None:
+        from pirn.core.run_outputs import RunOutputs
+
         history = InMemoryHistory(round_trip=True)
-        result = _make_result(outputs={"k": _Opaque()}, lineage=[_make_lineage()])
+        result = _make_result(lineage=[_make_lineage()]).model_copy(
+            update={"outputs": RunOutputs(hashes={"k": "sha256:k"}, held={"k": _Opaque()})}
+        )
         await history.record_run(result)
         retrieved = await history.get_run("run-1")
         assert retrieved is not None
         self.assertIsNot(retrieved, result)
-        self.assertEqual(retrieved.outputs["k"], {"__pirn_value__": f"{__name__}._Opaque"})
+        self.assertEqual(retrieved.outputs.output_hashes, {"k": "sha256:k"})
+        self.assertIsNone(retrieved.outputs.store)
         self.assertEqual(retrieved.lineage, result.lineage)
         indexed = await history.query_lineage_by_output_hash("sha256:out")
         self.assertEqual([rec.knot_id for rec in indexed], ["knot-a"])
@@ -289,8 +301,12 @@ class TestInMemoryHistoryRoundTrip(unittest.IsolatedAsyncioTestCase):
             on = InMemoryHistory()
         finally:
             InMemoryHistory.default_round_trip = original
-        live = _make_result(outputs={"k": _Opaque()})
+        live = _make_result(lineage=[_make_lineage()])
         await off.record_run(live)
         await on.record_run(live)
-        self.assertIs(await off.get_run("run-1"), live)
-        self.assertIsNot(await on.get_run("run-1"), live)
+        from_off = await off.get_run("run-1")
+        from_on = await on.get_run("run-1")
+        assert from_off is not None and from_on is not None
+        # Off keeps the very lineage rows; on parses them back from JSON.
+        self.assertIs(from_off.lineage[0], live.lineage[0])
+        self.assertIsNot(from_on.lineage[0], live.lineage[0])

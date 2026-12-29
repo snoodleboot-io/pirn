@@ -27,28 +27,28 @@ class ValueEvictedError(PirnError, KeyError):
 
     Attributes:
         content_hash: The hash whose value was evicted.
-        max_values: The ceiling that forced the eviction.
+        ceiling: The ceiling that forced the eviction, as the store states it.
     """
 
-    def __init__(self, *, content_hash: str, max_values: int, store_name: str) -> None:
+    def __init__(self, *, content_hash: str, ceiling: str, store_name: str) -> None:
         """Describe an eviction in terms the caller can act on.
 
         Args:
             content_hash: The hash that was asked for.
-            max_values: The retained-value ceiling in force when it was
-                dropped.
+            ceiling: The retention ceiling in force when it was dropped, e.g.
+                ``"10000 values / 268435456 bytes"``.
             store_name: Class name of the store that evicted it.
         """
         message = (
             f"{store_name}: no value is stored under {content_hash!r} — it was "
-            f"evicted to stay within this store's retained-value ceiling of "
-            f"{max_values}. Raise the ceiling (`max_values=`) or use a durable "
-            f"DataStore if this value has to outlive that window."
+            f"evicted to stay within this store's retention ceiling of "
+            f"{ceiling}. Raise the ceiling (`max_values=` / `max_total_bytes=`) "
+            f"or use a durable DataStore if this value has to outlive that window."
         )
         super().__init__(message)
         self._message = message
         self._content_hash = content_hash
-        self._max_values = max_values
+        self._ceiling = ceiling
 
     def __str__(self) -> str:
         """Return the plain message.
@@ -64,5 +64,5 @@ class ValueEvictedError(PirnError, KeyError):
         return self._content_hash
 
     @property
-    def max_values(self) -> int:
-        return self._max_values
+    def ceiling(self) -> str:
+        return self._ceiling

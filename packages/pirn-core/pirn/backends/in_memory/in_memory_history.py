@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 from threading import Lock
 from typing import TYPE_CHECKING, ClassVar, TypeVar
 
@@ -33,17 +34,23 @@ class InMemoryHistory(RunHistory):
     The default ceiling is high enough that ordinary pipelines never reach it;
     it is a guard against unbounded growth, not a working-set limit.
 
-    **Round trip.**  By default a recorded ``RunResult`` is kept as the very
-    object the engine produced, so ``get_run(...).outputs`` hands back the
-    knots' live, typed values.  No persistent backend can do that: SQLite,
-    DuckDB and Postgres store :class:`~pirn.backends.base.run_record_json.RunRecordJson`
-    and read it back with ``model_validate_json``, so their ``outputs`` is an
-    audit view, and typed values come from ``DataStore.get(lineage.output_hash)``.
-    Code that only ever ran against this backend could silently depend on the
-    typed form.  ``round_trip=True`` makes this store behave exactly like a
-    persistent one: each run is encoded and parsed back before it is stored.
-    It is off by default, so production pays nothing; the test suites turn it
-    on everywhere through :attr:`default_round_trip` (PIR-878).
+    **Hashes, not values (PIR-904).**  A recorded run is kept with its
+    ``outputs`` as hashes only (:meth:`RunOutputs.hashes_only
+    <pirn.core.run_outputs.RunOutputs.hashes_only>`), still reading through the
+    run's ``DataStore``: ``get_run(...).outputs[k]`` fetches the value by hash,
+    and raises :class:`~pirn.exceptions.output_not_retained_error.OutputNotRetainedError`
+    once that store has evicted it.  Before, every retained run pinned every
+    one of its live values — a default ``Tapestry()`` with a 1 MiB output kept
+    ~10 GB before its run ceiling evicted anything.
+
+    **Round trip.**  ``round_trip=True`` makes this store behave exactly like
+    a persistent one (SQLite, DuckDB, Postgres): each run is encoded as
+    :class:`~pirn.backends.base.run_record_json.RunRecordJson` and parsed back
+    before it is stored, so its ``outputs`` carry hashes and no store at all,
+    and typed values come from ``DataStore.get(lineage.output_hash)`` (or
+    ``RunResult.reading_values_from(store)``).  It is off by default, so
+    production pays nothing; the test suites turn it on everywhere through
+    :attr:`default_round_trip` (PIR-878).
     """
 
     #: Default retained-run ceiling.  Sized so normal use never evicts.
@@ -72,11 +79,20 @@ class InMemoryHistory(RunHistory):
             InMemoryHistory.default_round_trip if round_trip is None else bool(round_trip)
         )
         self._runs: dict[str, RunResult] = {}
-        self._lineage_by_output: dict[str, list[KnotLineage]] = {}
-        self._lineage_by_input: dict[str, list[KnotLineage]] = {}
-        self._lineage_by_knot: dict[str, list[KnotLineage]] = {}
-        self._runs_by_actor: dict[str, list[RunResult]] = {}
-        self._runs_by_parent: dict[str, list[RunResult]] = {}
+        # Every index bucket is a deque in recording order.  Runs are evicted
+        # oldest first, so an evicted run's entries are at the left end of each
+        # bucket they are in: removing one is a popleft, not a rebuild of the
+        # bucket (whose length grows with ``max_runs``).
+        self._lineage_by_output: dict[str, deque[KnotLineage]] = {}
+        self._lineage_by_input: dict[str, deque[KnotLineage]] = {}
+        self._lineage_by_knot: dict[str, deque[KnotLineage]] = {}
+        # The row ``query_latest_lineage_by_knot_id`` answers with, kept as rows
+        # arrive.  Runs are recorded in completion order, which is not always
+        # ``finished_at`` order (concurrent runs), so it is a running maximum,
+        # not simply the last row.
+        self._latest_by_knot: dict[str, KnotLineage] = {}
+        self._runs_by_actor: dict[str, deque[RunResult]] = {}
+        self._runs_by_parent: dict[str, deque[RunResult]] = {}
         self._knot_sources: dict[str, KnotSourceRecord] = {}
         self._lock = Lock()
 
@@ -89,8 +105,9 @@ class InMemoryHistory(RunHistory):
         """Persist a run result and index its lineage records.
 
         Evicts the oldest run once the retained count exceeds ``max_runs``.
-        With ``round_trip`` on, what is stored and indexed is ``result`` encoded
-        and parsed back, exactly what a persistent backend would return.
+        What is stored keeps the run's output hashes, not its values; with
+        ``round_trip`` on it is ``result`` encoded and parsed back, exactly
+        what a persistent backend would return.
 
         Args:
             result: A ``RunResult`` instance to persist.
@@ -99,18 +116,25 @@ class InMemoryHistory(RunHistory):
             from pirn.core.run_result import RunResult
 
             result = RunResult.model_validate_json(RunRecordJson.dumps(result))
+        else:
+            result = result.model_copy(update={"outputs": result.outputs.hashes_only()})
         with self._lock:
             self._runs[result.run_id] = result
             if result.actor is not None:
-                self._runs_by_actor.setdefault(result.actor, []).append(result)
+                self._runs_by_actor.setdefault(result.actor, deque()).append(result)
             if result.parent_run_id is not None:
-                self._runs_by_parent.setdefault(result.parent_run_id, []).append(result)
+                self._runs_by_parent.setdefault(result.parent_run_id, deque()).append(result)
             for rec in result.lineage:
-                self._lineage_by_knot.setdefault(rec.knot_id, []).append(rec)
+                self._lineage_by_knot.setdefault(rec.knot_id, deque()).append(rec)
+                latest = self._latest_by_knot.get(rec.knot_id)
+                # Strictly later only: on a tie the earlier-recorded row wins,
+                # as ``max`` over the bucket would pick it.
+                if latest is None or rec.finished_at > latest.finished_at:
+                    self._latest_by_knot[rec.knot_id] = rec
                 if rec.output_hash:
-                    self._lineage_by_output.setdefault(rec.output_hash, []).append(rec)
+                    self._lineage_by_output.setdefault(rec.output_hash, deque()).append(rec)
                 for input_hash in rec.parent_input_hashes.values():
-                    self._lineage_by_input.setdefault(input_hash, []).append(rec)
+                    self._lineage_by_input.setdefault(input_hash, deque()).append(rec)
             self._evict_to_bound()
 
     def _evict_to_bound(self) -> None:
@@ -138,21 +162,39 @@ class InMemoryHistory(RunHistory):
             self._drop_from(self._runs_by_parent, evicted.parent_run_id, evicted)
         for rec in evicted.lineage:
             self._drop_from(self._lineage_by_knot, rec.knot_id, rec)
+            if self._latest_by_knot.get(rec.knot_id) is rec:
+                # Rare: the newest row of a knot belongs to the oldest run.
+                remaining = self._lineage_by_knot.get(rec.knot_id)
+                if remaining:
+                    self._latest_by_knot[rec.knot_id] = max(
+                        remaining, key=lambda row: row.finished_at
+                    )
+                else:
+                    del self._latest_by_knot[rec.knot_id]
             if rec.output_hash:
                 self._drop_from(self._lineage_by_output, rec.output_hash, rec)
             for input_hash in rec.parent_input_hashes.values():
                 self._drop_from(self._lineage_by_input, input_hash, rec)
 
     @staticmethod
-    def _drop_from(index: dict[str, list[T]], key: str, item: T) -> None:
-        """Remove ``item`` from ``index[key]`` by identity, pruning empty keys."""
+    def _drop_from(index: dict[str, deque[T]], key: str, item: T) -> None:
+        """Remove ``item`` from ``index[key]`` by identity, pruning empty keys.
+
+        The item is the bucket's oldest entry whenever runs are evicted in
+        recording order, which is the only way this store evicts, so this is
+        O(1).  Any other position is still removed correctly, by a scan.
+        """
         bucket = index.get(key)
         if bucket is None:
             return
-        remaining = [entry for entry in bucket if entry is not item]
-        if remaining:
-            index[key] = remaining
+        if bucket and bucket[0] is item:
+            bucket.popleft()
         else:
+            for position, entry in enumerate(bucket):
+                if entry is item:
+                    del bucket[position]
+                    break
+        if not bucket:
             del index[key]
 
     async def get_run(self, run_id: str) -> RunResult | None:
@@ -214,10 +256,7 @@ class InMemoryHistory(RunHistory):
             ``knot_id`` has never run.
         """
         with self._lock:
-            rows = self._lineage_by_knot.get(knot_id)
-            if not rows:
-                return None
-            return max(rows, key=lambda row: row.finished_at)
+            return self._latest_by_knot.get(knot_id)
 
     async def query_runs_by_actor(self, actor: str) -> list[RunResult]:
         """Return all runs triggered by ``actor``.

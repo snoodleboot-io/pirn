@@ -133,8 +133,10 @@ class SubTapestryLineageTests(unittest.IsolatedAsyncioTestCase):
 
         for result, n in zip(results, submitted, strict=True):
             inner_run_id = _extra(result, "sub")["inner_run_id"]
-            inner = await t.history.get_run(inner_run_id)
-            assert inner is not None, f"inner run {inner_run_id} not recorded"
+            recorded = await t.history.get_run(inner_run_id)
+            assert recorded is not None, f"inner run {inner_run_id} not recorded"
+            # History keeps output hashes; the values come from the data store.
+            inner = recorded.reading_values_from(t.data_store)
             assert inner.outputs["inner"] == n * 2, (
                 f"run for x={n} points at an inner run that produced "
                 f"{inner.outputs['inner']}, not {n * 2}"

@@ -116,7 +116,7 @@ class SQLiteHistory(RunHistory):
             pirn_version TEXT NOT NULL
         );
     """
-    _schema_version = 5
+    _schema_version = 6
 
     @staticmethod
     def __migrate_v2(conn: Any) -> None:
@@ -162,6 +162,17 @@ class SQLiteHistory(RunHistory):
         """
         conn.execute("ALTER TABLE lineage ADD COLUMN value_stored INTEGER NOT NULL DEFAULT 1")
 
+    @staticmethod
+    def __migrate_v6(conn: Any) -> None:
+        """Add the lineage ``seq`` column: the row's position in its run (PIR-904).
+
+        A run's JSON no longer carries a second copy of its lineage rows;
+        ``get_run`` reads them from ``lineage`` in ``seq`` order.  Rows written
+        before this migration have no ``seq``, and their runs' JSON still holds
+        the lineage, which is read as before.
+        """
+        conn.execute("ALTER TABLE lineage ADD COLUMN seq INTEGER")
+
     def __init__(self, *, path: str = "pirn.db", connection: Any = None) -> None:
         """Initialise the history store.
 
@@ -197,6 +208,7 @@ class SQLiteHistory(RunHistory):
                 3: self.__migrate_v3,
                 4: self.__migrate_v4,
                 5: self.__migrate_v5,
+                6: self.__migrate_v6,
             },
         )
         self._conn.commit()
@@ -215,7 +227,11 @@ class SQLiteHistory(RunHistory):
             result: A ``RunResult`` instance to persist.
         """
         self._ensure_init()
-        run_json, *lineage_json = await RunRecordJson.dumps_off_loop([result, *result.lineage])
+        # The run row holds everything but the lineage, which lives once, in
+        # ``lineage`` (PIR-904); its outputs are hashes, never values.
+        run_json, *lineage_json = await RunRecordJson.dumps_off_loop(
+            [result.model_copy(update={"lineage": []}), *result.lineage]
+        )
         in_transaction_on_entry = bool(self._conn.in_transaction)
         try:
             self._write_run(result, run_json, lineage_json)
@@ -260,8 +276,8 @@ class SQLiteHistory(RunHistory):
                 """INSERT OR REPLACE INTO lineage
                    (run_id, knot_id, knot_class, knot_config_hash,
                     output_hash, value_stored, outcome, error_record_id, skip_reason,
-                    dispatcher, started_at, finished_at, payload_json)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    dispatcher, started_at, finished_at, payload_json, seq)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 [
                     (
                         rec.run_id,
@@ -277,8 +293,11 @@ class SQLiteHistory(RunHistory):
                         rec.started_at.isoformat(),
                         rec.finished_at.isoformat(),
                         rec_json,
+                        position,
                     )
-                    for rec, rec_json in zip(result.lineage, lineage_json, strict=True)
+                    for position, (rec, rec_json) in enumerate(
+                        zip(result.lineage, lineage_json, strict=True)
+                    )
                 ],
             )
             input_rows = [
@@ -307,9 +326,24 @@ class SQLiteHistory(RunHistory):
         row = cursor.fetchone()
         if row is None:
             return None
+        return self._run_from_row(run_id, row[0])
+
+    def _run_from_row(self, run_id: str, payload_json: str) -> RunResult:
+        """Parse a run row and attach its lineage from the ``lineage`` table.
+
+        A run recorded before schema 6 still carries its lineage in its own
+        JSON, and is returned as it was written.
+        """
         from pirn.core.run_result import RunResult
 
-        return RunResult.model_validate_json(row[0])
+        run = RunResult.model_validate_json(payload_json)
+        if run.lineage:
+            return run
+        cursor = self._conn.execute(
+            "SELECT payload_json FROM lineage WHERE run_id = ? ORDER BY seq, rowid", (run_id,)
+        )
+        lineage = [KnotLineage.model_validate_json(r[0]) for r in cursor.fetchall()]
+        return run.model_copy(update={"lineage": lineage}) if lineage else run
 
     async def query_lineage_by_output_hash(self, output_hash: str) -> list[KnotLineage]:
         """Return all lineage records whose output matched ``output_hash``.
@@ -396,10 +430,10 @@ class SQLiteHistory(RunHistory):
             List of ``RunResult`` objects, possibly empty.
         """
         self._ensure_init()
-        from pirn.core.run_result import RunResult
-
-        cursor = self._conn.execute("SELECT payload_json FROM runs WHERE actor = ?", (actor,))
-        return [RunResult.model_validate_json(r[0]) for r in cursor.fetchall()]
+        cursor = self._conn.execute(
+            "SELECT run_id, payload_json FROM runs WHERE actor = ?", (actor,)
+        )
+        return [self._run_from_row(r[0], r[1]) for r in cursor.fetchall()]
 
     async def children_of(self, run_id: str) -> list[RunResult]:
         """Return all runs whose ``parent_run_id`` matches ``run_id``.
@@ -411,12 +445,10 @@ class SQLiteHistory(RunHistory):
             List of ``RunResult`` objects for all child runs, possibly empty.
         """
         self._ensure_init()
-        from pirn.core.run_result import RunResult
-
         cursor = self._conn.execute(
-            "SELECT payload_json FROM runs WHERE parent_run_id = ?", (run_id,)
+            "SELECT run_id, payload_json FROM runs WHERE parent_run_id = ?", (run_id,)
         )
-        return [RunResult.model_validate_json(r[0]) for r in cursor.fetchall()]
+        return [self._run_from_row(r[0], r[1]) for r in cursor.fetchall()]
 
     async def record_knot_source(self, record: KnotSourceRecord) -> None:
         """Persist a knot source snapshot; no-op if the hash already exists.

@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import os
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from pirn.backends.base.cloud_object_store import CloudObjectStore
@@ -127,6 +128,16 @@ class LocalDiskDataStore(CloudObjectStore):
             KeyError: If the file does not exist.
         """
         return await asyncio.to_thread(self.__read, Path(key), key)
+
+    def get_blocking(self, content_hash: str) -> Any:
+        """:meth:`get` as a direct file read, with no event loop involved.
+
+        Raises:
+            KeyError: If no value is stored under ``content_hash``.
+            ValueError: If signature verification fails.
+        """
+        key = self._object_key(content_hash)
+        return self._deserialize(self._verify(self.__read(Path(key), key)))
 
     async def _has_key(self, key: str) -> bool:
         """Return ``True`` if the file at ``key`` exists.

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable, Coroutine
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from pirn.backends.base.value_retention import ValueRetention
@@ -82,6 +85,36 @@ class DataStore(PirnOpaqueValue):
                 default that could be mistaken for a stored value.
         """
         raise NotImplementedError(f"{type(self).__name__} must implement get()")
+
+    def get_blocking(self, content_hash: str) -> Any:
+        """Retrieve a value synchronously — the read behind ``RunResult.outputs``.
+
+        ``RunResult.outputs`` is a plain mapping, and an intermediate value a
+        run no longer holds is read from here when it is looked up (PIR-904),
+        often from inside a coroutine that is itself running on the event
+        loop, where awaiting :meth:`get` is impossible.  The default runs
+        :meth:`get` to completion on a private event loop in a worker thread,
+        so it is safe on or off a loop thread.  A backend that can read
+        without a loop (in-memory, local disk) overrides it with a direct
+        read; one whose client is bound to the loop that created it builds a
+        throwaway client for the read instead.
+
+        Args:
+            content_hash: Hash previously passed to :meth:`put`.
+
+        Returns:
+            The stored value.
+
+        Raises:
+            KeyError: As :meth:`get`.
+        """
+        return DataStore._run_privately(lambda: self.get(content_hash))
+
+    @staticmethod
+    def _run_privately(make: Callable[[], Coroutine[Any, Any, Any]]) -> Any:
+        """Run the coroutine ``make()`` builds on a fresh loop in a worker thread."""
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="pirn-store-read") as pool:
+            return pool.submit(asyncio.run, make()).result()
 
     async def has(self, content_hash: str) -> bool:
         """Return ``True`` if a value is stored under ``content_hash``.

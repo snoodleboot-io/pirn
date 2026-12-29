@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from pirn.core.knot_lineage import KnotLineage
 from pirn.core.run_result import RunResult
@@ -70,16 +70,35 @@ class LegacyHistoryRows:
         raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
 
     @staticmethod
+    def _dump(model: BaseModel, mode: str) -> Any:
+        """``model.model_dump(mode=mode)`` as it was when ``outputs`` was ``dict[str, Any]``.
+
+        ``RunResult.outputs`` now serialises as output hashes (PIR-904); the
+        legacy rows held the values themselves, dumped as an ``Any`` mapping.
+        """
+        if not isinstance(model, RunResult):
+            return model.model_dump(mode=mode)
+        values = {knot_id: model.outputs[knot_id] for knot_id in model.outputs}
+        dumped = model.model_dump(mode=mode)
+        dumped["outputs"] = TypeAdapter(dict[str, Any]).dump_python(values, mode=mode)
+        return dumped
+
+    @staticmethod
     def sqlite_json(model: BaseModel) -> str:
         """``SQLiteHistory._model_to_json`` as deleted by ``f00b724b``."""
         return json.dumps(
-            model.model_dump(mode="python"), default=LegacyHistoryRows._old_sqlite_default
+            LegacyHistoryRows._dump(model, "python"),
+            default=LegacyHistoryRows._old_sqlite_default,
         )
 
     @staticmethod
     def pydantic_json(model: BaseModel) -> str:
         """What DuckDB and Postgres wrote before ``f00b724b``."""
-        return model.model_dump_json()
+        if not isinstance(model, RunResult):
+            return model.model_dump_json()
+        return json.dumps(
+            LegacyHistoryRows._dump(model, "json"), separators=(",", ":"), ensure_ascii=False
+        )
 
     @staticmethod
     def leaky_run(run_id: str, secret: str | None = None) -> RunResult:

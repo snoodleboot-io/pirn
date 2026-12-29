@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from pirn.core.knot_lineage import KnotLineage
+from pirn.core.run_outputs import RunOutputs
 from pirn.managers.exception_record import ExceptionRecord
 from pirn.managers.status_event import StatusEvent
+
+if TYPE_CHECKING:
+    from pirn.backends.base.data_store import DataStore
 
 
 class RunResult(BaseModel):
@@ -24,18 +28,18 @@ class RunResult(BaseModel):
         terminals_requested: Knot ids the caller nominated as run terminals,
             or the tapestry's leaf knots when the caller passed none.
         outputs: Mapping of ``knot_id`` → output value for every knot that
-            completed with an ``Ok`` result.  Knots that were skipped or
-            raised an error are absent.  The values are live and typed on the
-            ``RunResult`` the run itself returns, and on one read back from a
-            default ``InMemoryHistory``, which keeps that same object.  One
-            read back from a persistent ``RunHistory`` (SQLite, DuckDB,
-            Postgres — or ``InMemoryHistory(round_trip=True)``) carries an
-            **audit view** of each value
-            (:class:`~pirn.backends.base.run_record_json.RunRecordJson`): an
-            opaque value as its ``_pirn_audit_dict``, a value with no JSON
-            form as a type/shape descriptor.  Code that must work on every
-            backend reads the typed value from
-            ``DataStore.get(lineage.output_hash)`` for the knot's lineage row.
+            completed with an ``Ok`` result, in report order.  Knots that were
+            skipped or raised an error are absent.  It is a
+            :class:`~pirn.core.run_outputs.RunOutputs` (PIR-904): the run's
+            requested terminals — and any value its ``DataStore`` does not
+            hold — are kept live; every other value was released during the
+            run once its children had it and is read from the run's
+            ``DataStore`` by content hash when looked up.  That read raises
+            :class:`~pirn.exceptions.output_not_retained_error.OutputNotRetainedError`
+            if the store no longer holds the value.  A ``RunResult`` read back
+            from any ``RunHistory`` carries only the hashes; attach a store
+            with :meth:`reading_values_from`, or read
+            ``DataStore.get(lineage.output_hash)``.
         skipped: Knot ids that were deliberately not executed (e.g. closed
             gate, non-selected branch arm, or upstream skip propagation).
         exceptions: ``ExceptionRecord`` entries for every knot that raised,
@@ -75,9 +79,10 @@ class RunResult(BaseModel):
         description="Knot ids the caller passed as terminals (or those derived "
         "from the tapestry's leaves).",
     )
-    outputs: dict[str, Any] = Field(
+    outputs: RunOutputs = Field(
         ...,
-        description="Per-knot output values for knots that produced Ok results.",
+        description="Per-knot outputs of knots that produced Ok results; persisted as "
+        "their content hashes.",
     )
     skipped: list[str] = Field(default_factory=list)
     exceptions: list[ExceptionRecord] = Field(default_factory=list[ExceptionRecord])
@@ -120,6 +125,14 @@ class RunResult(BaseModel):
         default_factory=dict,
         description="By what means — Python version, pirn version, platform.",
     )
+
+    def reading_values_from(self, store: DataStore | None) -> RunResult:
+        """This run with :attr:`outputs` read through ``store``.
+
+        For a run read back from a ``RunHistory``, which keeps output hashes
+        only: pass the ``DataStore`` the run wrote its values into.
+        """
+        return self.model_copy(update={"outputs": self.outputs.reading_from(store)})
 
     @property
     def succeeded(self) -> bool:

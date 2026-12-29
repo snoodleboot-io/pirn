@@ -5,9 +5,11 @@ DuckDB) and by the real-Postgres suite, so every ``RunHistory`` is held to the
 same PIR-878 contract:
 
 * the read-back ``RunResult`` has the same lineage hashes as the live one;
-* its ``outputs`` are the ``RunRecordJson`` audit view — ``__pirn_audit__`` for
-  an opaque value, ``__bytes_b64__`` for bytes, ``__pirn_value__`` for anything
-  else — never the live values;
+* its ``outputs`` are the live run's output hashes, never values (PIR-904):
+  reading one raises ``OutputNotRetainedError`` until the ``DataStore`` is
+  attached with ``reading_values_from``, which then serves the typed value;
+* open fields (``KnotLineage.extra``) are the ``RunRecordJson`` audit view —
+  ``__pirn_audit__`` for an opaque value, ``__pirn_value__`` for anything else;
 * ``KnotDiff.compare_runs`` sees no change between the live and read-back run;
 * a ``ReplaySession`` built from the read-back history serves the **typed**
   values, from the ``DataStore``.
@@ -18,12 +20,12 @@ Core cannot import ``pirn_agents``, so the opaque value is a core-only
 
 from __future__ import annotations
 
-import base64
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+import pytest
 from pydantic import BaseModel, ConfigDict
 
 from pirn.backends.base.data_store import DataStore
@@ -36,6 +38,7 @@ from pirn.core.payload import Payload
 from pirn.core.pirn_opaque_value import PirnOpaqueValue
 from pirn.core.run_request import RunRequest
 from pirn.core.run_result import RunResult
+from pirn.exceptions.output_not_retained_error import OutputNotRetainedError
 from pirn.knot_diff import KnotDiff
 from pirn.recording.replay_session import ReplaySession
 from pirn.security.credential_ref import CredentialRef
@@ -128,22 +131,20 @@ class AuditViewScenario:
         assert {row.knot_id: row.output_hash for row in back.lineage} == {
             row.knot_id: row.output_hash for row in live.lineage
         }
-        # outputs is the audit view, never the live values.
-        assert back.outputs["payload"] == {
-            "__pirn_audit__": AuditViewScenario.payload_tag,
-            "view": {"label": "frame-2"},
-        }
-        assert back.outputs["raw"] == {
-            "__bytes_b64__": base64.b64encode(bytes([0xFF, 0xFE, 2])).decode("ascii")
-        }
-        assert back.outputs["x"] == 2
+        # outputs keeps the output hashes, never the live values (PIR-904).
+        assert back.outputs.output_hashes == live.outputs.output_hashes
+        with pytest.raises(OutputNotRetainedError):
+            back.outputs["payload"]
+        typed = back.reading_values_from(data_store).outputs
+        payload_back = typed["payload"]
+        assert isinstance(payload_back, AuditPayload)
+        assert payload_back.metadata == AuditFrame(label="frame-2")
+        assert typed["raw"] == bytes([0xFF, 0xFE, 2])
+        assert typed["x"] == 2
         if with_array:
-            array = live.outputs["array"]
-            assert back.outputs["array"] == {
-                "__pirn_value__": "numpy.ndarray",
-                "shape": [2, 3],
-                "dtype": str(array.dtype),
-            }
+            assert (typed["array"] == live.outputs["array"]).all()
+        written = json.dumps(back.model_dump(mode="json"))
+        assert "frame-2" not in written
         # A diff by lineage sees nothing different.
         assert [diff for diff in KnotDiff.compare_runs(live, back) if diff.changed] == []
 
@@ -184,20 +185,21 @@ class AuditViewScenario:
             dispatcher="LocalDispatcher",
             started_at=now,
             finished_at=now,
-            extra={"cred": CredentialRef(secret), "note": "n\x00ul"},
+            extra={
+                "cred": CredentialRef(secret),
+                "note": "n\x00ul",
+                "nul": "a\x00b",
+                "wide": 10**5000,
+                "surrogate": "x\ud800y",
+                "in_model": SecretHolder(anything=CredentialRef(secret)),
+                "in_dataclass": SecretBox(cred=CredentialRef(secret)),
+            },
         )
         await history.record_run(
             RunResult(
                 run_id="awkward-run",
                 terminals_requested=["awkward"],
-                outputs={
-                    "nul": "a\x00b",
-                    "wide": 10**5000,
-                    "surrogate": "x\ud800y",
-                    "cred": CredentialRef(secret),
-                    "in_model": SecretHolder(anything=CredentialRef(secret)),
-                    "in_dataclass": SecretBox(cred=CredentialRef(secret)),
-                },
+                outputs={"cred": CredentialRef(secret)},
                 lineage=[row],
                 started_at=now,
                 finished_at=now,
@@ -207,19 +209,22 @@ class AuditViewScenario:
 
         back = await history.get_run("awkward-run")
         assert back is not None
-        assert back.outputs["nul"] == "a\\u0000b"
-        assert back.outputs["wide"] == {
+        rows = await history.query_lineage_by_knot_id("awkward")
+        assert [r.output_hash for r in rows] == ["sha256:awkward"]
+        extra = rows[0].extra
+        assert extra["note"] == "n\\u0000ul"
+        assert extra["nul"] == "a\\u0000b"
+        assert extra["wide"] == {
             "__pirn_value__": "builtins.int",
             "bits": (10**5000).bit_length(),
         }
-        assert back.outputs["surrogate"] == "x\\ud800y"
-        rows = await history.query_lineage_by_knot_id("awkward")
-        assert [r.output_hash for r in rows] == ["sha256:awkward"]
-        assert rows[0].extra["note"] == "n\\u0000ul"
+        assert extra["surrogate"] == "x\\ud800y"
+        assert extra["cred"]["__pirn_audit__"] == "pirn.security.credential_ref.CredentialRef"
+        # An output recorded without a hash keeps its key, and its value is gone.
+        assert "cred" in back.outputs
+        with pytest.raises(OutputNotRetainedError):
+            back.outputs["cred"]
         written = json.dumps(back.model_dump(mode="json")) + json.dumps(
             [r.model_dump(mode="json") for r in rows]
         )
         assert secret not in written
-        assert (
-            back.outputs["cred"]["__pirn_audit__"] == "pirn.security.credential_ref.CredentialRef"
-        )

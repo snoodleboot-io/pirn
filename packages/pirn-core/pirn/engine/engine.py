@@ -35,7 +35,7 @@ import sys
 import warnings
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
-from typing import Any, ClassVar
+from typing import Any, ClassVar, TypeGuard
 
 from pirn.backends.base.data_store import DataStore
 from pirn.backends.base.run_history import RunHistory
@@ -50,6 +50,7 @@ from pirn.core.result import Result
 from pirn.core.run_context import RunContext
 from pirn.core.run_context_vars import RunContextVars
 from pirn.core.run_nesting import RunNesting
+from pirn.core.run_outputs import RunOutputs
 from pirn.core.run_request import RunRequest
 from pirn.core.run_result import RunResult
 from pirn.core.skipped import Skipped
@@ -71,12 +72,15 @@ from pirn.engine.dispatchers.local_dispatcher import LocalDispatcher
 from pirn.engine.emitter_fanout import EmitterFanout
 from pirn.engine.governed_dispatch import GovernedDispatch
 from pirn.engine.lineage_recorder import LineageRecorder
+from pirn.engine.released_value import ReleasedValue
+from pirn.engine.run_held_values import RunHeldValues
 from pirn.engine.run_scoped_subscriber import RunScopedSubscriber
 from pirn.engine.run_value_hashes import RunValueHashes
 from pirn.engine.scheduling.dependency_tracker import DependencyTracker
 from pirn.engine.scheduling.ready_queue import ReadyQueue
 from pirn.engine.shed.shed import Shed
 from pirn.engine.value_persistence import ValuePersistence
+from pirn.exceptions.output_not_retained_error import OutputNotRetainedError
 from pirn.exceptions.required_parent_missing_error import RequiredParentMissingError
 from pirn.exceptions.unbound_parameter_error import UnboundParameterError
 from pirn.managers.knot_state import KnotState
@@ -229,14 +233,21 @@ class Engine:
         self._bind_parameters(shed, ctx)
 
         # results[knot_id] holds Ok | Err | Skipped, or absent if not yet
-        # considered.  We use the same dict for lineage I/O hash lookups.
+        # considered.  We use the same dict for lineage I/O hash lookups.  An
+        # output released mid-run is ``Ok(ReleasedValue)``: its hash, no value.
         results: dict[str, Result[Any]] = {}
 
         # Every value's content hash, computed once for the whole run and
         # reused as its output hash, its DataStore key, its lineage row and
-        # each child's input hash (PIR-886).  It holds the values it hashed,
-        # which are the ones ``results`` already keeps alive for the run.
+        # each child's input hash (PIR-886).  It holds the values it hashed
+        # until the run releases them.
         value_hashes = RunValueHashes()
+
+        # Consumer counts (PIR-904): an output is dropped from ``results``, the
+        # transport handles and the hash cache once every child has received
+        # it and it is in the DataStore, so a run's peak memory follows its
+        # live frontier rather than everything it produced.
+        held = RunHeldValues(shed, ctx.terminals_requested)
 
         # handles[knot_id] holds the TransportHandle for that knot's output,
         # written after each successful knot execution.
@@ -356,6 +367,7 @@ class Engine:
                         await EmitterFanout.emit_knot_result(
                             emitters, emitter_error_policy, kid, decision, row
                         )
+                        self._release_consumed(held, kid, results, handles, value_hashes)
                         self._enqueue(ready, tracker, shed, tracker.resolve(kid), feedback)
                         continue
 
@@ -369,8 +381,16 @@ class Engine:
                     # Materialize each parent value through the transport before
                     # dispatching so non-inline transports read from their store.
                     materialized = await self._materialize(
-                        knot, decision, shed, handles, handle_transports, active_transport
+                        knot,
+                        decision,
+                        shed,
+                        handles,
+                        handle_transports,
+                        active_transport,
+                        held,
+                        data_store,
                     )
+                    self._release_consumed(held, kid, results, handles, value_hashes)
                     # Dispatch a copy so run-derived state the knot stashes for
                     # ``lineage_extra`` lands on something this run owns.  Several
                     # knots write that state onto ``self``, and it is read back
@@ -463,6 +483,7 @@ class Engine:
                             started_transports[id(knot_transport)] = knot_transport
                         handles[kid] = await knot_transport.write(ctx.run_id, kid, result.value)
                         handle_transports[kid] = knot_transport
+                        held.produced(kid, result.value, out_hash, value_stored)
                     elif isinstance(result, Skipped):
                         # A knot that runs but produces Skipped (e.g. a
                         # BranchOutput whose branch wasn't selected, a Gate
@@ -560,9 +581,19 @@ class Engine:
         ctx.lineage.sort(key=lambda rec: report_key[rec.knot_id])
         ctx.skipped.sort(key=report_key.__getitem__)
         ctx.exceptions.sort_by_knot(lambda kid: tracker.sort_key(kid, kid in dispatched))
-        outputs = {
-            kid: result.value for kid in ordered_ids if isinstance(result := results[kid], Ok)
-        }
+        # Terminals, and values the store does not hold, are held; every
+        # released output is read back from the store on lookup (PIR-904).
+        ok_ids = [kid for kid in ordered_ids if isinstance(results[kid], Ok)]
+        outputs = RunOutputs(
+            hashes={kid: held.hash_of(kid) for kid in ok_ids},
+            held={
+                kid: value
+                for kid in ok_ids
+                if isinstance(result := results[kid], Ok)
+                and not isinstance(value := result.value, ReleasedValue)
+            },
+            store=data_store,
+        )
 
         run_result = ctx.finalize(outputs)
         for source_rec in ctx.knot_sources.values():
@@ -862,6 +893,60 @@ class Engine:
         )
         return result, parent_hashes, started_at, replayed, datetime.now(UTC)
 
+    @staticmethod
+    def _release_consumed(
+        held: RunHeldValues,
+        child_id: str,
+        results: dict[str, Result[Any]],
+        handles: dict[str, TransportHandle],
+        value_hashes: RunValueHashes,
+    ) -> None:
+        """Drop the outputs *child_id* was the last consumer of (PIR-904).
+
+        Called once the child has its inputs: dispatched with them, or settled
+        without running.  A parent whose value is in the ``DataStore`` and is
+        not a requested terminal is replaced in *results* by a
+        ``ReleasedValue`` carrying its hash; its transport handle goes, and
+        the hash cache forgets it unless another output is the same object.
+        """
+        for parent_id in held.received(child_id):
+            prior = results.get(parent_id)
+            if not held.may_release(parent_id) or not isinstance(prior, Ok):
+                continue
+            handles.pop(parent_id, None)
+            results[parent_id] = Ok(value=ReleasedValue(parent_id, held.hash_of(parent_id)))
+            value_hashes.forget(prior)
+            if held.release(parent_id, prior.value):
+                value_hashes.forget(prior.value)
+
+    @staticmethod
+    def _released_inside(value: object) -> ReleasedValue | None:
+        """The ``ReleasedValue`` inside an ``Ok`` a ``RECEIVE_ERRORS`` child receives."""
+        if not Engine._is_ok(value):
+            return None
+        inner = value.value
+        return inner if isinstance(inner, ReleasedValue) else None
+
+    @staticmethod
+    def _is_ok(value: object) -> TypeGuard[Ok[Any]]:
+        """Narrow to ``Ok[Any]``: a parent's ``Ok`` may wrap any value."""
+        return isinstance(value, Ok)
+
+    @staticmethod
+    async def _read_released(released: ReleasedValue, data_store: DataStore) -> Any:
+        """Read back a released output for a knot registered after its release."""
+        try:
+            return await data_store.get(released.content_hash)
+        except KeyError as exc:
+            raise OutputNotRetainedError(
+                knot_id=released.knot_id,
+                content_hash=released.content_hash,
+                reason=(
+                    "a knot registered mid-run consumes it after the run released it, "
+                    f"and {type(data_store).__name__} no longer holds it: {exc}"
+                ),
+            ) from exc
+
     async def _materialize(
         self,
         knot: Knot,
@@ -870,6 +955,8 @@ class Engine:
         handles: dict[str, TransportHandle],
         handle_transports: dict[str, DataTransport],
         default_transport: DataTransport,
+        held: RunHeldValues,
+        data_store: DataStore,
     ) -> dict[str, Any]:
         """Read each parent value through the transport before dispatch.
 
@@ -884,17 +971,36 @@ class Engine:
         ``Result`` objects (produced under ``RECEIVE_ERRORS`` policy) are
         passed through unchanged — they are small Python objects and are
         never written to the transport.
+
+        A parent's value is read through its transport once per run and the
+        one materialised object is shared by all its children, as
+        ``InlineTransport`` always did, until the last child has it (PIR-904).
+        A parent the run already released — only a knot registered mid-run
+        can consume one — is read back from the ``DataStore``.
         """
         name_to_parent = {e.name: e.parent_id for e in shed.parents_of(knot.knot_id)}
         out: dict[str, Any] = {}
         for name, value in decision.items():
+            if isinstance(value, ReleasedValue):
+                out[name] = await self._read_released(value, data_store)
+                continue
+            released = self._released_inside(value)
+            if released is not None:
+                out[name] = Ok(value=await self._read_released(released, data_store))
+                continue
             if isinstance(value, (Ok, Err, Skipped)):
                 out[name] = value
                 continue
             parent_id = name_to_parent.get(name)
             if parent_id is not None and parent_id in handles:
+                hit, shared = held.materialized(parent_id)
+                if hit:
+                    out[name] = shared
+                    continue
                 transport_for_parent = handle_transports.get(parent_id, default_transport)
-                out[name] = await transport_for_parent.read(handles[parent_id])
+                read = await transport_for_parent.read(handles[parent_id])
+                held.remember_materialized(parent_id, read)
+                out[name] = read
             else:
                 out[name] = value
         return out

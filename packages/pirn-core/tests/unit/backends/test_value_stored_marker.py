@@ -123,6 +123,7 @@ async def test_sqlite_adds_the_column_to_a_version_4_database(tmp_path: Any) -> 
     old = SQLiteHistory(path=path)
     old._ensure_init()
     old._conn.execute("ALTER TABLE lineage DROP COLUMN value_stored")
+    old._conn.execute("ALTER TABLE lineage DROP COLUMN seq")
     old._conn.execute("UPDATE pirn_schema_version SET version = 4 WHERE component = 'history'")
     old._conn.commit()
     old._conn.close()
@@ -139,4 +140,28 @@ async def test_sqlite_adds_the_column_to_a_version_4_database(tmp_path: Any) -> 
         version = conn.execute(
             "SELECT version FROM pirn_schema_version WHERE component = 'history'"
         ).fetchone()
-    assert version == (5,)
+    assert version == (6,)
+
+
+async def test_a_run_recorded_before_schema_6_reads_back_its_inline_lineage(
+    tmp_path: Any,
+) -> None:
+    # Arrange — a version-5 row: the run JSON carries its lineage, rows have no seq.
+    path = str(tmp_path / "v5.db")
+    history = SQLiteHistory(path=path)
+    result = await _record(history)
+    from pirn.backends.base.run_record_json import RunRecordJson
+
+    history._conn.execute(
+        "UPDATE runs SET payload_json = ? WHERE run_id = ?",
+        (RunRecordJson.dumps(result), result.run_id),
+    )
+    history._conn.execute("UPDATE lineage SET seq = NULL")
+    history._conn.commit()
+
+    # Act
+    loaded = await history.get_run(result.run_id)
+
+    # Assert
+    assert loaded is not None
+    assert [row.knot_id for row in loaded.lineage] == [row.knot_id for row in result.lineage]

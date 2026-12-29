@@ -19,6 +19,7 @@ from typing import Any, ClassVar
 from pirn.core.transport.data_transport import DataTransport
 from pirn.core.transport.serializers.serializer_registry import SerializerRegistry
 from pirn.core.transport.transport_handle import TransportHandle
+from pirn.core.value_sizer import ValueSizer
 
 
 class SmartTransport(DataTransport):
@@ -39,10 +40,16 @@ class SmartTransport(DataTransport):
         (e.g. ``numpy.ndarray``, ``pandas.DataFrame``).  Checked with
         ``isinstance``; evaluation is order-insensitive.
     serializer_registry:
-        Used to measure the serialised size of a value before writing.
-        If ``None``, falls back to ``pickle.dumps`` for the size probe —
-        this is only used for routing; the transports do their own
+        Used to measure the serialised size of a value whose size cannot be
+        read off it.  If ``None``, falls back to ``pickle.dumps`` for that
+        probe — this is only used for routing; the transports do their own
         serialisation.
+
+    A value that knows its own size — an array's ``nbytes``, a frame's
+    memory usage, the length of ``bytes``/``str``, a builtin container of
+    those — is routed by that size (:class:`~pirn.core.value_sizer.ValueSizer`),
+    never serialised just to be measured.  Only an opaque object is serialised
+    for the probe.
     """
 
     _log: ClassVar[logging.Logger] = logging.getLogger(__name__)
@@ -107,6 +114,8 @@ class SmartTransport(DataTransport):
         return self._fast
 
     def _probe_size(self, value: Any) -> int:
+        if ValueSizer.is_measurable(value):
+            return ValueSizer.estimate(value)
         if self._registry is not None:
             try:
                 serialiser = self._registry.get(value)

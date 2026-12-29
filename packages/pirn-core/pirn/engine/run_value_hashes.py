@@ -22,8 +22,10 @@ holds a strong reference to every value it has hashed: while the run is alive
 none of those values can be freed, so CPython cannot hand its address to a new
 object and an ``id()`` can never be mistaken for a different value (the
 address-reuse hazard of PIR-852).  The values it holds are the run's own
-results, which the engine keeps for the whole run anyway, so the cache costs no
-extra retention.
+results; when the engine releases an output (PIR-904) it calls :meth:`forget`
+so the cache does not keep the value alive, and the dropped entry can no longer
+be matched by a new object at the same address.  A released output's hash is
+answered from its :class:`~pirn.engine.released_value.ReleasedValue`.
 
 A value :meth:`ContentHasher.hash` cannot canonicalise gets the shared
 ``sha256:unhashable:<type>`` sentinel there.  The engine never keys a value by
@@ -40,6 +42,7 @@ from pirn.core.content_hasher import ContentHasher
 from pirn.core.ok import Ok
 from pirn.core.payload import Payload
 from pirn.core.unhashable_error import UnhashableError
+from pirn.engine.released_value import ReleasedValue
 from pirn.exceptions.unhashable_value_error import UnhashableValueError
 
 
@@ -67,6 +70,8 @@ class RunValueHashes:
         entry = self._by_identity.get(id(value))
         if entry is not None and entry[0] is value:
             return entry[1]
+        if isinstance(value, ReleasedValue):
+            return value.content_hash
         return self._remember(value, self._compute(value))
 
     def hash_output(self, value: object) -> str:
@@ -89,6 +94,12 @@ class RunValueHashes:
     def hash_inputs(self, inputs: dict[str, Any]) -> dict[str, str]:
         """Hash every input of a knot, keyed by input name."""
         return {name: self.hash(value) for name, value in inputs.items()}
+
+    def forget(self, value: object) -> None:
+        """Drop the cached hash of exactly ``value``, releasing the reference to it."""
+        entry = self._by_identity.get(id(value))
+        if entry is not None and entry[0] is value:
+            del self._by_identity[id(value)]
 
     def _remember(self, value: object, digest: str) -> str:
         self._by_identity[id(value)] = (value, digest)

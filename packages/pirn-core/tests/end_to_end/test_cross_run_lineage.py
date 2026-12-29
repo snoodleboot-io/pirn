@@ -102,7 +102,8 @@ async def test_complete_run_persisted_in_history():
     fetched = await t.history.get_run("my-special-run")
     assert fetched is not None
     assert fetched.run_id == "my-special-run"
-    assert fetched.outputs == result.outputs
+    assert fetched.outputs.output_hashes == result.outputs.output_hashes
+    assert fetched.reading_values_from(t.data_store).outputs == result.outputs
 
 
 async def test_data_store_holds_values_by_hash():

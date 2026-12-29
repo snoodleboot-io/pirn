@@ -307,6 +307,32 @@ class CloudObjectStore(DataStore):
         payload = await self._get_bytes(self._object_key(content_hash))
         return self._deserialize(self._verify(payload))
 
+    def get_blocking(self, content_hash: str) -> Any:
+        """:meth:`get` without the caller's event loop (see :meth:`DataStore.get_blocking`).
+
+        The held SDK client may be bound to the loop that created it, so the
+        read goes through a throwaway ``ObjectStore`` built for it on a
+        private loop, and closed again.
+        """
+        return DataStore._run_privately(  # pyright: ignore[reportPrivateUsage]  # the base class's own helper
+            lambda: self._get_with_fresh_store(content_hash)
+        )
+
+    async def _get_with_fresh_store(self, content_hash: str) -> Any:
+        key = self._object_key(content_hash)
+        store = self._build_object_store()
+        chunks: list[bytes] = []
+        try:
+            async for chunk in await store.get(key):
+                chunks.append(chunk)
+        except Exception as exc:
+            if store.is_not_found(exc):
+                raise KeyError(key) from exc
+            raise
+        finally:
+            await store.close()
+        return self._deserialize(self._verify(b"".join(chunks)))
+
     async def has(self, content_hash: str) -> bool:
         """Return ``True`` if a value is stored under ``content_hash``.
 

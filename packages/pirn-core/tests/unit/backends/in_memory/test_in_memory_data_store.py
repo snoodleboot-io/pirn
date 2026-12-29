@@ -173,7 +173,7 @@ class TestInMemoryDataStoreEvictionIsLoud(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueEvictedError) as ctx:
             await store.get("sha256:gone")
         self.assertEqual(ctx.exception.content_hash, "sha256:gone")
-        self.assertEqual(ctx.exception.max_values, 1)
+        self.assertIn("1 values", ctx.exception.ceiling)
 
     async def test_value_evicted_error_is_a_key_error(self) -> None:
         # Arrange — the documented DataStore read contract is KeyError, and
@@ -200,7 +200,7 @@ class TestInMemoryDataStoreEvictionIsLoud(unittest.IsolatedAsyncioTestCase):
         # guessing between eviction, a typo and the wrong store.
         message = str(ctx.exception)
         self.assertIn("evicted", message)
-        self.assertIn("ceiling of 1", message)
+        self.assertIn("ceiling of 1 values", message)
         self.assertNotIn("'sha256:gone'\"", message)
 
     async def test_a_hash_that_was_never_written_is_a_plain_key_error(self) -> None:
@@ -249,3 +249,65 @@ class TestInMemoryDataStoreEvictionIsLoud(unittest.IsolatedAsyncioTestCase):
         except KeyError:
             return
         self.fail(f"evicted read returned {result!r} instead of raising")
+
+
+class TestInMemoryDataStoreByteBudget(unittest.IsolatedAsyncioTestCase):
+    """The working set is bounded by estimated bytes, LRU first (PIR-904)."""
+
+    async def test_default_budget_is_256_mib(self) -> None:
+        store = InMemoryDataStore()
+        self.assertEqual(store.retention.max_total_bytes, 256 * 1024 * 1024)
+        self.assertTrue(store.retention.is_bounded)
+
+    async def test_least_recently_used_values_go_once_the_budget_is_exceeded(self) -> None:
+        store = InMemoryDataStore(max_total_bytes=3000)
+        await store.put("sha256:a", b"a" * 1000)
+        await store.put("sha256:b", b"b" * 1000)
+        await store.get("sha256:a")  # refresh: b is now least recently used
+        await store.put("sha256:c", b"c" * 1500)
+        self.assertTrue(await store.has("sha256:a"))
+        self.assertFalse(await store.has("sha256:b"))
+        self.assertTrue(await store.has("sha256:c"))
+        with self.assertRaises(ValueEvictedError):
+            await store.get("sha256:b")
+
+    async def test_a_value_larger_than_the_budget_is_kept_until_the_next_write(self) -> None:
+        store = InMemoryDataStore(max_total_bytes=100)
+        await store.put("sha256:small", b"x")
+        await store.put("sha256:huge", b"h" * 1000)
+        self.assertFalse(await store.has("sha256:small"))
+        self.assertEqual(await store.get("sha256:huge"), b"h" * 1000)
+        await store.put("sha256:next", b"n")
+        self.assertFalse(await store.has("sha256:huge"))
+
+    async def test_scrub_and_overwrite_keep_the_running_total_exact(self) -> None:
+        store = InMemoryDataStore(max_total_bytes=2500)
+        await store.put("sha256:a", b"a" * 1000)
+        await store.put("sha256:a", b"a" * 1000)
+        await store.put("sha256:b", b"b" * 1000)
+        await store.scrub("sha256:b")
+        await store.put("sha256:c", b"c" * 1400)
+        self.assertTrue(await store.has("sha256:a"))
+        self.assertTrue(await store.has("sha256:c"))
+
+    async def test_get_blocking_reads_without_an_event_loop(self) -> None:
+        store = InMemoryDataStore()
+        await store.put("sha256:v", [1, 2])
+        self.assertEqual(store.get_blocking("sha256:v"), [1, 2])
+        with self.assertRaises(KeyError):
+            store.get_blocking("sha256:missing")
+
+    async def test_max_value_bytes_measures_an_array_without_encoding_it(self) -> None:
+        from unittest import mock
+
+        import numpy as np
+
+        from pirn.backends.base.value_codec import ValueCodec
+
+        with mock.patch.object(
+            ValueCodec, "encode", autospec=True, side_effect=ValueCodec.encode
+        ) as encode:
+            store = InMemoryDataStore(max_value_bytes=1000)
+            self.assertFalse(await store.put("sha256:big", np.zeros(1000)))
+            self.assertTrue(await store.put("sha256:ok", np.zeros(10)))
+        self.assertEqual(encode.call_count, 0)
