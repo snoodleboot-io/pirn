@@ -38,7 +38,7 @@ dependencies = ["pirn-core>=0.9.0,<0.10.0"]  # lockstep floor (ADR-6 / constrain
 health  = [
     "pydicom>=2.4",
     "mne>=1.6",
-    "nibabel>=5.2",
+    "nibabel>=5.3",
     "pyfaidx>=0.7",
     "pysam>=0.22",
     "fhir.resources>=7.1",
@@ -53,7 +53,7 @@ health  = [
 mri = [
     "SimpleITK>=2.3",
     "dipy>=1.9",
-    "nibabel>=5.2",
+    "nibabel>=5.3",
 ]
 # Genomics subset — file formats only (FASTA, FASTQ, VCF, BCF); resolves
 # independently of the full `health` extra.

@@ -13,6 +13,8 @@ from pirn.connectors.file_formats.batch_file_format import (
     BatchFileFormat,
 )
 from pirn.connectors.file_formats.nifti_format import NiftiFormat
+from pirn.exceptions.backend_capability_error import BackendCapabilityError
+from pirn.exceptions.data_loss_error import DataLossError
 from tests.unit.domains.connectors.file_formats._format_round_trip import (
     FormatRoundTrip,
 )
@@ -156,3 +158,76 @@ class TestNiftiFormatMissingDep(unittest.IsolatedAsyncioTestCase):
         with patch.dict("sys.modules", {"nibabel": None}):
             with self.assertRaisesRegex(ImportError, 'pip install "pirn-health\\[health\\]"'):
                 await NiftiFormat()._decode_full(b"not-nifti")
+
+
+class TestNiftiFormatNoDataLoss(unittest.IsolatedAsyncioTestCase):
+    @staticmethod
+    def _save(image) -> bytes:
+        import tempfile
+        from pathlib import Path
+
+        import nibabel as nib
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "image.nii"
+            nib.save(image, str(path))
+            return path.read_bytes()
+
+    async def test_64_bit_integers_keep_every_bit(self) -> None:
+        import nibabel as nib
+        import numpy as np
+
+        data = np.array([2**53 + 1, 5], dtype=np.int64).reshape(2, 1, 1)
+        payload = self._save(nib.Nifti1Image(data, np.eye(4), dtype=np.int64))
+
+        (record,) = await _decode_bytes(NiftiFormat(), payload)
+
+        assert np.frombuffer(record["data"], dtype=record["dtype"]).tolist() == [2**53 + 1, 5]
+
+    async def test_extensions_and_header_survive_a_round_trip(self) -> None:
+        import nibabel as nib
+        import numpy as np
+
+        image = nib.Nifti1Image(np.zeros((2, 2, 2), np.int16), np.eye(4))
+        image.header["descrip"] = b"session 7"
+        image.header.extensions.append(nib.nifti1.Nifti1Extension("comment", b"sidecar"))
+        fmt = NiftiFormat()
+
+        records = await _decode_bytes(fmt, self._save(image))
+        (again,) = await _decode_bytes(fmt, await FormatRoundTrip.encode(fmt, records))
+
+        for record in (records[0], again):
+            assert [e["code"] for e in record["extensions"]] == [6]
+            assert record["extensions"][0]["content"].rstrip(b"\x00") == b"sidecar"
+            assert record["header"]["descrip"] == b"session 7"
+
+    async def test_nibabel_without_extension_bytes_raises_capability_error(self) -> None:
+        import nibabel as nib
+        import numpy as np
+
+        class _OldExtension:
+            """The nibabel 5.2 extension surface: no ``content``."""
+
+            def get_code(self) -> int:
+                return 6
+
+        image = nib.Nifti1Image(np.zeros((2, 2, 2), np.int16), np.eye(4))
+        payload = self._save(image)
+        loaded = nib.Nifti1Image.from_bytes(payload)
+        loaded.header.extensions = [_OldExtension()]
+        with patch("nibabel.load", return_value=loaded):
+            with self.assertRaisesRegex(BackendCapabilityError, "nibabel>=5.3"):
+                await _decode_bytes(NiftiFormat(), payload)
+
+    async def test_structured_voxels_raise(self) -> None:
+        import nibabel as nib
+        import numpy as np
+
+        rgb = np.zeros((2, 2, 2), dtype=[("R", "u1"), ("G", "u1"), ("B", "u1")])
+        with self.assertRaisesRegex(DataLossError, "structured"):
+            await _decode_bytes(NiftiFormat(), self._save(nib.Nifti1Image(rgb, np.eye(4))))
+
+    async def test_encoding_a_second_record_raises(self) -> None:
+        records = await _decode_bytes(NiftiFormat(), _make_nifti_bytes())
+        with self.assertRaisesRegex(DataLossError, "holds one image"):
+            await FormatRoundTrip.encode(NiftiFormat(), records * 2)

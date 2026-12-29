@@ -116,7 +116,9 @@ _MAX_SPECIALIZATION_MODULES = 430
 # ``CanonicalJsonStream`` (streamed, iterative hashing), ``ValueSizer`` (sizes
 # without serialising), ``RunHeldValues`` and ``ReleasedValue`` (the engine's
 # consumer counts): measured 1441.
-_MAX_REGISTRY_ENTRIES = 1441
+# PIR-872 (reader data loss): +1 in core, ``DataLossError`` (content a
+# file-format record cannot represent): measured 1442 (CI, py3.11).
+_MAX_REGISTRY_ENTRIES = 1442
 
 # Linear in the entry ceiling, not quadratic. sweet_tea >= 0.2.65 keys the
 # duplicate check off a set, so a bare import performs *zero* Entry comparisons;

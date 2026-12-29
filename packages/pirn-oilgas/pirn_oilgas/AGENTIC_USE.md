@@ -209,7 +209,7 @@ with Tapestry() as t:
 |--------|-------|---------------|------------------------------|------|-------|
 | SEG-Y | `SegyFormat` | `segyio` (bundled in `oilgas`) | trace: `trace_index`, `header` (dict), `data` (float32 bytes big-endian) | yes | yes |
 | LAS | `LasFormat` | `lasio` (bundled in `oilgas`) | file: `curves` (list[str]), `data` (list[list[float]]), `metadata` (dict) | yes | yes |
-| DLIS | `DlisFormat` | `pip install dlisio` | channel×frame: `frame_name`, `channel_name`, `data` (bytes; `b""` on corrupt channel) | yes | no |
+| DLIS | `DlisFormat` | `pip install dlisio` | channel×frame: `logical_file`, `frame_name`, `channel_name`, `data`, `dtype`, `shape`, `units`, `skipped_objects`; raises `DataLossError` rather than returning partial data | yes | no |
 | WITSML | `WitsmlFormat` | `defusedxml`, `lxml` (transitive) | `<log>`/`<well>` element: flat dict, two-level nesting as `"parent.child"` | yes | yes |
 | PRODML | `ProdmlFormat` | `defusedxml`, `lxml` (transitive) | top-level child element: flat dict (same shape as WITSML) | yes | yes |
 | RESQML | `ResqmlFormat` | `defusedxml`, `lxml` (transitive) | top-level child element: flat dict; **HDF5 sidecar arrays not included** | yes | yes |

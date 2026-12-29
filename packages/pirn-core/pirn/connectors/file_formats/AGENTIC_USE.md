@@ -188,6 +188,7 @@ fmt = CompressedFileFormat(inner=JsonFormat(), codec="zstd")
 ## Constraints and gotchas
 
 - **Domain-specific formats require their own extras.** e.g. DICOM needs `pirn-health[health]`, BAM/SAM/CRAM/BCF need `pirn-health[genomics]`, SEG-Y needs `pirn-oilgas[oilgas]`, ONNX needs `pirn-core[onnx]`. The exact extra is the one in the format's `OptionalDependency.require(...)` call; the quick reference below lists the common ones.
+- **GRIB, DLIS, ROOT, NIfTI and mzML never return partial data.** Content a record cannot carry raises `pirn.exceptions.data_loss_error.DataLossError`; objects outside the record shape are named in `skipped_objects` / `skipped_chromatograms` (each module docstring lists which).
 - **`DlisFormat` and `RootFormat` are read-only.** `encode()` raises `NotImplementedError` — these are read formats only.
 - **`BamFormat` and `CramFormat` require a reference genome for CRAM decoding.** Pass `reference_path=` to the constructor.
 - **`TfSavedModelFormat` encodes/decodes a directory, not a single file.** The store knot must support directory-level reads and writes.
