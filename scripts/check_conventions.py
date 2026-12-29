@@ -50,16 +50,33 @@ definitions of the primitives the rules describe, named by fully qualified class
 Test code
 ---------
 Test code (anything under a ``tests`` directory, and every ``conftest.py``) is held to
-the rules about *meaning* — suppressions, deprecation, aliases, knot design — and not
-to the six structural rules in ``ConventionScan.structural_rules``, which are about
-file layout. That boundary is a **product decision, not an engineering one**: pytest
-collects module-level ``def test_...`` functions and groups them in ``Test*`` classes,
-so "one class per file", "no module-level function" and "filename matches the class"
-would have to be restated for tests before they could be enforced there
-(``.claude/conventions/languages/python.md`` does not currently say what it wants of a
-test module). Until it does, enforcing them would mean 5,342 findings across the seven
-packages' test trees with no rule to appeal to. Every other rule applies to test code
-exactly as it applies to source.
+the suppression, deprecation, alias and re-export rules exactly as source is. It is
+spared the rules in ``ConventionScan.structural_rules`` and
+``ConventionScan.knot_design_rules``.
+
+Decision 2 (PIR-872) allows exactly two of those exemptions, because pytest collects
+module-level ``def test_...`` functions and fixtures close over their test:
+``module_level_function`` and ``nested_def_missing_override``. The rest are wider than
+the decision and remain only because enforcing them today would surface, across the
+seven packages' and ``scripts/``' test trees (counted on main at the PIR-872 change):
+
+==============================  ========
+rule                            findings
+==============================  ========
+``filename_mismatch``              1,291
+``multi_class_file``               1,125
+``module_level_constant``            837
+``knot_self_assignment``             100
+``knot_process_kwargs_name``          20
+``knot_init_impure``                   5
+``gate_wrong_base``                    4
+``knot_super_init_argument``           0
+``knot_property``                      0
+==============================  ========
+
+``reexport_module`` had no findings in test code and is no longer exempt. Each of the
+others leaves its set once its findings are fixed; none of them is a rule test code is
+meant to be excused from.
 
 CLI contract
 ------------

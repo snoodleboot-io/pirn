@@ -11,6 +11,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+#### The upserter writes concurrently within the run's limits, and the knot checker resolves classes instead of matching names (PIR-872)
+- **`IncrementalUpserter.upsert` runs a document's delta writes and deletes concurrently.** Each write beyond the first holds a slot of the run's admission gate under the calling knot's identity, so writes count against that knot's `ConcurrencyLimits` group (`ingest_docs` and `max_concurrency` in `IngestionPipeline`) and against `max_in_flight`. Writes take free slots without waiting, so they cannot deadlock.
+  - Without a run or a group limit, at most 8 writes run at once.
+  - New keyword `upsert(..., knot=)`, which `DocumentIngest` passes.
+  - Re-indexing 200 changed chunks against a store with 5 ms writes takes 0.15 s instead of 1.06 s.
+  - With several failures, the one raised is the earliest in operation order among those that have failed.
+- **Convention gate: knot constructors are judged by what the callee resolves to,** not by its name.
+  - Only these count as wiring: pirn's fan-in node classes (`Map`, `ZipMap`, `DictMap`, `Aggregator`, `Reduce`, `Parameter`) and their subclasses, `KnotConfig` and its subclasses, and pure builtins that are not shadowed.
+  - A user class named `Map` or `FooConfig`, or a callee the checker cannot resolve, is not wiring.
+  - The `_bootstrap` seam exemption is removed, so the five framework roots are the only exemption.
+  - Test code is no longer exempt from `reexport_module`.
+
 #### pirn-agents memory, retrieval and conversation knots scale with their inputs (PIR-904)
 - **Near-duplicate grouping** scores only candidate pairs, using an inverted index and a size bound, instead of every pair. `MemoryConsolidator` runs it off the event loop. With 3,200 records it is 7–75x faster depending on vocabulary, and the groups are unchanged.
 - **Breaking: `KeyedLineageStore.put` writes its lineage row directly** instead of running a one-knot `Tapestry`. A put takes 0.09 ms instead of 3.5 ms. The run record keeps `run_path` and `actor` as before, and a write made inside a run now records that run as `parent_run_id`, so `RunHistory.children_of` returns it. The record has `dispatcher="KeyedLineageStore"` and no source snapshot, status events, environment or runtime info.

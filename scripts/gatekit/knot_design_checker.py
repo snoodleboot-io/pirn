@@ -37,10 +37,18 @@ Framework roots
 ---------------
 A root is named by its fully qualified class id, never by file name or class name, so a
 class that merely reuses ``Knot`` or ``Aggregator`` as its name in another file or
-package is an ordinary knot and is checked. See ``framework_root_ids`` for the three
-roots and why each one is one, and ``_check_init`` for the one further, *evidence-based*
-exemption: a pirn-core knot that wires itself through ``Knot``'s private ``_bootstrap``
-seam is defining a primitive rather than being wired by the framework.
+package is an ordinary knot and is checked. See ``framework_root_ids`` for the five
+roots and why each one is one. Those five are the *only* exemption: a knot that wires
+itself through ``Knot``'s private ``_bootstrap`` seam instead of ``super().__init__`` is
+not a sixth one, it is a ``knot_init_impure`` finding.
+
+Wiring is resolved, not guessed
+-------------------------------
+``knot_super_init_argument`` and ``knot_init_impure`` accept a call as pure wiring only
+when ``ClassHierarchyIndex`` resolves its callee to something that cannot reach out:
+pirn's fan-in node classes (``fan_in_node_ids``), a ``KnotConfig`` (``config_root_ids``),
+or a pure builtin that the module has not shadowed. A user class that happens to be
+called ``Map`` or ``FooConfig``, or a callee the index cannot resolve, is not wiring.
 """
 
 from __future__ import annotations
@@ -91,14 +99,28 @@ class KnotDesignChecker:
             "pirn.nodes.reduce_.Reduce",
         }
     )
-    _fan_in_node_names: ClassVar[frozenset[str]] = frozenset(
-        {"Aggregator", "Reduce", "Parameter", "Map", "ZipMap", "DictMap"}
+    # Constructing one of these only describes how parents feed a knot, so it is wiring.
+    # Subclasses count: a subclass of Aggregator, Reduce or Parameter is itself a knot
+    # whose own constructor these rules check. Map, ZipMap and DictMap are construction
+    # -time markers that Knot.__init__ unwraps.
+    fan_in_node_ids: ClassVar[frozenset[str]] = frozenset(
+        {
+            "pirn.core.dict_map.DictMap",
+            "pirn.core.map.Map",
+            "pirn.core.parameter.Parameter",
+            "pirn.core.zip_map.ZipMap",
+            "pirn.nodes.aggregator.Aggregator",
+            "pirn.nodes.reduce_.Reduce",
+        }
     )
+    # The framework config a knot is constructed with (``_config=KnotConfig(...)``). It
+    # is the only config type knot constructors in the workspace build: every other
+    # ``…Config`` the old name test let through was trusted for its spelling alone.
+    config_root_ids: ClassVar[frozenset[str]] = frozenset({"pirn.core.knot_config.KnotConfig"})
     _property_decorators: ClassVar[frozenset[str]] = frozenset({"property", "cached_property"})
     _max_wiring_depth: ClassVar[int] = 8
-    _bootstrap_seam: ClassVar[str] = "_bootstrap"
     _mutable_prefix: ClassVar[str] = "_mutable_"
-    _core_module_prefix: ClassVar[str] = "pirn."
+    _builtins_prefix: ClassVar[str] = "builtins."
     # Calls that only rearrange values already in hand. Wiring may reshape its inputs;
     # what it may not do is reach out — open a file, query a store, ask a provider.
     _structural_calls: ClassVar[frozenset[str]] = frozenset(
@@ -155,7 +177,7 @@ class KnotDesignChecker:
                 continue
             if not self._index.is_subclass(class_id, frozenset({self.knot_root_id})):
                 continue
-            violations.extend(self._check_init(source_file.path, node))
+            violations.extend(self._check_init(source_file, node))
             violations.extend(self._check_self_assignment(source_file.path, node))
             violations.extend(self._check_property(source_file.path, node))
             violations.extend(self._check_process_kwargs(source_file.path, node))
@@ -199,7 +221,7 @@ class KnotDesignChecker:
 
     # -- __init__ ------------------------------------------------------------
 
-    def _check_init(self, path: Path, node: ast.ClassDef) -> list[Violation]:
+    def _check_init(self, source_file: SourceFile, node: ast.ClassDef) -> list[Violation]:
         """Every statement of ``__init__`` is a guard, a wiring assignment or the
         one call that hands the wiring to the framework.
 
@@ -214,15 +236,14 @@ class KnotDesignChecker:
           question, not this rule's);
         * exactly one ``super().__init__(...)``.
 
-        A pirn-core knot whose ``__init__`` instead goes through ``Knot``'s private
-        ``_bootstrap`` seam is *defining* a framework primitive rather than being wired
-        by the framework: it proves, in code, that ``Knot.__init__``'s kwargs
-        introspection cannot describe its shape (``Branch`` builds one child knot per
-        branch name; ``Reduce`` reads ``combine``'s signature to choose its form). Those
-        two rules do not apply to it — the others still do. This is a *criterion*, not a
-        list of blessed files: the ``pirn/nodes/`` path allowlist it replaces covered 21
-        files and hid 28 findings, including one in ``nested_run_knot.py``, and
-        ``_bootstrap`` being private is what keeps the criterion inside pirn-core.
+        There is no ``_bootstrap`` exemption. Every class that wires itself through
+        ``Knot``'s private ``_bootstrap`` seam (``Knot``, ``Aggregator``, ``Parameter``)
+        is already one of ``framework_root_ids`` and never reaches this method;
+        ``Branch`` and ``Reduce`` moved to the public constructor (PIR-873). The
+        exemption this replaces matched *any* ``self._bootstrap`` reference in a
+        ``pirn.``-prefixed class — an assignment such as ``self._bootstrap =
+        bootstrap_servers`` included — so it was wider than the primitives it was
+        written for while exempting nothing those roots did not already cover.
         """
         init = AstShapes.find_method(node, "__init__")
         if init is None:
@@ -230,16 +251,14 @@ class KnotDesignChecker:
         body = AstShapes.without_docstring(init.body)
         if not body:
             return []
-        in_core = (self._index.class_id(node) or "").startswith(self._core_module_prefix)
-        if in_core and self._uses_bootstrap_seam(init):
-            return []
+        path = source_file.path
         wiring_call: ast.Call | None = None
         for stmt in body:
-            call = self._wiring_call(stmt, in_core=False)
+            call = self._wiring_call(stmt)
             if call is not None and wiring_call is None:
                 wiring_call = call
                 continue
-            if self._is_wiring_statement(stmt):
+            if self._is_wiring_statement(source_file, stmt):
                 continue
             return [
                 Violation(
@@ -263,7 +282,7 @@ class KnotDesignChecker:
         unwired = [
             ast.unparse(argument)
             for argument in self._call_arguments(wiring_call)
-            if not self._is_wiring(argument, 0)
+            if not self._is_wiring(source_file, argument, 0)
         ]
         if unwired:
             return [
@@ -278,7 +297,7 @@ class KnotDesignChecker:
             ]
         return []
 
-    def _is_wiring_statement(self, stmt: ast.stmt) -> bool:
+    def _is_wiring_statement(self, source_file: SourceFile, stmt: ast.stmt) -> bool:
         """A guard, a wiring assignment, or an ``if`` whose branches are only those.
 
         ``if check is not None: parents["check"] = check`` wires an optional parent; the
@@ -287,14 +306,14 @@ class KnotDesignChecker:
         if isinstance(stmt, ast.Raise):
             return True
         if isinstance(stmt, ast.If):
-            if not self._is_wiring(stmt.test, 0):
+            if not self._is_wiring(source_file, stmt.test, 0):
                 return False
             return all(
-                self._is_wiring_statement(inner)
+                self._is_wiring_statement(source_file, inner)
                 for block in AstShapes.nested_blocks(stmt)
                 for inner in block
             )
-        return self._is_wiring_assignment(stmt)
+        return self._is_wiring_assignment(source_file, stmt)
 
     @staticmethod
     def _call_arguments(call: ast.Call) -> list[ast.expr]:
@@ -317,20 +336,9 @@ class KnotDesignChecker:
             names.add(arguments.kwarg.arg)
         return names
 
-    @classmethod
-    def _uses_bootstrap_seam(cls, init: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-        """``__init__`` wires itself through ``Knot``'s private ``_bootstrap`` seam."""
-        return any(
-            isinstance(node, ast.Attribute)
-            and node.attr == cls._bootstrap_seam
-            and isinstance(node.value, ast.Name)
-            and node.value.id == "self"
-            for node in ast.walk(init)
-        )
-
-    @classmethod
-    def _wiring_call(cls, stmt: ast.stmt, *, in_core: bool) -> ast.Call | None:
-        """``super().__init__(...)``, or ``self._bootstrap(...)`` inside pirn-core."""
+    @staticmethod
+    def _wiring_call(stmt: ast.stmt) -> ast.Call | None:
+        """``super().__init__(...)`` as a statement of its own."""
         if not (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call)):
             return None
         call = stmt.value
@@ -344,21 +352,14 @@ class KnotDesignChecker:
             and func.value.func.id == "super"
         ):
             return call
-        if (
-            in_core
-            and func.attr == cls._bootstrap_seam
-            and isinstance(func.value, ast.Name)
-            and func.value.id == "self"
-        ):
-            return call
         return None
 
-    def _is_wiring_assignment(self, stmt: ast.stmt) -> bool:
+    def _is_wiring_assignment(self, source_file: SourceFile, stmt: ast.stmt) -> bool:
         """An assignment of a wiring value to a local name or to ``self.<attr>``."""
         if not isinstance(stmt, (ast.Assign, ast.AnnAssign)):
             return False
         value = AstShapes.assigned_value(stmt)
-        if value is None or not self._is_wiring(value, 0):
+        if value is None or not self._is_wiring(source_file, value, 0):
             return False
         targets = AstShapes.assignment_targets(stmt)
         return all(
@@ -370,7 +371,7 @@ class KnotDesignChecker:
             for target in targets
         )
 
-    def _is_wiring(self, node: ast.expr, depth: int) -> bool:
+    def _is_wiring(self, source_file: SourceFile, node: ast.expr, depth: int) -> bool:
         """True when ``node`` only names inputs, literals and fan-in nodes.
 
         This is what makes ``knot_super_init_argument`` real: a dict *comprehension*
@@ -387,72 +388,91 @@ class KnotDesignChecker:
         if isinstance(node, (ast.Attribute, ast.Subscript)):
             inner = AstShapes.chain_root(node)
             if isinstance(inner, ast.Call):
-                return self._is_wiring(inner, depth + 1)
+                return self._is_wiring(source_file, inner, depth + 1)
             # An attribute read — of an input, of a class attribute, of an imported
             # name — computes nothing and reaches nowhere.
             return isinstance(inner, ast.Name)
         if isinstance(node, (ast.BoolOp, ast.IfExp, ast.Compare, ast.UnaryOp, ast.BinOp)):
             return all(
-                self._is_wiring(child, depth + 1)
+                self._is_wiring(source_file, child, depth + 1)
                 for child in ast.iter_child_nodes(node)
                 if isinstance(child, ast.expr)
             )
         if isinstance(node, ast.JoinedStr):
             return all(
-                self._is_wiring(value.value, depth + 1)
+                self._is_wiring(source_file, value.value, depth + 1)
                 for value in node.values
                 if isinstance(value, ast.FormattedValue)
             )
         if isinstance(node, ast.Starred):
-            return self._is_wiring(node.value, depth + 1)
+            return self._is_wiring(source_file, node.value, depth + 1)
         if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
-            return all(self._is_wiring(element, depth + 1) for element in node.elts)
+            return all(self._is_wiring(source_file, element, depth + 1) for element in node.elts)
         if isinstance(node, ast.Dict):
             return all(
-                (key is None or self._is_wiring(key, depth + 1))
-                and self._is_wiring(value, depth + 1)
+                (key is None or self._is_wiring(source_file, key, depth + 1))
+                and self._is_wiring(source_file, value, depth + 1)
                 for key, value in zip(node.keys, node.values, strict=True)
             )
         if isinstance(node, (ast.DictComp, ast.SetComp, ast.ListComp, ast.GeneratorExp)):
-            return self._is_wiring_comprehension(node, depth)
+            return self._is_wiring_comprehension(source_file, node, depth)
         if isinstance(node, ast.Call):
-            return self._is_structural_call(node, depth)
+            return self._is_structural_call(source_file, node, depth)
         return False
 
     def _is_wiring_comprehension(
         self,
+        source_file: SourceFile,
         node: ast.DictComp | ast.SetComp | ast.ListComp | ast.GeneratorExp,
         depth: int,
     ) -> bool:
         for generator in node.generators:
-            if not self._is_wiring(generator.iter, depth + 1):
+            if not self._is_wiring(source_file, generator.iter, depth + 1):
                 return False
-            if not all(self._is_wiring(test, depth + 1) for test in generator.ifs):
+            if not all(self._is_wiring(source_file, test, depth + 1) for test in generator.ifs):
                 return False
         if isinstance(node, ast.DictComp):
-            return self._is_wiring(node.key, depth + 1) and self._is_wiring(node.value, depth + 1)
-        return self._is_wiring(node.elt, depth + 1)
+            return self._is_wiring(source_file, node.key, depth + 1) and self._is_wiring(
+                source_file, node.value, depth + 1
+            )
+        return self._is_wiring(source_file, node.elt, depth + 1)
 
-    def _is_structural_call(self, node: ast.Call, depth: int) -> bool:
+    def _is_structural_call(self, source_file: SourceFile, node: ast.Call, depth: int) -> bool:
         """A call that only rearranges values: a fan-in node, a config, a pure builtin.
 
         ``open(path).read()`` and ``client.fetch()`` are not among them, which is what
         makes ``cache={k: open(k).read() for k in paths}`` — accepted by the old rule
         because "any dict comprehension counts as fan-in" — a finding.
+
+        The callee is *resolved*: a fan-in node or a config must be a class the index
+        resolves to (a subclass of) one of ``fan_in_node_ids`` / ``config_root_ids``,
+        and a builtin must resolve to ``builtins.<name>``, i.e. not be shadowed by an
+        import or a definition in the module. The name tests this replaces trusted any
+        callee spelled ``Map`` or ending in ``Config``, so a user ``FooConfig`` that
+        opened a file inside ``super().__init__(...)`` passed as wiring.
         """
-        name = AstShapes.dotted_name(node.func).rsplit(".", 1)[-1]
-        structural = (
-            name in self._fan_in_node_names
-            or name in self._structural_calls
-            or name.endswith("Config")
-        )
+        structural = self._is_structural_callee(source_file, node.func)
         if not structural and isinstance(node.func, ast.Attribute):
-            structural = name in self._structural_reads and self._is_wiring(
-                node.func.value, depth + 1
+            structural = node.func.attr in self._structural_reads and self._is_wiring(
+                source_file, node.func.value, depth + 1
             )
         if not structural:
             return False
-        return all(self._is_wiring(argument, depth + 1) for argument in self._call_arguments(node))
+        return all(
+            self._is_wiring(source_file, argument, depth + 1)
+            for argument in self._call_arguments(node)
+        )
+
+    def _is_structural_callee(self, source_file: SourceFile, func: ast.expr) -> bool:
+        """``func`` resolves to a fan-in node, a config class or an unshadowed pure builtin."""
+        target = self._index.resolve(source_file, func)
+        if target is None:
+            return False
+        if target.startswith(self._builtins_prefix):
+            return target.removeprefix(self._builtins_prefix) in self._structural_calls
+        if not self._index.is_callable_id(target):
+            return False
+        return self._index.is_subclass(target, self.fan_in_node_ids | self.config_root_ids)
 
     # -- instance state, properties, process ---------------------------------
 

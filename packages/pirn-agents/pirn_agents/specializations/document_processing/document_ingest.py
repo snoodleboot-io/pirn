@@ -85,7 +85,7 @@ class DocumentIngest(Knot):
         """
         loaded = await loader.load(document.data, source_id=document.source_id)
         chunks = await chunking_strategy.chunk(loaded.text)
-        plan = await upserter.upsert(document.source_id, chunks)
+        plan = await upserter.upsert(document.source_id, chunks, knot=self)
         return DocumentOutcome(
             source_id=document.source_id,
             embedded=plan.embedded_count,

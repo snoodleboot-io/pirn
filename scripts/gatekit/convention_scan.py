@@ -35,9 +35,12 @@ class ConventionScan:
             "venv",
         }
     )
-    # Rules about a module's own layout, and about the design of a Knot. Both
-    # families are enforced everywhere except test code; see ``CheckConventions``'
-    # module docstring for why that boundary exists and what would move it.
+    # Rules about a module's own layout, and about the design of a Knot, that test
+    # code is spared. Decision 2 (PIR-872) exempts tests only from
+    # ``module_level_function`` and ``nested_def_missing_override``; the other three
+    # layout rules and the knot-design family are wider than that and stay deferred
+    # only until their findings in test code are fixed. See ``CheckConventions``'
+    # module docstring for the counts each one hides.
     structural_rules: ClassVar[frozenset[str]] = frozenset(
         {
             "filename_mismatch",
@@ -45,7 +48,6 @@ class ConventionScan:
             "module_level_function",
             "multi_class_file",
             "nested_def_missing_override",
-            "reexport_module",
         }
     )
     knot_design_rules: ClassVar[frozenset[str]] = frozenset(

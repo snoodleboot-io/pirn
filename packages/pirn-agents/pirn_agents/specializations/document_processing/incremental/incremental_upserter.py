@@ -13,33 +13,45 @@ Re-index cost therefore scales with the change volume, not the corpus size. The
 store is content-addressed by ``{doc_id}:{chunk_hash}`` so an unchanged chunk
 keeps its key and is never re-embedded.
 
-Why the writes are sequential (PIR-874)
----------------------------------------
-``upsert`` used to fan its writes and its deletes out with two
-``asyncio.gather`` calls: a second scheduler beside the engine, and — because
-``gather`` is unbounded — N concurrent store writes for a document with N
-changed chunks, however small ``IngestionRunner``'s ``max_concurrency`` was.
-The engine is the one scheduler, so they are awaited one at a time instead.
+How the writes run (PIR-874, PIR-872)
+-------------------------------------
+``upsert`` once fanned its writes and deletes out with two unbounded
+``asyncio.gather`` calls — N concurrent store writes for a document with N
+changed chunks, however small ``IngestionRunner``'s ``max_concurrency`` was —
+and then awaited them one at a time, which made a re-index of N changed chunks
+cost N store round trips end to end.
 
-The cost lands where there is least of it. This is the *incremental* path: by
-construction ``plan.to_embed`` holds only the chunks whose content changed, so
-a steady-state re-index writes a handful. The bulk path keeps its real
-concurrency — :class:`~pirn_agents.specializations.document_processing.embedding_indexer.EmbeddingIndexer`
+They now run concurrently through
+:class:`~pirn_agents.specializations.document_processing.incremental.delta_write_window.DeltaWriteWindow`,
+and every operation in flight beyond the first holds a slot of the run's own
+admission gate, taken under the calling knot's identity. The writes therefore
+count against the same ``ConcurrencyLimits`` group as the document knot that
+issued them (``ingest_docs``, capped by ``max_concurrency``) and against the
+run-wide ``max_in_flight``: with every slot of the group held by documents, each
+document writes one operation at a time; with slots to spare, one document may
+use them. Slots are only ever *tried*, never waited for, so a document can
+always progress in the slot it was admitted with. Outside a run, or when the
+caller passes no knot, ``DeltaWriteWindow.default_limit`` bounds the operations.
+
+Writes and deletes touch disjoint keys (a hash is either new or removed, never
+both), so they share one window. The manifest is written last, only after every
+write and delete succeeded: it is the commit point, so a failed upsert leaves
+the old manifest in place and the next re-index redoes the delta. The first
+failure, in operation order, is raised after the operations still running have
+been cancelled and drained.
+
+The bulk path is unchanged:
+:class:`~pirn_agents.specializations.document_processing.embedding_indexer.EmbeddingIndexer`
 declares one ``StoredChunkEmbedding`` knot per chunk and lets the engine run
 them.
-
-Asking the engine for concurrency here instead would mean one knot per write,
-which makes :class:`~pirn_agents.specializations.document_processing.document_ingest.DocumentIngest`
-a container — and a container holds no admission slot, so it could no longer be
-a member of the ``ingest_docs`` group and ``max_concurrency`` would stop
-bounding documents. That is a change to a documented public parameter, so it is
-not made here.
 """
 
 from __future__ import annotations
 
+import functools
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
+from typing import TYPE_CHECKING
 
 from pirn.core.content_hasher import ContentHasher
 from pirn.core.pirn_opaque_value import PirnOpaqueValue
@@ -47,12 +59,18 @@ from pirn.core.pirn_opaque_value import PirnOpaqueValue
 from pirn_agents.memory.stores.memory_store import MemoryStore
 from pirn_agents.retrieval.embeddings.embedding_provider import EmbeddingProvider
 from pirn_agents.specializations.document_processing.chunking.chunk import Chunk
+from pirn_agents.specializations.document_processing.incremental.delta_write_window import (
+    DeltaWriteWindow,
+)
 from pirn_agents.specializations.document_processing.incremental.freshness_policy import (
     FreshnessPolicy,
 )
 from pirn_agents.specializations.document_processing.incremental.upsert_plan import (
     UpsertPlan,
 )
+
+if TYPE_CHECKING:
+    from pirn.core.knot import Knot
 
 
 class IncrementalUpserter(PirnOpaqueValue):
@@ -126,42 +144,55 @@ class IncrementalUpserter(PirnOpaqueValue):
             manifest_hashes=tuple(manifest_hashes),
         )
 
-    async def upsert(self, doc_id: str, chunks: Sequence[Chunk]) -> UpsertPlan:
+    async def upsert(
+        self, doc_id: str, chunks: Sequence[Chunk], *, knot: Knot | None = None
+    ) -> UpsertPlan:
         """Execute the delta plan: embed new chunks, delete stale, refresh manifest.
 
         Args:
             doc_id: The document being (re-)indexed.
             chunks: The freshly produced chunks for the document.
+            knot: The knot calling this from its ``process()`` — its own
+                ``self`` — whose concurrency group the writes count against.
+                ``None`` bounds them by ``DeltaWriteWindow.default_limit`` only.
 
         Returns:
             The executed :class:`UpsertPlan` (its counts describe what changed).
 
+        Raises:
+            Exception: The first store write or delete to fail, in plan order;
+                the manifest is then left as it was.
+
         Note:
-            The writes and deletes are awaited one at a time: the engine is the
-            one scheduler (PIR-874). See the module docstring for why that costs
-            little on this path and what asking the engine for concurrency
-            instead would cost.
+            The writes and deletes run concurrently inside the caller's group
+            budget; see the module docstring.
         """
         plan = await self.plan(doc_id, chunks)
         now = self._clock()
+        operations: list[Callable[[], Awaitable[None]]] = []
         if plan.to_embed:
             vectors = await self._embedder.embed([chunk.text for chunk in plan.to_embed])
             for chunk, vector in zip(plan.to_embed, vectors, strict=True):
                 content_hash = self._hash(chunk.text)
-                await self._store.store(
-                    self._chunk_key(doc_id, content_hash),
-                    {
-                        "doc_id": doc_id,
-                        "chunk_hash": content_hash,
-                        "chunk_index": chunk.index,
-                        "text": chunk.text,
-                        "embedding": list(vector),
-                        "indexed_at": now,
-                        "metadata": dict(chunk.metadata),
-                    },
+                record = {
+                    "doc_id": doc_id,
+                    "chunk_hash": content_hash,
+                    "chunk_index": chunk.index,
+                    "text": chunk.text,
+                    "embedding": list(vector),
+                    "indexed_at": now,
+                    "metadata": dict(chunk.metadata),
+                }
+                operations.append(
+                    functools.partial(
+                        self._store.store, self._chunk_key(doc_id, content_hash), record
+                    )
                 )
-        for content_hash in plan.removed_hashes:
-            await self._store.forget(self._chunk_key(doc_id, content_hash))
+        operations.extend(
+            functools.partial(self._store.forget, self._chunk_key(doc_id, content_hash))
+            for content_hash in plan.removed_hashes
+        )
+        await DeltaWriteWindow(knot).run(operations)
         await self._store.store(
             self._manifest_key(doc_id),
             {"chunk_hashes": list(plan.manifest_hashes), "indexed_at": now},
